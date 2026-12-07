@@ -117,6 +117,111 @@
       linear-gradient(135deg, rgb(var(--color-background)) 0%, rgb(var(--color-background-muted)) 100%);
   }
 
+  /*
+   * Visual theme scopes (Phase 1).
+   * Intentionally separate from [data-theme="dark"] / Tailwind darkMode.
+   * Premium remains the :root default above. These scopes only activate when
+   * data-ui-theme is set explicitly (no React wiring in Phase 1).
+   */
+  [data-ui-theme="stripe"] {
+    color-scheme: light;
+
+    --color-violet-500: 99 102 241;
+
+    --color-background: 255 255 255;
+    --color-background-muted: 246 248 250;
+    --color-surface: 255 255 255;
+    --color-surface-raised: 255 255 255;
+    --color-surface-overlay: 249 250 251;
+    --color-border: 229 231 235;
+    --color-border-strong: 209 213 219;
+    --color-text: 17 24 39;
+    --color-text-muted: 75 85 99;
+    --color-text-subtle: 107 114 128;
+    --color-text-inverse: 255 255 255;
+    --color-accent: 79 70 229;
+    --color-accent-strong: 67 56 202;
+    --color-accent-soft: 224 231 255;
+    --color-accent-muted: 238 242 255;
+    --color-success: 5 150 105;
+    --color-warning: 217 119 6;
+    --color-danger: 220 38 38;
+
+    --primary: rgb(var(--color-accent));
+    --primary-light: rgb(var(--color-accent-muted));
+
+    --radius-xs: 0.125rem;
+    --radius-sm: 0.25rem;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.625rem;
+    --radius-2xl: 0.75rem;
+    --radius-3xl: 1rem;
+
+    --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+    --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 3px rgb(15 23 42 / 0.04);
+    --shadow-md: 0 2px 8px rgb(15 23 42 / 0.06);
+    --shadow-lg: 0 8px 24px rgb(15 23 42 / 0.08);
+    --shadow-xl: 0 16px 40px rgb(15 23 42 / 0.1);
+    --shadow-glow: 0 0 0 rgb(0 0 0 / 0);
+    --shadow-focus: 0 0 0 3px rgb(var(--color-accent) / 0.18);
+
+    --background-premium: linear-gradient(
+      180deg,
+      rgb(var(--color-background)) 0%,
+      rgb(var(--color-background-muted)) 100%
+    );
+  }
+
+  [data-ui-theme="horizon"] {
+    color-scheme: light;
+
+    --color-violet-500: 180 147 98;
+
+    --color-background: 250 247 241;
+    --color-background-muted: 244 238 228;
+    --color-surface: 255 252 247;
+    --color-surface-raised: 255 255 252;
+    --color-surface-overlay: 247 242 233;
+    --color-border: 226 217 204;
+    --color-border-strong: 201 188 170;
+    --color-text: 36 41 36;
+    --color-text-muted: 82 90 82;
+    --color-text-subtle: 110 118 110;
+    --color-text-inverse: 250 247 241;
+    --color-accent: 15 94 64;
+    --color-accent-strong: 10 74 50;
+    --color-accent-soft: 209 232 220;
+    --color-accent-muted: 232 242 234;
+    --color-success: 22 128 84;
+    --color-warning: 180 120 20;
+    --color-danger: 178 54 54;
+
+    --primary: rgb(var(--color-accent));
+    --primary-light: rgb(var(--color-accent-muted));
+
+    --radius-xs: 0.25rem;
+    --radius-sm: 0.5rem;
+    --radius-md: 0.75rem;
+    --radius-lg: 1rem;
+    --radius-xl: 1.25rem;
+    --radius-2xl: 1.75rem;
+    --radius-3xl: 2.25rem;
+
+    --shadow-xs: 0 1px 2px rgb(55 48 40 / 0.05);
+    --shadow-sm: 0 4px 14px rgb(55 48 40 / 0.06);
+    --shadow-md: 0 10px 28px rgb(55 48 40 / 0.08);
+    --shadow-lg: 0 18px 44px rgb(55 48 40 / 0.1);
+    --shadow-xl: 0 28px 64px rgb(55 48 40 / 0.12);
+    --shadow-glow: 0 0 40px rgb(var(--color-violet-500) / 0.14);
+    --shadow-focus: 0 0 0 3px rgb(var(--color-accent) / 0.22);
+
+    --background-premium:
+      radial-gradient(circle at top left, rgb(var(--color-accent) / 0.08), transparent 28rem),
+      radial-gradient(circle at 85% 0%, rgb(var(--color-violet-500) / 0.12), transparent 24rem),
+      linear-gradient(160deg, rgb(var(--color-background)) 0%, rgb(var(--color-background-muted)) 100%);
+  }
+
   html {
     min-height: 100%;
     background: rgb(var(--color-background));
