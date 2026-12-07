@@ -74,13 +74,15 @@ function formatDate(value: string | null) {
 
 function StatCard({ label, value, helper, icon: Icon, accent }: StatCardProps) {
   return (
-    <article className="rounded-3xl border border-panel bg-panel p-6 shadow-panel">
+    <article className="dashboard-metric rounded-3xl border border-panel bg-panel p-6 shadow-panel">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-content-muted">{label}</p>
-          <p className="mt-5 text-4xl font-bold text-heading">{value}</p>
+          <p className="dashboard-metric-value mt-5 text-4xl font-bold text-heading">
+            {value}
+          </p>
         </div>
-        <div className={`rounded-2xl p-3 ${accent}`}>
+        <div className={`dashboard-metric-icon rounded-2xl p-3 ${accent}`}>
           <Icon className="h-6 w-6" />
         </div>
       </div>
@@ -91,9 +93,9 @@ function StatCard({ label, value, helper, icon: Icon, accent }: StatCardProps) {
 
 function ClubOverview({ club }: { club: DashboardClub }) {
   return (
-    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
+    <section className="dashboard-card dashboard-overview rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div className="flex flex-col gap-6 lg:flex-row lg:items-center">
-        <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-panel bg-panel-inset">
+        <div className="dashboard-logo flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-panel bg-panel-inset">
           {club.logo_url ? (
             <img
               src={club.logo_url}
@@ -105,7 +107,7 @@ function ClubOverview({ club }: { club: DashboardClub }) {
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
+          <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
             Club overview
           </p>
           <h2 className="mt-2 text-3xl font-semibold text-heading">
@@ -116,8 +118,8 @@ function ClubOverview({ club }: { club: DashboardClub }) {
               "Location not set"}
           </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:w-[28rem]">
-          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+        <div className="dashboard-meta grid gap-3 sm:grid-cols-2 lg:w-[28rem]">
+          <div className="dashboard-inset rounded-2xl border border-panel bg-panel-inset p-4">
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
               Owner
             </p>
@@ -125,7 +127,7 @@ function ClubOverview({ club }: { club: DashboardClub }) {
               {club.owner?.full_name || club.owner?.email || "Not assigned"}
             </p>
           </div>
-          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+          <div className="dashboard-inset rounded-2xl border border-panel bg-panel-inset p-4">
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
               Created
             </p>
@@ -145,17 +147,17 @@ function RecentActivityList({
   activities: RecentActivity[];
 }) {
   return (
-    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
+    <section className="dashboard-card dashboard-activity rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
+          <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
             Recent activity
           </p>
           <h2 className="mt-2 text-2xl font-semibold text-heading">
             Recent Members Added
           </h2>
         </div>
-        <span className="w-fit rounded-full border border-panel px-4 py-2 text-sm text-content-muted">
+        <span className="dashboard-chip w-fit rounded-full border border-panel px-4 py-2 text-sm text-content-muted">
           Latest 5 entries
         </span>
       </div>
@@ -165,9 +167,9 @@ function RecentActivityList({
           activities.map((activity) => (
             <div
               key={activity.id}
-              className="flex gap-4 rounded-2xl border border-panel bg-panel-inset p-4"
+              className="dashboard-inset flex gap-4 rounded-2xl border border-panel bg-panel-inset p-4"
             >
-              <div className="mt-1 h-3 w-3 rounded-full bg-accent-strong shadow-lg shadow-accent/40" />
+              <div className="dashboard-activity-dot mt-1 h-3 w-3 rounded-full bg-accent-strong shadow-lg shadow-accent/40" />
               <div>
                 <p className="font-medium text-heading">{activity.description}</p>
                 <p className="mt-1 text-sm text-content-subtle">
@@ -177,7 +179,7 @@ function RecentActivityList({
             </div>
           ))
         ) : (
-          <div className="rounded-2xl border border-dashed border-panel-strong bg-panel-inset p-6 text-center text-content-subtle">
+          <div className="dashboard-inset rounded-2xl border border-dashed border-panel-strong bg-panel-inset p-6 text-center text-content-subtle">
             No recent member activity yet.
           </div>
         )}
@@ -188,9 +190,9 @@ function RecentActivityList({
 
 function QuickActions() {
   return (
-    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
+    <section className="dashboard-card dashboard-actions rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div>
-        <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
+        <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
           Quick actions
         </p>
         <h2 className="mt-2 text-2xl font-semibold text-heading">
@@ -205,9 +207,9 @@ function QuickActions() {
             <Link
               key={action.href}
               href={action.href}
-              className="flex items-center gap-4 rounded-2xl border border-panel bg-panel-inset p-4 transition hover:border-accent/40 hover:bg-accent/10"
+              className="dashboard-action flex items-center gap-4 rounded-2xl border border-panel bg-panel-inset p-4 transition hover:border-accent/40 hover:bg-accent/10"
             >
-              <span className="rounded-2xl bg-accent/10 p-3 text-accent-strong">
+              <span className="dashboard-action-icon rounded-2xl bg-accent/10 p-3 text-accent-strong">
                 <Icon className="h-5 w-5" />
               </span>
               <span>
@@ -228,10 +230,10 @@ function QuickActions() {
 
 function EmptyClubDashboard() {
   return (
-    <main className="min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="rounded-3xl border border-warning/20 bg-warning/10 p-8 shadow-panel">
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-warning">
+    <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
+      <div className="dashboard-stack mx-auto flex w-full max-w-7xl flex-col gap-8">
+        <section className="dashboard-card rounded-3xl border border-warning/20 bg-warning/10 p-8 shadow-panel">
+          <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-warning">
             Dashboard
           </p>
           <h1 className="mt-4 text-4xl font-bold tracking-tight text-heading">
@@ -295,18 +297,18 @@ export default async function DashboardPage() {
   const statCards = buildStats(stats);
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel">
-          <div className="relative p-6 sm:p-8 lg:p-10">
+    <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
+      <div className="dashboard-stack mx-auto flex w-full max-w-7xl flex-col gap-8">
+        <section className="dashboard-hero overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel">
+          <div className="dashboard-hero-inner relative p-6 sm:p-8 lg:p-10">
             <div className="absolute inset-0 bg-hero-wash" />
 
             <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-3xl">
-                <p className="text-sm font-medium uppercase tracking-[0.3em] text-accent-strong">
+                <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.3em] text-accent-strong">
                   Dashboard home
                 </p>
-                <h1 className="mt-4 text-4xl font-bold tracking-tight text-heading sm:text-3xl">
+                <h1 className="dashboard-hero-title mt-4 text-4xl font-bold tracking-tight text-heading sm:text-3xl">
                   Welcome back to {club.name}
                 </h1>
                 <p className="mt-4 max-w-2xl text-base leading-7 text-content-muted">
@@ -315,7 +317,7 @@ export default async function DashboardPage() {
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-panel bg-panel-chip px-5 py-4 text-sm text-content-muted">
+              <div className="dashboard-chip rounded-2xl border border-panel bg-panel-chip px-5 py-4 text-sm text-content-muted">
                 <p className="font-semibold text-heading">Today&apos;s focus</p>
                 <p className="mt-1 text-content-muted">
                   Keep member records and club details current.
@@ -329,7 +331,7 @@ export default async function DashboardPage() {
 
         <section
           aria-label="Dashboard statistics"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+          className="dashboard-metrics grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
         >
           {statCards.map((stat) => (
             <StatCard
@@ -339,7 +341,7 @@ export default async function DashboardPage() {
           ))}
         </section>
 
-        <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <div className="dashboard-secondary grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <RecentActivityList activities={activities} />
           <QuickActions />
         </div>
