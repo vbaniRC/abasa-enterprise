@@ -232,8 +232,8 @@ function EmptyClubDashboard() {
   return (
     <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
       <div className="dashboard-stack mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="dashboard-card rounded-3xl border border-warning/20 bg-warning/10 p-8 shadow-panel">
-          <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-warning">
+        <section className="dashboard-alert rounded-3xl border border-warning/20 bg-warning/10 p-8 shadow-panel">
+          <p className="text-sm font-medium uppercase tracking-[0.24em] text-warning">
             Dashboard
           </p>
           <h1 className="mt-4 text-4xl font-bold tracking-tight text-heading">
