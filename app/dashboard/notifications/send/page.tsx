@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function SendNotificationPage() {
   const router = useRouter();
@@ -128,17 +129,21 @@ export default function SendNotificationPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Send Notification</h1>
-
-      <form onSubmit={handleSubmit} className="space-y-6">
+    <ModuleShell
+      eyebrow="Notifications"
+      title="Send Notification"
+      description="Deliver messages to groups, members, coaches, or admins."
+      backHref="/dashboard/notifications"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-6">
 
         {/* SEND TO GROUP */}
         <div>
-          <label className="block mb-1">Send to Group</label>
+          <label className={ui.label}>Send to Group</label>
           <select
             name="group_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.group_id}
             onChange={handleChange}
           >
@@ -153,10 +158,10 @@ export default function SendNotificationPage() {
 
         {/* SEND TO MEMBER */}
         <div>
-          <label className="block mb-1">Send to Member</label>
+          <label className={ui.label}>Send to Member</label>
           <select
             name="member_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.member_id}
             onChange={handleChange}
           >
@@ -171,10 +176,10 @@ export default function SendNotificationPage() {
 
         {/* SEND TO COACH */}
         <div>
-          <label className="block mb-1">Send to Coach</label>
+          <label className={ui.label}>Send to Coach</label>
           <select
             name="coach_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.coach_id}
             onChange={handleChange}
           >
@@ -189,10 +194,10 @@ export default function SendNotificationPage() {
 
         {/* SEND TO ADMIN */}
         <div>
-          <label className="block mb-1">Send to Admin?</label>
+          <label className={ui.label}>Send to Admin?</label>
           <select
             name="send_to_admin"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.send_to_admin}
             onChange={handleChange}
           >
@@ -203,10 +208,10 @@ export default function SendNotificationPage() {
 
         {/* SEND TO ALL COACHES */}
         <div>
-          <label className="block mb-1">Send to All Coaches?</label>
+          <label className={ui.label}>Send to All Coaches?</label>
           <select
             name="send_to_all_coaches"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.send_to_all_coaches}
             onChange={handleChange}
           >
@@ -217,11 +222,11 @@ export default function SendNotificationPage() {
 
         {/* TITLE */}
         <div>
-          <label className="block mb-1">Title</label>
+          <label className={ui.label}>Title</label>
           <input
             type="text"
             name="title"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.title}
             onChange={handleChange}
             required
@@ -230,10 +235,10 @@ export default function SendNotificationPage() {
 
         {/* MESSAGE */}
         <div>
-          <label className="block mb-1">Message</label>
+          <label className={ui.label}>Message</label>
           <textarea
             name="message"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             rows={4}
             value={form.message}
             onChange={handleChange}
@@ -241,13 +246,11 @@ export default function SendNotificationPage() {
           />
         </div>
 
-        <button
-          type="submit"
-          className="w-full bg-blue-600 text-white py-2 rounded-md hover:bg-blue-700"
-        >
+        <button type="submit" className={`${ui.btnPrimary} w-full`}>
           Send
         </button>
       </form>
-    </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

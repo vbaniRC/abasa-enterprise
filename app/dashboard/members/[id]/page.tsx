@@ -8,6 +8,7 @@ import {
   UserCircleIcon,
 } from "@heroicons/react/24/outline";
 
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { DeleteMemberButton } from "@/app/dashboard/members/_components/DeleteMemberButton";
 import {
   MembersCard,
@@ -43,11 +44,11 @@ function DetailItem({
   value: string | null;
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-      <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+      <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
         {label}
       </p>
-      <p className="mt-2 text-base font-semibold text-white">{value || "-"}</p>
+      <p className="mt-2 text-base font-semibold text-heading">{value || "-"}</p>
     </div>
   );
 }
@@ -67,10 +68,7 @@ export default async function MemberDetailPage({ params }: PageProps) {
       description="Review member profile details for the authenticated club."
       backHref="/dashboard/members"
       action={
-        <Link
-          href={`/dashboard/members/${member.id}/edit`}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-blue-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
-        >
+        <Link href={`/dashboard/members/${member.id}/edit`} className={ui.btnPrimary}>
           <PencilSquareIcon className="h-5 w-5" />
           Edit member
         </Link>
@@ -78,27 +76,27 @@ export default async function MemberDetailPage({ params }: PageProps) {
     >
       <section className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
         <MembersCard>
-          <div className="flex flex-col items-start gap-5 rounded-3xl border border-white/10 bg-slate-950/40 p-6">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-blue-300/10">
-              <UserCircleIcon className="h-10 w-10 text-blue-100" />
+          <div className="flex flex-col items-start gap-5 rounded-3xl border border-panel bg-panel-inset p-6">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent/10">
+              <UserCircleIcon className="h-10 w-10 text-accent-strong" />
             </div>
             <div>
-              <h2 className="text-2xl font-semibold text-white">{fullName}</h2>
+              <h2 className="text-2xl font-semibold text-heading">{fullName}</h2>
               <div className="mt-4">
                 <StatusBadge status={member.status} />
               </div>
             </div>
-            <div className="grid w-full gap-3 text-sm text-slate-300">
+            <div className="grid w-full gap-3 text-sm text-content-muted">
               <div className="flex items-center gap-3">
-                <EnvelopeIcon className="h-5 w-5 text-blue-200" />
+                <EnvelopeIcon className="h-5 w-5 text-accent-strong" />
                 <span>{member.email || "-"}</span>
               </div>
               <div className="flex items-center gap-3">
-                <PhoneIcon className="h-5 w-5 text-blue-200" />
+                <PhoneIcon className="h-5 w-5 text-accent-strong" />
                 <span>{member.phone || "-"}</span>
               </div>
               <div className="flex items-center gap-3">
-                <CalendarDaysIcon className="h-5 w-5 text-blue-200" />
+                <CalendarDaysIcon className="h-5 w-5 text-accent-strong" />
                 <span>{formatDate(member.date_of_birth)}</span>
               </div>
             </div>

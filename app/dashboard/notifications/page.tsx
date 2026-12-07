@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function NotificationsPage() {
   const [items, setItems] = useState([]);
@@ -21,41 +22,45 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold">Notifications</h1>
-        <Link
-          href="/notifications/send"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md"
-        >
+    <ModuleShell
+      eyebrow="Notifications"
+      title="Notifications"
+      description="Review sent messages and compose new ones."
+      action={
+        <Link href="/notifications/send" className={ui.btnPrimary}>
           Send Notification
         </Link>
-      </div>
+      }
+    >
+      <ModuleCard>
+        <div className="space-y-4">
+          {items.map((n) => (
+            <div
+              key={n.id}
+              className="rounded-2xl border border-panel bg-panel-inset p-4"
+            >
+              <p className="font-semibold text-heading">{n.title}</p>
+              <p className="text-content-muted">{n.message}</p>
 
-      <div className="space-y-4">
-        {items.map((n) => (
-          <div key={n.id} className="border rounded-lg p-4">
-            <p className="font-semibold">{n.title}</p>
-            <p className="text-gray-700">{n.message}</p>
+              <p className="mt-2 text-sm text-content-subtle">
+                {n.group_id && <>Group: {n.groups?.name}</>}
+                {n.member_id && (
+                  <>
+                    Member: {n.members?.first_name} {n.members?.last_name}
+                  </>
+                )}
+                {!n.group_id && !n.member_id && <>All members</>}
+              </p>
 
-            <p className="text-sm text-gray-500 mt-2">
-              {n.group_id && <>Group: {n.groups?.name}</>}
-              {n.member_id && (
-                <>
-                  Member: {n.members?.first_name} {n.members?.last_name}
-                </>
-              )}
-              {!n.group_id && !n.member_id && <>All members</>}
-            </p>
+              <p className="mt-1 text-xs text-content-faint">{n.created_at}</p>
+            </div>
+          ))}
 
-            <p className="text-xs text-gray-400">{n.created_at}</p>
-          </div>
-        ))}
-
-        {items.length === 0 && (
-          <p className="text-gray-500">No notifications found.</p>
-        )}
-      </div>
-    </div>
+          {items.length === 0 && (
+            <p className="text-content-subtle">No notifications found.</p>
+          )}
+        </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

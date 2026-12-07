@@ -62,11 +62,11 @@ function InfoRow({
   value?: string | null;
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-      <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+      <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
         {label}
       </p>
-      <p className="mt-2 text-base font-semibold text-white">
+      <p className="mt-2 text-base font-semibold text-heading">
         {valueOrDash(value)}
       </p>
     </div>
@@ -88,7 +88,7 @@ export default async function ClubPage() {
       <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <ClubCard title="Club overview">
           <div className="flex flex-col gap-6 sm:flex-row">
-            <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-white/10 bg-slate-950/50">
+            <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-panel bg-panel-inset">
               {club.logo_url ? (
                 <img
                   src={club.logo_url}
@@ -96,7 +96,7 @@ export default async function ClubPage() {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <BuildingOffice2Icon className="h-14 w-14 text-slate-500" />
+                <BuildingOffice2Icon className="h-14 w-14 text-content-faint" />
               )}
             </div>
             <div className="grid flex-1 gap-4 sm:grid-cols-2">
@@ -109,18 +109,18 @@ export default async function ClubPage() {
         </ClubCard>
 
         <ClubCard title="Owner info">
-          <div className="flex items-start gap-4 rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <div className="rounded-2xl bg-blue-300/10 p-3 text-blue-100">
+          <div className="flex items-start gap-4 rounded-2xl border border-panel bg-panel-inset p-4">
+            <div className="rounded-2xl bg-accent/10 p-3 text-accent-strong">
               <UserCircleIcon className="h-8 w-8" />
             </div>
             <div>
-              <p className="text-lg font-semibold text-white">
+              <p className="text-lg font-semibold text-heading">
                 {valueOrDash(owner?.full_name)}
               </p>
-              <p className="mt-1 text-sm text-slate-400">
+              <p className="mt-1 text-sm text-content-subtle">
                 {valueOrDash(owner?.email)}
               </p>
-              <p className="mt-3 w-fit rounded-full border border-blue-300/25 bg-blue-300/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">
+              <p className="mt-3 w-fit rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-accent-strong">
                 Owner
               </p>
             </div>
@@ -131,20 +131,20 @@ export default async function ClubPage() {
       <section className="grid gap-6 lg:grid-cols-3">
         <ClubCard title="Contact information">
           <div className="space-y-4">
-            <div className="flex gap-3 text-slate-300">
-              <EnvelopeIcon className="h-5 w-5 text-blue-200" />
+            <div className="flex gap-3 text-content-muted">
+              <EnvelopeIcon className="h-5 w-5 text-accent-strong" />
               <span>{valueOrDash(club.email)}</span>
             </div>
-            <div className="flex gap-3 text-slate-300">
-              <PhoneIcon className="h-5 w-5 text-blue-200" />
+            <div className="flex gap-3 text-content-muted">
+              <PhoneIcon className="h-5 w-5 text-accent-strong" />
               <span>{valueOrDash(club.phone)}</span>
             </div>
           </div>
         </ClubCard>
 
         <ClubCard title="Address">
-          <div className="flex gap-3 text-slate-300">
-            <MapPinIcon className="h-5 w-5 shrink-0 text-blue-200" />
+          <div className="flex gap-3 text-content-muted">
+            <MapPinIcon className="h-5 w-5 shrink-0 text-accent-strong" />
             <span>
               {[club.address, club.city, club.country]
                 .filter(Boolean)
@@ -162,14 +162,14 @@ export default async function ClubPage() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-950/40 p-4 transition hover:border-blue-200/40 hover:bg-blue-300/10"
+                  className="flex items-center gap-3 rounded-2xl border border-panel bg-panel-inset p-4 transition hover:border-accent/40 hover:bg-accent/10"
                 >
-                  <Icon className="h-5 w-5 text-blue-200" />
+                  <Icon className="h-5 w-5 text-accent-strong" />
                   <span>
-                    <span className="block font-semibold text-white">
+                    <span className="block font-semibold text-heading">
                       {item.title}
                     </span>
-                    <span className="text-sm text-slate-400">
+                    <span className="text-sm text-content-subtle">
                       {item.description}
                     </span>
                   </span>

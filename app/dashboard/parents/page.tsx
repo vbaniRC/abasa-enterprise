@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function ParentsPage() {
   const [parents, setParents] = useState([]);
@@ -27,66 +28,63 @@ export default function ParentsPage() {
   });
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Parents</h1>
-
-        <Link
-          href="/parents/add"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
+    <ModuleShell
+      eyebrow="Parents"
+      title="Parents"
+      description="Search and manage parent contact records."
+      action={
+        <Link href="/parents/add" className={ui.btnPrimary}>
           Add Parent
         </Link>
-      </div>
+      }
+    >
+      <ModuleCard>
+        <input
+          type="text"
+          placeholder="Search parents..."
+          className={ui.input}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
 
-      <input
-        type="text"
-        placeholder="Search parents..."
-        className="w-full px-4 py-2 border rounded-md"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
-
-      <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-gray-100 border-b">
-            <tr>
-              <th className="p-3">Name</th>
-              <th className="p-3">Email</th>
-              <th className="p-3">Phone</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {filtered.map((p) => (
-              <tr key={p.id} className="border-b hover:bg-gray-50">
-                <td className="p-3">
-                  {p.first_name} {p.last_name}
-                </td>
-                <td className="p-3">{p.email}</td>
-                <td className="p-3">{p.phone}</td>
-                <td className="p-3">
-                  <Link
-                    href={`/parents/${p.id}`}
-                    className="text-blue-600 hover:underline"
-                  >
-                    Edit
-                  </Link>
-                </td>
-              </tr>
-            ))}
-
-            {filtered.length === 0 && (
+        <div className={`mt-6 ${ui.tableWrap}`}>
+          <table className={ui.table}>
+            <thead className={ui.thead}>
               <tr>
-                <td className="p-4 text-center text-gray-500" colSpan={4}>
-                  No parents found.
-                </td>
+                <th className={ui.th}>Name</th>
+                <th className={ui.th}>Email</th>
+                <th className={ui.th}>Phone</th>
+                <th className={ui.th}>Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            </thead>
+
+            <tbody>
+              {filtered.map((p) => (
+                <tr key={p.id} className={ui.tr}>
+                  <td className={ui.td}>
+                    {p.first_name} {p.last_name}
+                  </td>
+                  <td className={ui.td}>{p.email}</td>
+                  <td className={ui.td}>{p.phone}</td>
+                  <td className={ui.td}>
+                    <Link href={`/parents/${p.id}`} className={ui.link}>
+                      Edit
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+
+              {filtered.length === 0 && (
+                <tr>
+                  <td className={`${ui.td} text-center text-content-subtle`} colSpan={4}>
+                    No parents found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

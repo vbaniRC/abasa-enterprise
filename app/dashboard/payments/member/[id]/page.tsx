@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 
 export default function MemberPaymentsPage({ params }) {
   const { id: memberId } = params;
@@ -24,23 +25,32 @@ export default function MemberPaymentsPage({ params }) {
   };
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">Payment History</h1>
+    <ModuleShell
+      eyebrow="Payments"
+      title="Payment History"
+      description="Monthly payment records for this member."
+    >
+      <ModuleCard>
+        {items.map((p) => (
+          <div
+            key={p.id}
+            className="mb-4 rounded-2xl border border-panel bg-panel-inset p-4 last:mb-0"
+          >
+            <p className="font-semibold text-heading">
+              {p.month}/{p.year}
+            </p>
+            <p className="text-content-muted">
+              Amount: {p.amount} {p.currency}
+            </p>
+            <p className="text-content-muted">Status: {p.status}</p>
+            {p.note && <p className="text-content-muted">Note: {p.note}</p>}
+          </div>
+        ))}
 
-      {items.map((p) => (
-        <div key={p.id} className="border rounded-lg p-4">
-          <p className="font-semibold">
-            {p.month}/{p.year}
-          </p>
-          <p>Amount: {p.amount} {p.currency}</p>
-          <p>Status: {p.status}</p>
-          {p.note && <p>Note: {p.note}</p>}
-        </div>
-      ))}
-
-      {items.length === 0 && (
-        <p className="text-gray-500">No payments found.</p>
-      )}
-    </div>
+        {items.length === 0 && (
+          <p className="text-content-subtle">No payments found.</p>
+        )}
+      </ModuleCard>
+    </ModuleShell>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 
 type DashboardUser = {
   created_at: string;
@@ -28,7 +29,17 @@ export default function DashboardPage() {
   }, []);
 
   if (loading) {
-    return <p className="p-6">Učitavanje...</p>;
+    return (
+      <ModuleShell
+        eyebrow="Overview"
+        title="Dashboard"
+        description="Club-wide user and membership statistics."
+      >
+        <ModuleCard>
+          <p className="text-content-muted">Učitavanje...</p>
+        </ModuleCard>
+      </ModuleShell>
+    );
   }
 
   const last30 = new Date();
@@ -48,31 +59,27 @@ export default function DashboardPage() {
   const members =
     users?.users?.filter((u: any) => u.role === "member").length || 0;
 
+  const stats = [
+    { label: "Ukupno korisnika", value: totalUsers },
+    { label: "Novi u zadnjih 30 dana", value: newUsers },
+    { label: "Treneri", value: coaches },
+    { label: "Članovi", value: members },
+  ];
+
   return (
-    <div className="p-6 space-y-8">
-      <h1 className="text-3xl font-bold">Dashboard</h1>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="p-4 border rounded-lg shadow-sm bg-white">
-          <h3 className="text-lg font-semibold">Ukupno korisnika</h3>
-          <p className="text-2xl font-bold mt-2">{totalUsers}</p>
-        </div>
-
-        <div className="p-4 border rounded-lg shadow-sm bg-white">
-          <h3 className="text-lg font-semibold">Novi u zadnjih 30 dana</h3>
-          <p className="text-2xl font-bold mt-2">{newUsers}</p>
-        </div>
-
-        <div className="p-4 border rounded-lg shadow-sm bg-white">
-          <h3 className="text-lg font-semibold">Treneri</h3>
-          <p className="text-2xl font-bold mt-2">{coaches}</p>
-        </div>
-
-        <div className="p-4 border rounded-lg shadow-sm bg-white">
-          <h3 className="text-lg font-semibold">Članovi</h3>
-          <p className="text-2xl font-bold mt-2">{members}</p>
-        </div>
-      </div>
-    </div>
+    <ModuleShell
+      eyebrow="Overview"
+      title="Dashboard"
+      description="Club-wide user and membership statistics."
+    >
+      <section className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+        {stats.map((s) => (
+          <ModuleCard key={s.label}>
+            <h3 className="text-lg font-semibold text-heading">{s.label}</h3>
+            <p className="mt-2 text-2xl font-bold text-heading">{s.value}</p>
+          </ModuleCard>
+        ))}
+      </section>
+    </ModuleShell>
   );
 }

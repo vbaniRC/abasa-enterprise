@@ -20,7 +20,7 @@ export default async function AddMemberPage() {
       description="Create a member inside your authenticated club."
       backHref="/dashboard/members"
       action={
-        <div className="rounded-2xl border border-white/10 bg-white/10 p-4 text-blue-100">
+        <div className="rounded-2xl border border-panel bg-panel-chip p-4 text-accent-strong">
           <UserPlusIcon className="h-7 w-7" />
         </div>
       }

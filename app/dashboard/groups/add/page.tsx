@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AddGroupPage() {
   const router = useRouter();
@@ -47,100 +48,102 @@ export default function AddGroupPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Add Group</h1>
+    <ModuleShell
+      eyebrow="Groups"
+      title="Add Group"
+      description="Create a new group under an existing program."
+      backHref="/dashboard/groups"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label className={ui.label}>Program</label>
+            <select
+              name="program_id"
+              className={ui.input}
+              value={form.program_id}
+              onChange={handleChange}
+              required
+            >
+              <option value="">Select program...</option>
+              {programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div>
-          <label className="block mb-1">Program</label>
-          <select
-            name="program_id"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.program_id}
-            onChange={handleChange}
-            required
-          >
-            <option value="">Select program...</option>
-            {programs.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block mb-1">Group Name</label>
-          <input
-            name="name"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.name}
-            onChange={handleChange}
-            required
-          />
-        </div>
-
-        <div>
-          <label className="block mb-1">Level</label>
-          <input
-            name="level"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.level}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div>
-          <label className="block mb-1">Age Group</label>
-          <input
-            name="age_group"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.age_group}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div>
-          <label className="block mb-1">Description</label>
-          <textarea
-            name="description"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.description}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div className="flex gap-4">
-          <div className="flex-1">
-            <label className="block mb-1">Min Age</label>
+          <div>
+            <label className={ui.label}>Group Name</label>
             <input
-              name="min_age"
-              type="number"
-              className="w-full px-4 py-2 border rounded-md"
-              value={form.min_age}
+              name="name"
+              className={ui.input}
+              value={form.name}
+              onChange={handleChange}
+              required
+            />
+          </div>
+
+          <div>
+            <label className={ui.label}>Level</label>
+            <input
+              name="level"
+              className={ui.input}
+              value={form.level}
               onChange={handleChange}
             />
           </div>
 
-          <div className="flex-1">
-            <label className="block mb-1">Max Age</label>
+          <div>
+            <label className={ui.label}>Age Group</label>
             <input
-              name="max_age"
-              type="number"
-              className="w-full px-4 py-2 border rounded-md"
-              value={form.max_age}
+              name="age_group"
+              className={ui.input}
+              value={form.age_group}
               onChange={handleChange}
             />
           </div>
-        </div>
 
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
-          Save Group
-        </button>
-      </form>
-    </div>
+          <div>
+            <label className={ui.label}>Description</label>
+            <textarea
+              name="description"
+              className={ui.input}
+              value={form.description}
+              onChange={handleChange}
+            />
+          </div>
+
+          <div className="flex gap-4">
+            <div className="flex-1">
+              <label className={ui.label}>Min Age</label>
+              <input
+                name="min_age"
+                type="number"
+                className={ui.input}
+                value={form.min_age}
+                onChange={handleChange}
+              />
+            </div>
+
+            <div className="flex-1">
+              <label className={ui.label}>Max Age</label>
+              <input
+                name="max_age"
+                type="number"
+                className={ui.input}
+                value={form.max_age}
+                onChange={handleChange}
+              />
+            </div>
+          </div>
+
+          <button type="submit" className={ui.btnPrimary}>
+            Save Group
+          </button>
+        </form>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

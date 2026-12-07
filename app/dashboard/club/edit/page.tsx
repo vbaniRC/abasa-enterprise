@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
   ClubCard,
   ClubShell,
@@ -45,10 +46,7 @@ export default async function EditClubPage({ searchParams }: PageProps) {
       description="Update the single club profile shown across your dashboard."
       backHref="/dashboard/club"
       action={
-        <Link
-          href="/dashboard/club"
-          className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
-        >
+        <Link href="/dashboard/club" className={ui.btnSecondary}>
           Cancel
         </Link>
       }
@@ -64,30 +62,22 @@ export default async function EditClubPage({ searchParams }: PageProps) {
         <form action={updateClubAction} className="grid gap-5 md:grid-cols-2">
           {fields.map((field) => (
             <label key={field.name} className="block">
-              <span className="text-sm font-medium text-slate-300">
-                {field.label}
-              </span>
+              <span className={ui.label}>{field.label}</span>
               <input
                 name={field.name}
                 type={field.type}
                 required={"required" in field ? field.required : false}
                 defaultValue={club[field.name] ?? ""}
-                className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+                className={ui.input}
               />
             </label>
           ))}
 
           <div className="flex items-center gap-3 md:col-span-2">
-            <button
-              type="submit"
-              className="rounded-full bg-blue-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
-            >
+            <button type="submit" className={ui.btnPrimary}>
               Save changes
             </button>
-            <Link
-              href="/dashboard/club"
-              className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
-            >
+            <Link href="/dashboard/club" className={ui.btnSecondary}>
               Back to overview
             </Link>
           </div>

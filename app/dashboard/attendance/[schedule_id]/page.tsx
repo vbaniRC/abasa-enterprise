@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AttendancePage({ params }) {
   const { schedule_id } = params;
@@ -84,51 +85,75 @@ export default function AttendancePage({ params }) {
     loadMembers();
   };
 
-  if (!schedule) return <p>Loading...</p>;
+  const statusBtn = (active: boolean, tone: "success" | "danger" | "warning") => {
+    if (active) {
+      const map = {
+        success: "border-success/25 bg-success/10 text-success",
+        danger: "border-danger/25 bg-danger/10 text-danger",
+        warning: "border-warning/25 bg-warning/10 text-warning",
+      };
+      return `rounded-full border px-3 py-1 text-xs font-semibold ${map[tone]}`;
+    }
+    return ui.btnSecondary;
+  };
+
+  if (!schedule) {
+    return (
+      <ModuleShell
+        eyebrow="Attendance"
+        title="Attendance"
+        description="Mark present, absent, or justified for each member."
+      >
+        <ModuleCard>
+          <p className="text-content-muted">Loading...</p>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">Attendance</h1>
+    <ModuleShell
+      eyebrow="Attendance"
+      title="Attendance"
+      description="Mark present, absent, or justified for each member."
+    >
+      <ModuleCard>
+        {members.map((m) => (
+          <div
+            key={m.id}
+            className="flex flex-col gap-3 border-b border-panel py-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div>
+              <p className="font-medium text-heading">
+                {m.first_name} {m.last_name}
+              </p>
+            </div>
 
-      {members.map((m) => (
-        <div
-          key={m.id}
-          className="flex items-center justify-between border-b py-3"
-        >
-          <div>
-            <p className="font-medium">{m.first_name} {m.last_name}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setStatus(m.id, "present")}
+                className={statusBtn(m.status === "present", "success")}
+              >
+                Present
+              </button>
+
+              <button
+                onClick={() => setStatus(m.id, "absent")}
+                className={statusBtn(m.status === "absent", "danger")}
+              >
+                Absent
+              </button>
+
+              <button
+                onClick={() => setStatus(m.id, "justified")}
+                className={statusBtn(m.status === "justified", "warning")}
+              >
+                Justified
+              </button>
+            </div>
           </div>
-
-          <div className="space-x-2">
-            <button
-              onClick={() => setStatus(m.id, "present")}
-              className={`px-3 py-1 rounded ${
-                m.status === "present" ? "bg-green-600 text-white" : "bg-gray-200"
-              }`}
-            >
-              Present
-            </button>
-
-            <button
-              onClick={() => setStatus(m.id, "absent")}
-              className={`px-3 py-1 rounded ${
-                m.status === "absent" ? "bg-red-600 text-white" : "bg-gray-200"
-              }`}
-            >
-              Absent
-            </button>
-
-            <button
-              onClick={() => setStatus(m.id, "justified")}
-              className={`px-3 py-1 rounded ${
-                m.status === "justified" ? "bg-yellow-600 text-white" : "bg-gray-200"
-              }`}
-            >
-              Justified
-            </button>
-          </div>
-        </div>
-      ))}
-    </div>
+        ))}
+      </ModuleCard>
+    </ModuleShell>
   );
 }

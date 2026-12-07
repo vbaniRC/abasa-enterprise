@@ -39,13 +39,13 @@ export function DeleteMemberButton({ memberId }: { memberId: number }) {
         type="button"
         disabled={isPending}
         onClick={handleDelete}
-        className="inline-flex items-center justify-center gap-2 rounded-full border border-rose-300/25 px-5 py-3 text-sm font-semibold text-rose-100 transition hover:bg-rose-300/10 disabled:opacity-60"
+        className="inline-flex items-center justify-center gap-2 rounded-full border border-danger/25 px-5 py-3 text-sm font-semibold text-danger transition hover:bg-danger/10 disabled:opacity-60"
       >
         <TrashIcon className="h-5 w-5" />
         {isPending ? "Deleting..." : "Delete member"}
       </button>
       {message ? (
-        <p className="rounded-2xl border border-rose-300/25 bg-rose-300/10 px-4 py-3 text-sm text-rose-100">
+        <p className="rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-sm text-danger">
           {message}
         </p>
       ) : null}

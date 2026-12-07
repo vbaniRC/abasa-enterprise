@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 
 export default function MemberAttendanceHistory({ params }) {
   const { id: memberId } = params;
@@ -23,20 +24,27 @@ export default function MemberAttendanceHistory({ params }) {
   };
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">Attendance History</h1>
+    <ModuleShell
+      eyebrow="Attendance"
+      title="Attendance History"
+      description="Review past session attendance for this member."
+    >
+      <ModuleCard>
+        {records.map((r) => (
+          <div
+            key={r.id}
+            className="mb-4 rounded-2xl border border-panel bg-panel-inset p-4 last:mb-0"
+          >
+            <p className="font-semibold text-heading">{r.schedule.groups.name}</p>
+            <p className="text-content-muted">{r.date}</p>
+            <p className="text-content">Status: {r.status}</p>
+          </div>
+        ))}
 
-      {records.map((r) => (
-        <div key={r.id} className="border rounded-lg p-4">
-          <p className="font-semibold">{r.schedule.groups.name}</p>
-          <p>{r.date}</p>
-          <p>Status: {r.status}</p>
-        </div>
-      ))}
-
-      {records.length === 0 && (
-        <p className="text-gray-500">No attendance records.</p>
-      )}
-    </div>
+        {records.length === 0 && (
+          <p className="text-content-subtle">No attendance records.</p>
+        )}
+      </ModuleCard>
+    </ModuleShell>
   );
 }

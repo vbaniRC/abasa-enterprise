@@ -1,20 +1,20 @@
 function SkeletonBlock({ className }: { className: string }) {
-  return <div className={`animate-pulse rounded-2xl bg-white/10 ${className}`} />;
+  return <div className={`animate-pulse rounded-2xl bg-panel-skeleton ${className}`} />;
 }
 
 export default function DashboardLoading() {
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 lg:px-10">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.06] shadow-2xl shadow-black/30 backdrop-blur">
-          <div className="p-6 sm:p-8 lg:p-10">
+    <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
+      <div className="dashboard-stack mx-auto flex w-full max-w-7xl flex-col gap-8">
+        <section className="dashboard-hero overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel">
+          <div className="dashboard-hero-inner p-6 sm:p-8 lg:p-10">
             <SkeletonBlock className="h-5 w-44" />
             <SkeletonBlock className="mt-4 h-12 w-full max-w-2xl" />
             <SkeletonBlock className="mt-4 h-6 w-full max-w-xl" />
           </div>
         </section>
 
-        <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+        <section className="dashboard-card dashboard-overview rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center">
             <SkeletonBlock className="h-28 w-28" />
             <div className="flex-1 space-y-3">
@@ -27,12 +27,12 @@ export default function DashboardLoading() {
 
         <section
           aria-label="Loading dashboard statistics"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+          className="dashboard-metrics grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
         >
           {Array.from({ length: 4 }).map((_, index) => (
             <article
               key={index}
-              className="rounded-3xl border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20"
+              className="dashboard-metric rounded-3xl border border-panel bg-panel p-6 shadow-panel"
             >
               <SkeletonBlock className="h-5 w-32" />
               <SkeletonBlock className="mt-5 h-10 w-20" />
@@ -41,8 +41,8 @@ export default function DashboardLoading() {
           ))}
         </section>
 
-        <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+        <div className="dashboard-secondary grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+          <section className="dashboard-card dashboard-activity rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
             <SkeletonBlock className="h-8 w-56" />
             <div className="mt-8 space-y-4">
               {Array.from({ length: 5 }).map((_, index) => (
@@ -50,7 +50,7 @@ export default function DashboardLoading() {
               ))}
             </div>
           </section>
-          <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+          <section className="dashboard-card dashboard-actions rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
             <SkeletonBlock className="h-8 w-48" />
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {Array.from({ length: 4 }).map((_, index) => (

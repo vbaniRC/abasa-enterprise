@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -83,68 +84,74 @@ export default function CoachSchedulePage({ params }) {
   };
 
   const statusClass = (status: string) => {
-    if (status === "accepted") return "bg-green-100 text-green-700";
-    if (status === "rejected") return "bg-red-100 text-red-700";
-    return "bg-yellow-100 text-yellow-700";
+    if (status === "accepted") return "border-success/25 bg-success/10 text-success";
+    if (status === "rejected") return "border-danger/25 bg-danger/10 text-danger";
+    return "border-warning/25 bg-warning/10 text-warning";
   };
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">My Schedule</h1>
-
-      <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-gray-100 border-b">
-            <tr>
-              <th className="p-3">Location</th>
-              <th className="p-3">Group</th>
-              <th className="p-3">Day</th>
-              <th className="p-3">Time</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((s) => (
-              <tr key={s.id} className="border-b hover:bg-gray-50">
-                <td className="p-3">{s.locationName}</td>
-                <td className="p-3">{s.groupName}</td>
-                <td className="p-3">{WEEKDAYS[s.weekday - 1] || s.weekday}</td>
-                <td className="p-3">
-                  {s.start_time} – {s.end_time}
-                </td>
-                <td className="p-3">
-                  <span className={`px-2 py-1 text-xs rounded ${statusClass(s.status)}`}>
-                    {s.status.charAt(0).toUpperCase() + s.status.slice(1)}
-                  </span>
-                </td>
-                <td className="p-3 space-x-2">
-                  <button
-                    onClick={() => updateStatus(s.id, "accepted")}
-                    className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700"
-                  >
-                    Accept
-                  </button>
-                  <button
-                    onClick={() => updateStatus(s.id, "rejected")}
-                    className="px-3 py-1 bg-red-600 text-white text-xs rounded hover:bg-red-700"
-                  >
-                    Reject
-                  </button>
-                </td>
-              </tr>
-            ))}
-
-            {items.length === 0 && (
+    <ModuleShell
+      eyebrow="Coaches"
+      title="My Schedule"
+      description="Review assigned sessions and accept or reject each slot."
+    >
+      <ModuleCard>
+        <div className={ui.tableWrap}>
+          <table className={ui.table}>
+            <thead className={ui.thead}>
               <tr>
-                <td className="p-4 text-center text-gray-500" colSpan={6}>
-                  No schedule entries.
-                </td>
+                <th className={ui.th}>Location</th>
+                <th className={ui.th}>Group</th>
+                <th className={ui.th}>Day</th>
+                <th className={ui.th}>Time</th>
+                <th className={ui.th}>Status</th>
+                <th className={ui.th}>Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            </thead>
+            <tbody>
+              {items.map((s) => (
+                <tr key={s.id} className={ui.tr}>
+                  <td className={ui.td}>{s.locationName}</td>
+                  <td className={ui.td}>{s.groupName}</td>
+                  <td className={ui.td}>{WEEKDAYS[s.weekday - 1] || s.weekday}</td>
+                  <td className={ui.td}>
+                    {s.start_time} – {s.end_time}
+                  </td>
+                  <td className={ui.td}>
+                    <span
+                      className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${statusClass(s.status)}`}
+                    >
+                      {s.status.charAt(0).toUpperCase() + s.status.slice(1)}
+                    </span>
+                  </td>
+                  <td className={`${ui.td} space-x-2`}>
+                    <button
+                      onClick={() => updateStatus(s.id, "accepted")}
+                      className={ui.btnSecondary}
+                    >
+                      Accept
+                    </button>
+                    <button
+                      onClick={() => updateStatus(s.id, "rejected")}
+                      className={ui.btnDanger}
+                    >
+                      Reject
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+              {items.length === 0 && (
+                <tr>
+                  <td className={`${ui.td} text-center text-content-subtle`} colSpan={6}>
+                    No schedule entries.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

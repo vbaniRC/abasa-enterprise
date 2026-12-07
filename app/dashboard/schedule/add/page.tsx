@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 const WEEKDAYS = [
   { value: 1, label: "Monday" },
@@ -94,15 +95,19 @@ export default function AddSchedulePage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Add Schedule</h1>
-
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <ModuleShell
+      eyebrow="Schedule"
+      title="Add Schedule"
+      description="Create a weekly session and notify the assigned coach."
+      backHref="/dashboard/schedule"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label className="block mb-1">Location</label>
+          <label className={ui.label}>Location</label>
           <select
             name="location_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.location_id}
             onChange={handleChange}
             required
@@ -117,10 +122,10 @@ export default function AddSchedulePage() {
         </div>
 
         <div>
-          <label className="block mb-1">Coach</label>
+          <label className={ui.label}>Coach</label>
           <select
             name="coach_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.coach_id}
             onChange={handleChange}
             required
@@ -135,10 +140,10 @@ export default function AddSchedulePage() {
         </div>
 
         <div>
-          <label className="block mb-1">Group</label>
+          <label className={ui.label}>Group</label>
           <select
             name="group_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.group_id}
             onChange={handleChange}
             required
@@ -153,10 +158,10 @@ export default function AddSchedulePage() {
         </div>
 
         <div>
-          <label className="block mb-1">Day</label>
+          <label className={ui.label}>Day</label>
           <select
             name="weekday"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.weekday}
             onChange={handleChange}
             required
@@ -171,11 +176,11 @@ export default function AddSchedulePage() {
 
         <div className="flex gap-4">
           <div className="flex-1">
-            <label className="block mb-1">Start Time</label>
+            <label className={ui.label}>Start Time</label>
             <input
               type="time"
               name="start_time"
-              className="w-full px-4 py-2 border rounded-md"
+              className={ui.input}
               value={form.start_time}
               onChange={handleChange}
               required
@@ -183,11 +188,11 @@ export default function AddSchedulePage() {
           </div>
 
           <div className="flex-1">
-            <label className="block mb-1">End Time</label>
+            <label className={ui.label}>End Time</label>
             <input
               type="time"
               name="end_time"
-              className="w-full px-4 py-2 border rounded-md"
+              className={ui.input}
               value={form.end_time}
               onChange={handleChange}
               required
@@ -195,13 +200,11 @@ export default function AddSchedulePage() {
           </div>
         </div>
 
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
+        <button type="submit" className={ui.btnPrimary}>
           Save Schedule
         </button>
       </form>
-    </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

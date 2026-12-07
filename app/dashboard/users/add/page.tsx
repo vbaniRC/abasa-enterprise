@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AddMemberPage() {
   const router = useRouter();
@@ -29,71 +30,73 @@ export default function AddMemberPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Add Member</h1>
+    <ModuleShell
+      eyebrow="Members"
+      title="Add Member"
+      description="Create a new member profile."
+      backHref="/dashboard/users"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label className={ui.label}>First Name</label>
+            <input
+              name="first_name"
+              className={ui.input}
+              value={form.first_name}
+              onChange={handleChange}
+              required
+            />
+          </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div>
-          <label className="block mb-1">First Name</label>
-          <input
-            name="first_name"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.first_name}
-            onChange={handleChange}
-            required
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Last Name</label>
+            <input
+              name="last_name"
+              className={ui.input}
+              value={form.last_name}
+              onChange={handleChange}
+              required
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Last Name</label>
-          <input
-            name="last_name"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.last_name}
-            onChange={handleChange}
-            required
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Email</label>
+            <input
+              name="email"
+              type="email"
+              className={ui.input}
+              value={form.email}
+              onChange={handleChange}
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Email</label>
-          <input
-            name="email"
-            type="email"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.email}
-            onChange={handleChange}
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Phone</label>
+            <input
+              name="phone"
+              className={ui.input}
+              value={form.phone}
+              onChange={handleChange}
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Phone</label>
-          <input
-            name="phone"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.phone}
-            onChange={handleChange}
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Date of Birth</label>
+            <input
+              name="date_of_birth"
+              type="date"
+              className={ui.input}
+              value={form.date_of_birth}
+              onChange={handleChange}
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Date of Birth</label>
-          <input
-            name="date_of_birth"
-            type="date"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.date_of_birth}
-            onChange={handleChange}
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
-          Save Member
-        </button>
-      </form>
-    </div>
+          <button type="submit" className={ui.btnPrimary}>
+            Save Member
+          </button>
+        </form>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

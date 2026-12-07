@@ -1,7 +1,9 @@
 import { MembersCard, MembersShell } from "../_components/member-ui";
 
 function SkeletonBlock({ className }: { className: string }) {
-  return <div className={`animate-pulse rounded-2xl bg-white/10 ${className}`} />;
+  return (
+    <div className={`animate-pulse rounded-2xl bg-panel-chip ${className}`} />
+  );
 }
 
 export default function MemberDetailLoading() {
