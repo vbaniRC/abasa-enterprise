@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 
 export default function GroupNotificationsPage({ params }) {
   const { id: groupId } = params;
@@ -23,20 +24,27 @@ export default function GroupNotificationsPage({ params }) {
   };
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">Group Notifications</h1>
+    <ModuleShell
+      eyebrow="Notifications"
+      title="Group Notifications"
+      description="Messages broadcast to this group."
+    >
+      <ModuleCard>
+        {items.map((n) => (
+          <div
+            key={n.id}
+            className="mb-4 rounded-2xl border border-panel bg-panel-inset p-4 last:mb-0"
+          >
+            <p className="font-semibold text-heading">{n.title}</p>
+            <p className="text-content-muted">{n.message}</p>
+            <p className="mt-2 text-xs text-content-faint">{n.created_at}</p>
+          </div>
+        ))}
 
-      {items.map((n) => (
-        <div key={n.id} className="border rounded-lg p-4">
-          <p className="font-semibold">{n.title}</p>
-          <p>{n.message}</p>
-          <p className="text-xs text-gray-400">{n.created_at}</p>
-        </div>
-      ))}
-
-      {items.length === 0 && (
-        <p className="text-gray-500">No notifications for this group.</p>
-      )}
-    </div>
+        {items.length === 0 && (
+          <p className="text-content-subtle">No notifications for this group.</p>
+        )}
+      </ModuleCard>
+    </ModuleShell>
   );
 }

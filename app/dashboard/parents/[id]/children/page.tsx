@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function ParentChildrenPage({ params }) {
   const { id: parentId } = params;
@@ -66,82 +67,85 @@ export default function ParentChildrenPage({ params }) {
     loadChildren();
   };
 
-  if (!parent) return <p>Loading...</p>;
+  if (!parent) {
+    return (
+      <ModuleShell
+        eyebrow="Parents"
+        title="Linked children"
+        description="Manage member links for this parent."
+      >
+        <ModuleCard>
+          <p className="text-content-muted">Loading...</p>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
 
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
-      <h1 className="text-3xl font-bold">
-        Children of {parent.first_name} {parent.last_name}
-      </h1>
-
-      <div className="bg-white border rounded-xl shadow-sm p-4">
-        <h2 className="text-xl font-semibold mb-4">Linked Children</h2>
+    <ModuleShell
+      eyebrow="Parents"
+      title={`Children of ${parent.first_name} ${parent.last_name}`}
+      description="View linked members and search to add new child relationships."
+    >
+      <ModuleCard title="Linked Children" className="max-w-2xl">
         {children.length === 0 && (
-          <p className="text-gray-500">No children linked.</p>
+          <p className="text-content-subtle">No children linked.</p>
         )}
         {children.map((c) => (
           <div
             key={c.member_id}
-            className="flex items-center justify-between border-b py-2"
+            className="flex items-center justify-between border-b border-panel py-2"
           >
             <div>
-              <p className="font-medium">
+              <p className="font-medium text-heading">
                 {c.members.first_name} {c.members.last_name}
               </p>
-              <p className="text-sm text-gray-600">{c.members.email}</p>
+              <p className="text-sm text-content-muted">{c.members.email}</p>
             </div>
             <button
               onClick={() => unlinkChild(c.member_id)}
-              className="px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700"
+              className={ui.btnDanger}
             >
               Remove
             </button>
           </div>
         ))}
-      </div>
+      </ModuleCard>
 
-      <div className="bg-white border rounded-xl shadow-sm p-4 space-y-4">
-        <h2 className="text-xl font-semibold">Add Child</h2>
-
+      <ModuleCard title="Add Child" className="max-w-2xl space-y-4">
         <input
           type="text"
           placeholder="Search by name or email..."
-          className="w-full px-4 py-2 border rounded-md"
+          className={ui.input}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <button
-          onClick={handleSearch}
-          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
+        <button onClick={handleSearch} className={ui.btnPrimary}>
           Search
         </button>
 
         {searchResults.length > 0 && (
-          <div className="border rounded-md p-3 space-y-2">
+          <div className="rounded-2xl border border-panel bg-panel-inset p-3 space-y-2">
             {searchResults.map((m) => (
               <div
                 key={m.id}
-                className="flex items-center justify-between border-b py-2"
+                className="flex items-center justify-between border-b border-panel py-2"
               >
                 <div>
-                  <p className="font-medium">
+                  <p className="font-medium text-heading">
                     {m.first_name} {m.last_name}
                   </p>
-                  <p className="text-sm text-gray-600">{m.email}</p>
+                  <p className="text-sm text-content-muted">{m.email}</p>
                 </div>
-                <button
-                  onClick={() => linkChild(m.id)}
-                  className="px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700"
-                >
+                <button onClick={() => linkChild(m.id)} className={ui.btnPrimary}>
                   Link
                 </button>
               </div>
             ))}
           </div>
         )}
-      </div>
-    </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

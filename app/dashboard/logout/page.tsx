@@ -19,8 +19,8 @@ export default function LogoutPage() {
   }, [router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="opacity-70">Logging out...</div>
-    </div>
+    <main className="module-page flex min-h-screen items-center justify-center bg-background text-content">
+      <p className="text-content-muted">Logging out...</p>
+    </main>
   );
 }

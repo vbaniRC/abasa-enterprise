@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
-
-const WEEKDAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AttendanceToday() {
   const [items, setItems] = useState([]);
@@ -38,24 +37,32 @@ export default function AttendanceToday() {
   };
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">Today's Attendance</h1>
+    <ModuleShell
+      eyebrow="Attendance"
+      title="Today's Attendance"
+      description="Open today's sessions to record member attendance."
+    >
+      <ModuleCard>
+        {items.length === 0 && (
+          <p className="text-content-subtle">No sessions today.</p>
+        )}
 
-      {items.length === 0 && (
-        <p className="text-gray-500">No sessions today.</p>
-      )}
-
-      {items.map((s) => (
-        <Link
-          key={s.id}
-          href={`/attendance/${s.id}`}
-          className="block border rounded-lg p-4 hover:bg-gray-50"
-        >
-          <p className="font-semibold">{s.groupName}</p>
-          <p>{s.locationName}</p>
-          <p>{s.start_time} – {s.end_time}</p>
-        </Link>
-      ))}
-    </div>
+        <div className="space-y-4">
+          {items.map((s) => (
+            <Link
+              key={s.id}
+              href={`/attendance/${s.id}`}
+              className="block rounded-2xl border border-panel bg-panel-inset p-4 text-heading transition hover:border-panel-strong hover:bg-panel-soft"
+            >
+              <p className="font-semibold">{s.groupName}</p>
+              <p className="text-content-muted">{s.locationName}</p>
+              <p className="text-content-muted">
+                {s.start_time} – {s.end_time}
+              </p>
+            </Link>
+          ))}
+        </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

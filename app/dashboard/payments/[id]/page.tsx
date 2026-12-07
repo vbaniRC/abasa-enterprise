@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function EditPaymentPage({ params }) {
   const { id } = params;
@@ -45,63 +46,75 @@ export default function EditPaymentPage({ params }) {
     router.push("/payments");
   };
 
-  if (!payment) return <p>Loading...</p>;
+  if (!payment) {
+    return (
+      <ModuleShell
+        eyebrow="Payments"
+        title="Edit Payment"
+        description="Update payment amount, status, and notes."
+        backHref="/payments"
+      >
+        <ModuleCard>
+          <p className="text-content-muted">Loading...</p>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Edit Payment</h1>
+    <ModuleShell
+      eyebrow="Payments"
+      title="Edit Payment"
+      description="Update payment amount, status, and notes."
+      backHref="/payments"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSave} className="space-y-5">
+          <div>
+            <label className={ui.label}>Amount</label>
+            <input
+              type="number"
+              name="amount"
+              step="0.01"
+              className={ui.input}
+              value={payment.amount}
+              onChange={handleChange}
+            />
+          </div>
 
-      <form onSubmit={handleSave} className="space-y-5">
-        <div>
-          <label className="block mb-1">Amount</label>
-          <input
-            type="number"
-            name="amount"
-            step="0.01"
-            className="w-full px-4 py-2 border rounded-md"
-            value={payment.amount}
-            onChange={handleChange}
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Status</label>
+            <select
+              name="status"
+              className={ui.input}
+              value={payment.status}
+              onChange={handleChange}
+            >
+              <option value="unpaid">Unpaid</option>
+              <option value="paid">Paid</option>
+              <option value="overdue">Overdue</option>
+            </select>
+          </div>
 
-        <div>
-          <label className="block mb-1">Status</label>
-          <select
-            name="status"
-            className="w-full px-4 py-2 border rounded-md"
-            value={payment.status}
-            onChange={handleChange}
-          >
-            <option value="unpaid">Unpaid</option>
-            <option value="paid">Paid</option>
-            <option value="overdue">Overdue</option>
-          </select>
-        </div>
+          <div>
+            <label className={ui.label}>Note</label>
+            <textarea
+              name="note"
+              className={ui.input}
+              value={payment.note || ""}
+              onChange={handleChange}
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Note</label>
-          <textarea
-            name="note"
-            className="w-full px-4 py-2 border rounded-md"
-            value={payment.note || ""}
-            onChange={handleChange}
-          />
-        </div>
+          <button type="submit" className={ui.btnPrimary}>
+            Save Changes
+          </button>
+        </form>
 
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md"
-        >
-          Save Changes
+        <button onClick={handleDelete} className={`mt-6 ${ui.btnDanger}`}>
+          Delete Payment
         </button>
-      </form>
-
-      <button
-        onClick={handleDelete}
-        className="px-4 py-2 bg-red-600 text-white rounded-md"
-      >
-        Delete Payment
-      </button>
-    </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AddPaymentPage() {
   const router = useRouter();
@@ -52,15 +53,19 @@ export default function AddPaymentPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Add Payment</h1>
-
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <ModuleShell
+      eyebrow="Payments"
+      title="Add Payment"
+      description="Record a payment for a member."
+      backHref="/payments"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label className="block mb-1">Member</label>
+          <label className={ui.label}>Member</label>
           <select
             name="member_id"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.member_id}
             onChange={handleChange}
             required
@@ -76,13 +81,13 @@ export default function AddPaymentPage() {
 
         <div className="flex gap-4">
           <div className="flex-1">
-            <label className="block mb-1">Month</label>
+            <label className={ui.label}>Month</label>
             <input
               type="number"
               name="month"
               min="1"
               max="12"
-              className="w-full px-4 py-2 border rounded-md"
+              className={ui.input}
               value={form.month}
               onChange={handleChange}
               required
@@ -90,11 +95,11 @@ export default function AddPaymentPage() {
           </div>
 
           <div className="flex-1">
-            <label className="block mb-1">Year</label>
+            <label className={ui.label}>Year</label>
             <input
               type="number"
               name="year"
-              className="w-full px-4 py-2 border rounded-md"
+              className={ui.input}
               value={form.year}
               onChange={handleChange}
               required
@@ -103,12 +108,12 @@ export default function AddPaymentPage() {
         </div>
 
         <div>
-          <label className="block mb-1">Amount</label>
+          <label className={ui.label}>Amount</label>
           <input
             type="number"
             name="amount"
             step="0.01"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.amount}
             onChange={handleChange}
             required
@@ -116,10 +121,10 @@ export default function AddPaymentPage() {
         </div>
 
         <div>
-          <label className="block mb-1">Status</label>
+          <label className={ui.label}>Status</label>
           <select
             name="status"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.status}
             onChange={handleChange}
           >
@@ -130,22 +135,20 @@ export default function AddPaymentPage() {
         </div>
 
         <div>
-          <label className="block mb-1">Note</label>
+          <label className={ui.label}>Note</label>
           <textarea
             name="note"
-            className="w-full px-4 py-2 border rounded-md"
+            className={ui.input}
             value={form.note}
             onChange={handleChange}
           />
         </div>
 
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md"
-        >
+        <button type="submit" className={ui.btnPrimary}>
           Save Payment
         </button>
       </form>
-    </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function AddProgramPage() {
   const router = useRouter();
@@ -25,38 +26,40 @@ export default function AddProgramPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold">Add Program</h1>
+    <ModuleShell
+      eyebrow="Programs"
+      title="Add Program"
+      description="Create a new training program."
+      backHref="/dashboard/programs"
+    >
+      <ModuleCard className="max-w-xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label className={ui.label}>Program Name</label>
+            <input
+              name="name"
+              className={ui.input}
+              value={form.name}
+              onChange={handleChange}
+              required
+            />
+          </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div>
-          <label className="block mb-1">Program Name</label>
-          <input
-            name="name"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.name}
-            onChange={handleChange}
-            required
-          />
-        </div>
+          <div>
+            <label className={ui.label}>Description</label>
+            <textarea
+              name="description"
+              className={ui.input}
+              value={form.description}
+              onChange={handleChange}
+            />
+          </div>
 
-        <div>
-          <label className="block mb-1">Description</label>
-          <textarea
-            name="description"
-            className="w-full px-4 py-2 border rounded-md"
-            value={form.description}
-            onChange={handleChange}
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
-          Save Program
-        </button>
-      </form>
-    </div>
+          <button type="submit" className={ui.btnPrimary}>
+            Save Program
+          </button>
+        </form>
+      </ModuleCard>
+    </ModuleShell>
   );
 }

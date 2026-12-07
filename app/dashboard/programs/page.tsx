@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 export default function ProgramsPage() {
   const [programs, setPrograms] = useState([]);
@@ -26,64 +27,61 @@ export default function ProgramsPage() {
   );
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Programs</h1>
-
-        <Link
-          href="/programs/add"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-        >
+    <ModuleShell
+      eyebrow="Programs"
+      title="Programs"
+      description="Search and manage training programs."
+      action={
+        <Link href="/programs/add" className={ui.btnPrimary}>
           Add Program
         </Link>
-      </div>
+      }
+    >
+      <ModuleCard>
+        <input
+          type="text"
+          placeholder="Search programs..."
+          className={ui.input}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
 
-      <input
-        type="text"
-        placeholder="Search programs..."
-        className="w-full px-4 py-2 border rounded-md"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
-
-      <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-gray-100 border-b">
-            <tr>
-              <th className="p-3">Name</th>
-              <th className="p-3">Description</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {filtered.map((p) => (
-              <tr key={p.id} className="border-b hover:bg-gray-50">
-                <td className="p-3">{p.name}</td>
-                <td className="p-3 text-gray-600">
-                  {p.description || "—"}
-                </td>
-                <td className="p-3">
-                  <Link
-                    href={`/programs/${p.id}`}
-                    className="text-blue-600 hover:underline"
-                  >
-                    Edit
-                  </Link>
-                </td>
-              </tr>
-            ))}
-
-            {filtered.length === 0 && (
+        <div className={`mt-6 ${ui.tableWrap}`}>
+          <table className={ui.table}>
+            <thead className={ui.thead}>
               <tr>
-                <td className="p-4 text-center text-gray-500" colSpan={3}>
-                  No programs found.
-                </td>
+                <th className={ui.th}>Name</th>
+                <th className={ui.th}>Description</th>
+                <th className={ui.th}>Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            </thead>
+
+            <tbody>
+              {filtered.map((p) => (
+                <tr key={p.id} className={ui.tr}>
+                  <td className={ui.td}>{p.name}</td>
+                  <td className={`${ui.td} text-content-muted`}>
+                    {p.description || "—"}
+                  </td>
+                  <td className={ui.td}>
+                    <Link href={`/programs/${p.id}`} className={ui.link}>
+                      Edit
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+
+              {filtered.length === 0 && (
+                <tr>
+                  <td className={`${ui.td} text-center text-content-subtle`} colSpan={3}>
+                    No programs found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </ModuleCard>
+    </ModuleShell>
   );
 }
