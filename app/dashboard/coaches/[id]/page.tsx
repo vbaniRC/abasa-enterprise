@@ -55,7 +55,7 @@ export default function EditCoachPage({ params }) {
         eyebrow="Coaches"
         title="Edit Coach"
         description="Update coach profile and billing details."
-        backHref="/coaches"
+        backHref="/dashboard/coaches"
       >
         <ModuleCard>
           <p className="text-content-muted">Loading...</p>
@@ -69,7 +69,7 @@ export default function EditCoachPage({ params }) {
       eyebrow="Coaches"
       title="Edit Coach"
       description="Update coach profile and billing details."
-      backHref="/coaches"
+      backHref="/dashboard/coaches"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSave} className="space-y-5">

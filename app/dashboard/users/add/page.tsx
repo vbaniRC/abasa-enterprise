@@ -34,7 +34,7 @@ export default function AddMemberPage() {
       eyebrow="Members"
       title="Add Member"
       description="Create a new member profile."
-      backHref="/users"
+      backHref="/dashboard/users"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSubmit} className="space-y-5">

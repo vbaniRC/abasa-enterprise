@@ -57,7 +57,7 @@ export default function AddPaymentPage() {
       eyebrow="Payments"
       title="Add Payment"
       description="Record a payment for a member."
-      backHref="/payments"
+      backHref="/dashboard/payments"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSubmit} className="space-y-5">

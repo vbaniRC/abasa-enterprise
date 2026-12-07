@@ -133,7 +133,7 @@ export default function SendNotificationPage() {
       eyebrow="Notifications"
       title="Send Notification"
       description="Deliver messages to groups, members, coaches, or admins."
-      backHref="/notifications"
+      backHref="/dashboard/notifications"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSubmit} className="space-y-6">

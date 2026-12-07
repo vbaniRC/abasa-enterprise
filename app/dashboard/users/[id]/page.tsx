@@ -48,7 +48,7 @@ export default function EditMemberPage({ params }) {
         eyebrow="Members"
         title="Edit Member"
         description="Update member contact details."
-        backHref="/users"
+        backHref="/dashboard/users"
       >
         <ModuleCard>
           <p className="text-content-muted">Loading...</p>
@@ -62,7 +62,7 @@ export default function EditMemberPage({ params }) {
       eyebrow="Members"
       title="Edit Member"
       description="Update member contact details."
-      backHref="/users"
+      backHref="/dashboard/users"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSave} className="space-y-5">

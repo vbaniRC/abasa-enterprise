@@ -48,7 +48,7 @@ export default function EditParentPage({ params }) {
         eyebrow="Parents"
         title="Edit Parent"
         description="Update parent contact details."
-        backHref="/parents"
+        backHref="/dashboard/parents"
       >
         <ModuleCard>
           <p className="text-content-muted">Loading...</p>
@@ -62,7 +62,7 @@ export default function EditParentPage({ params }) {
       eyebrow="Parents"
       title="Edit Parent"
       description="Update parent contact details."
-      backHref="/parents"
+      backHref="/dashboard/parents"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSave} className="space-y-5">

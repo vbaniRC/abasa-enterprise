@@ -52,7 +52,7 @@ export default function EditPaymentPage({ params }) {
         eyebrow="Payments"
         title="Edit Payment"
         description="Update payment amount, status, and notes."
-        backHref="/payments"
+        backHref="/dashboard/payments"
       >
         <ModuleCard>
           <p className="text-content-muted">Loading...</p>
@@ -66,7 +66,7 @@ export default function EditPaymentPage({ params }) {
       eyebrow="Payments"
       title="Edit Payment"
       description="Update payment amount, status, and notes."
-      backHref="/payments"
+      backHref="/dashboard/payments"
     >
       <ModuleCard className="max-w-xl">
         <form onSubmit={handleSave} className="space-y-5">
