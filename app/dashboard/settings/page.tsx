@@ -6,6 +6,7 @@ import {
   EmptyClubState,
 } from "@/app/dashboard/club/_components/ClubShell";
 import { getClubContext } from "@/app/dashboard/club/_lib/data";
+import AppearanceSettings from "@/app/dashboard/settings/_components/AppearanceSettings";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -46,6 +47,10 @@ export default async function SettingsPage() {
             </p>
           </div>
         </div>
+      </ClubCard>
+
+      <ClubCard title="Appearance">
+        <AppearanceSettings />
       </ClubCard>
 
       <ClubCard title="Club settings">
