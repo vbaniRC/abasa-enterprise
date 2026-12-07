@@ -135,6 +135,12 @@
       0 8px 10px -6px rgb(0 0 0 / 0.2);
     --shadow-hero: 0 25px 50px -12px rgb(0 0 0 / 0.3);
     --panel-blur: blur(8px);
+
+    --color-cta: 191 219 254;
+    --color-cta-fg: 2 6 23;
+    --color-cta-hover: 255 255 255;
+    --color-danger-solid: 251 113 133;
+    --color-danger-solid-fg: 2 6 23;
   }
 
   /*
@@ -205,6 +211,12 @@
     --shadow-panel: var(--shadow-sm);
     --shadow-hero: var(--shadow-sm);
     --panel-blur: blur(0);
+
+    --color-cta: 79 70 229;
+    --color-cta-fg: 255 255 255;
+    --color-cta-hover: 67 56 202;
+    --color-danger-solid: 220 38 38;
+    --color-danger-solid-fg: 255 255 255;
   }
 
   [data-ui-theme="horizon"] {
@@ -278,6 +290,12 @@
     --shadow-panel: 0 18px 42px rgb(55 48 40 / 0.1);
     --shadow-hero: 0 26px 60px rgb(55 48 40 / 0.12);
     --panel-blur: blur(0);
+
+    --color-cta: 15 94 64;
+    --color-cta-fg: 250 247 241;
+    --color-cta-hover: 10 74 50;
+    --color-danger-solid: 178 54 54;
+    --color-danger-solid-fg: 250 247 241;
   }
 
   html {
@@ -420,23 +438,62 @@
     -webkit-backdrop-filter: var(--panel-blur);
     backdrop-filter: var(--panel-blur);
   }
+
+  .ui-btn-primary {
+    background: rgb(var(--color-cta));
+    color: rgb(var(--color-cta-fg));
+  }
+
+  .ui-btn-primary:hover {
+    background: rgb(var(--color-cta-hover));
+  }
+
+  .ui-btn-secondary {
+    background: transparent;
+  }
+
+  .ui-btn-danger {
+    background: rgb(var(--color-danger-solid));
+    color: rgb(var(--color-danger-solid-fg));
+  }
+
+  .ui-btn-danger:hover {
+    filter: brightness(1.05);
+  }
+
+  .ui-input {
+    background: var(--panel-inset);
+    border-color: var(--border-panel);
+    color: rgb(var(--color-text-heading));
+  }
+
+  .ui-table-wrap {
+    background: var(--panel-bg);
+  }
+
+  .ui-table thead {
+    background: var(--panel-bg-soft);
+  }
 }
 
 /*
- * Horizon Dashboard Home composition.
- * Scoped to [data-ui-theme="horizon"] + .dashboard-home only.
+ * Horizon composition for Dashboard Home and shared module pages.
+ * Scoped to [data-ui-theme="horizon"] + (.dashboard-home | .module-page).
  * Premium and Stripe keep the shared utility appearance unchanged.
  */
-[data-ui-theme="horizon"] .dashboard-home {
+[data-ui-theme="horizon"] .dashboard-home,
+[data-ui-theme="horizon"] .module-page {
   padding-top: 1.75rem;
   padding-bottom: 2.5rem;
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-stack {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-stack,
+[data-ui-theme="horizon"] .module-page .module-stack {
   gap: 2.75rem;
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-hero {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-hero,
+[data-ui-theme="horizon"] .module-page .module-hero {
   border: 0;
   border-radius: 2rem;
   background:
@@ -446,46 +503,54 @@
     inset 0 1px 0 rgb(255 255 255 / 0.7);
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner,
+[data-ui-theme="horizon"] .module-page .module-hero-inner {
   padding: 2.25rem 1.75rem;
 }
 
 @media (min-width: 640px) {
-  [data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner {
+  [data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner,
+  [data-ui-theme="horizon"] .module-page .module-hero-inner {
     padding: 2.75rem 2.5rem;
   }
 }
 
 @media (min-width: 1024px) {
-  [data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner {
+  [data-ui-theme="horizon"] .dashboard-home .dashboard-hero-inner,
+  [data-ui-theme="horizon"] .module-page .module-hero-inner {
     padding: 3.25rem 3rem;
   }
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-hero-title {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-hero-title,
+[data-ui-theme="horizon"] .module-page .module-hero-title {
   font-size: clamp(2.25rem, 4vw, 3.25rem);
   line-height: 1.1;
   letter-spacing: -0.04em;
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-kicker {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-kicker,
+[data-ui-theme="horizon"] .module-page .module-kicker {
   color: rgb(var(--color-champagne));
   letter-spacing: 0.28em;
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-chip {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-chip,
+[data-ui-theme="horizon"] .module-page .module-chip {
   border-color: rgb(var(--color-champagne) / 0.35);
   background: rgb(var(--color-accent-muted));
   border-radius: 1.25rem;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-alert {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-alert,
+[data-ui-theme="horizon"] .module-page .module-alert {
   border-radius: 1.85rem;
   box-shadow: 0 18px 44px rgb(55 48 40 / 0.08);
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-card {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-card,
+[data-ui-theme="horizon"] .module-page .module-card {
   border: 0;
   border-radius: 1.85rem;
   background: rgb(255 253 248);
@@ -496,7 +561,8 @@
 }
 
 @media (min-width: 640px) {
-  [data-ui-theme="horizon"] .dashboard-home .dashboard-card {
+  [data-ui-theme="horizon"] .dashboard-home .dashboard-card,
+[data-ui-theme="horizon"] .module-page .module-card {
     padding: 2.25rem;
   }
 }
@@ -517,7 +583,8 @@
   gap: 1rem;
 }
 
-[data-ui-theme="horizon"] .dashboard-home .dashboard-inset {
+[data-ui-theme="horizon"] .dashboard-home .dashboard-inset,
+[data-ui-theme="horizon"] .module-page .module-inset {
   border: 0;
   background: rgb(244 237 226 / 0.9);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45);

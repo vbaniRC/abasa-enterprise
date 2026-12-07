@@ -70,8 +70,8 @@ export function SidebarItem({
         "group relative flex h-11 items-center gap-3 rounded-lg border-l-[3px] text-sm transition-all duration-[180ms] ease-in-out",
         isCollapsed ? "justify-center px-0" : "px-4",
         isActive
-          ? "border-violet-400 bg-violet-500/10 font-semibold text-violet-300"
-          : "border-transparent text-content-muted hover:border-sky-300 hover:bg-sky-400/10 hover:text-content"
+          ? "border-accent bg-accent/10 font-semibold text-accent-strong"
+          : "border-transparent text-content-muted hover:border-accent/40 hover:bg-accent/10 hover:text-content"
       )}
     >
       <Icon
@@ -197,7 +197,7 @@ export default function Sidebar() {
             isCollapsed ? "justify-center px-0" : "px-6"
           )}
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-sm font-bold text-violet-300">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-sm font-bold text-accent-strong">
             A
           </div>
 
