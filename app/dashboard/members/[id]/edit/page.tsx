@@ -31,7 +31,7 @@ export default async function EditMemberPage({ params }: PageProps) {
       description="Update member details inside your authenticated club."
       backHref={`/dashboard/members/${member.id}`}
       action={
-        <div className="rounded-2xl border border-white/10 bg-white/10 p-4 text-blue-100">
+        <div className="rounded-2xl border border-panel bg-panel-chip p-4 text-accent-strong">
           <PencilSquareIcon className="h-7 w-7" />
         </div>
       }

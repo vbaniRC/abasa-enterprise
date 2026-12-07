@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
   ClubCard,
   ClubShell,
@@ -36,13 +37,13 @@ export default async function SettingsPage() {
     >
       <ClubCard title="Account settings">
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-sm text-slate-400">Name</p>
-            <p className="mt-2 text-lg font-semibold text-white">{displayName}</p>
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-sm text-content-muted">Name</p>
+            <p className="mt-2 text-lg font-semibold text-heading">{displayName}</p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-sm text-slate-400">Email</p>
-            <p className="mt-2 text-lg font-semibold text-white">
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-sm text-content-muted">Email</p>
+            <p className="mt-2 text-lg font-semibold text-heading">
               {valueOrDash(user.email ?? profile?.email)}
             </p>
           </div>
@@ -55,34 +56,25 @@ export default async function SettingsPage() {
 
       <ClubCard title="Club settings">
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-sm text-slate-400">Club name</p>
-            <p className="mt-2 text-lg font-semibold text-white">{club.name}</p>
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-sm text-content-muted">Club name</p>
+            <p className="mt-2 text-lg font-semibold text-heading">{club.name}</p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-sm text-slate-400">Location</p>
-            <p className="mt-2 text-lg font-semibold text-white">
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-sm text-content-muted">Location</p>
+            <p className="mt-2 text-lg font-semibold text-heading">
               {[club.city, club.country].filter(Boolean).join(", ") || "-"}
             </p>
           </div>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            href="/dashboard/club/edit"
-            className="rounded-full bg-blue-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
-          >
+          <Link href="/dashboard/club/edit" className={ui.btnPrimary}>
             Edit club details
           </Link>
-          <Link
-            href="/dashboard/club/logo"
-            className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
-          >
+          <Link href="/dashboard/club/logo" className={ui.btnSecondary}>
             Manage logo
           </Link>
-          <Link
-            href="/dashboard/club/roles"
-            className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
-          >
+          <Link href="/dashboard/club/roles" className={ui.btnSecondary}>
             Manage roles
           </Link>
         </div>

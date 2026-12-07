@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { UserCircleIcon } from "@heroicons/react/24/outline";
 
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
   ClubCard,
   ClubShell,
@@ -36,24 +37,21 @@ export default async function ClubMemberDetailPlaceholder({ params }: PageProps)
       backHref="/dashboard/club/members"
     >
       <ClubCard>
-        <div className="flex flex-col gap-5 rounded-3xl border border-white/10 bg-slate-950/40 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-5 rounded-3xl border border-panel bg-panel-inset p-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="rounded-2xl bg-white/10 p-3">
-              <UserCircleIcon className="h-8 w-8 text-blue-200" />
+            <div className="rounded-2xl bg-panel-chip p-3">
+              <UserCircleIcon className="h-8 w-8 text-accent-strong" />
             </div>
             <div>
-              <p className="text-xl font-semibold text-white">
+              <p className="text-xl font-semibold text-heading">
                 {member.full_name || "Unnamed member"}
               </p>
-              <p className="mt-1 text-sm text-slate-400">
+              <p className="mt-1 text-sm text-content-subtle">
                 {member.email || "No email available"}
               </p>
             </div>
           </div>
-          <Link
-            href="/dashboard/club/members"
-            className="rounded-full bg-blue-200 px-5 py-3 text-center text-sm font-semibold text-slate-950 transition hover:bg-white"
-          >
+          <Link href="/dashboard/club/members" className={ui.btnPrimary}>
             Back to members
           </Link>
         </div>

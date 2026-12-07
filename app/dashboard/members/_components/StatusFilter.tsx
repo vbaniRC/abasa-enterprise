@@ -48,8 +48,8 @@ export function StatusFilter({
             onClick={() => applyStatus(status.value)}
             className={`rounded-full border px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${
               selected
-                ? "border-blue-200 bg-blue-200 text-slate-950"
-                : "border-white/10 text-slate-300 hover:border-white/25 hover:text-white"
+                ? "ui-btn-primary border-transparent"
+                : "border-panel text-content-muted hover:border-panel-strong hover:text-heading"
             }`}
           >
             {status.label}

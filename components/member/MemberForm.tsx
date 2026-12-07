@@ -9,6 +9,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { z } from "zod";
 
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import type {
   MemberFormState,
   MemberFormValues,
@@ -47,7 +48,7 @@ function SubmitButton({ mode }: { mode: "create" | "edit" }) {
     <button
       type="submit"
       disabled={pending}
-      className="inline-flex items-center justify-center rounded-full bg-blue-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+      className={`${ui.btnPrimary} disabled:cursor-not-allowed disabled:opacity-60`}
     >
       {pending
         ? mode === "create"
@@ -139,8 +140,8 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
         <div
           className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${
             state.ok
-              ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-100"
-              : "border-rose-300/25 bg-rose-300/10 text-rose-100"
+              ? "border-success/25 bg-success/10 text-success"
+              : "border-danger/25 bg-danger/10 text-danger"
           }`}
         >
           {state.ok ? (
@@ -154,63 +155,63 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
 
       <div className="grid gap-5 md:grid-cols-2">
         <label className="block">
-          <span className="text-sm font-medium text-slate-300">First name</span>
+          <span className="text-sm font-medium text-content-muted">First name</span>
           <input
             name="first_name"
             value={values.first_name}
             onChange={(event) => updateField("first_name", event.target.value)}
-            className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
             required
           />
           {errors.first_name ? (
-            <p className="mt-2 text-sm text-rose-200">{errors.first_name}</p>
+            <p className="mt-2 text-sm text-danger">{errors.first_name}</p>
           ) : null}
         </label>
 
         <label className="block">
-          <span className="text-sm font-medium text-slate-300">Last name</span>
+          <span className="text-sm font-medium text-content-muted">Last name</span>
           <input
             name="last_name"
             value={values.last_name}
             onChange={(event) => updateField("last_name", event.target.value)}
-            className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
             required
           />
           {errors.last_name ? (
-            <p className="mt-2 text-sm text-rose-200">{errors.last_name}</p>
+            <p className="mt-2 text-sm text-danger">{errors.last_name}</p>
           ) : null}
         </label>
 
         <label className="block">
-          <span className="text-sm font-medium text-slate-300">Email</span>
+          <span className="text-sm font-medium text-content-muted">Email</span>
           <input
             name="email"
             type="email"
             value={values.email}
             onChange={(event) => updateField("email", event.target.value)}
-            className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
             required
           />
           {errors.email ? (
-            <p className="mt-2 text-sm text-rose-200">{errors.email}</p>
+            <p className="mt-2 text-sm text-danger">{errors.email}</p>
           ) : null}
         </label>
 
         <label className="block">
-          <span className="text-sm font-medium text-slate-300">Phone</span>
+          <span className="text-sm font-medium text-content-muted">Phone</span>
           <input
             name="phone"
             value={values.phone}
             onChange={(event) => updateField("phone", event.target.value)}
-            className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
           />
           {errors.phone ? (
-            <p className="mt-2 text-sm text-rose-200">{errors.phone}</p>
+            <p className="mt-2 text-sm text-danger">{errors.phone}</p>
           ) : null}
         </label>
 
         <label className="block">
-          <span className="text-sm font-medium text-slate-300">
+          <span className="text-sm font-medium text-content-muted">
             Date of birth
           </span>
           <input
@@ -220,21 +221,21 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
             onChange={(event) =>
               updateField("date_of_birth", event.target.value)
             }
-            className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-200/60 focus:outline-none"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
           />
           {errors.date_of_birth ? (
-            <p className="mt-2 text-sm text-rose-200">
+            <p className="mt-2 text-sm text-danger">
               {errors.date_of_birth}
             </p>
           ) : null}
         </label>
 
-        <label className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/40 px-4 py-3">
+        <label className="flex items-center justify-between gap-4 module-inset rounded-2xl border border-panel bg-panel-inset px-4 py-3">
           <span>
-            <span className="block text-sm font-medium text-slate-300">
+            <span className="block text-sm font-medium text-content-muted">
               Active
             </span>
-            <span className="text-sm text-slate-500">
+            <span className="text-sm text-content-faint">
               Inactive members stay visible but are filtered separately.
             </span>
           </span>
@@ -242,7 +243,7 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
             name="active"
             value={String(values.active)}
             onChange={(event) => updateField("active", event.target.value === "true")}
-            className="rounded-full border border-white/10 bg-slate-950 px-4 py-2 text-sm text-white focus:border-blue-200/60 focus:outline-none"
+            className="rounded-full border border-panel bg-panel-inset px-4 py-2 text-sm text-heading focus:border-accent/60 focus:outline-none"
           >
             <option value="true">Active</option>
             <option value="false">Inactive</option>
@@ -250,13 +251,13 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
         </label>
 
         {mode === "create" ? (
-          <label className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/40 px-4 py-3 md:col-span-2">
+          <label className="flex items-center justify-between gap-4 module-inset rounded-2xl border border-panel bg-panel-inset px-4 py-3 md:col-span-2">
             <input type="hidden" name="club_role" value={values.club_role} />
             <span>
-              <span className="block text-sm font-medium text-slate-300">
+              <span className="block text-sm font-medium text-content-muted">
                 Grant admin rights
               </span>
-              <span className="text-sm text-slate-500">
+              <span className="text-sm text-content-faint">
                 Updates the matching user profile for this club to admin.
               </span>
             </span>
@@ -266,10 +267,10 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
               onChange={(event) =>
                 updateField("club_role", event.target.checked ? "admin" : "member")
               }
-              className="h-5 w-5 rounded border-white/10 bg-slate-950 text-blue-200 focus:ring-blue-200"
+              className="h-5 w-5 rounded border-panel bg-panel-inset text-accent focus:ring-accent"
             />
             {errors.club_role ? (
-              <p className="mt-2 text-sm text-rose-200">{errors.club_role}</p>
+              <p className="mt-2 text-sm text-danger">{errors.club_role}</p>
             ) : null}
           </label>
         ) : (
@@ -281,7 +282,7 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
         <SubmitButton mode={mode} />
         <Link
           href="/dashboard/members"
-          className="rounded-full border border-white/10 px-5 py-3 text-center text-sm font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
+          className={`${ui.btnSecondary} text-center`}
         >
           Cancel
         </Link>

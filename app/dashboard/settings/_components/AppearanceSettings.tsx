@@ -10,7 +10,7 @@ export default function AppearanceSettings() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm leading-6 text-slate-400">
+      <p className="text-sm leading-6 text-content-muted">
         Choose how the dashboard looks. Your selection is saved in this browser
         and applies immediately.
       </p>
@@ -33,14 +33,16 @@ export default function AppearanceSettings() {
               className={clsx(
                 "rounded-2xl border p-4 text-left transition",
                 selected
-                  ? "border-blue-200/50 bg-blue-300/10 shadow-[0_0_0_1px_rgba(191,219,254,0.35)]"
-                  : "border-white/10 bg-slate-950/40 hover:border-white/25 hover:bg-white/[0.06]"
+                  ? "border-accent/50 bg-accent/10 shadow-panel"
+                  : "border-panel bg-panel-inset hover:border-panel-strong hover:bg-panel-soft"
               )}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-lg font-semibold text-white">{option.label}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
+                  <p className="text-lg font-semibold text-heading">
+                    {option.label}
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-content-muted">
                     {option.description}
                   </p>
                 </div>
@@ -49,12 +51,12 @@ export default function AppearanceSettings() {
                   className={clsx(
                     "mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
                     selected
-                      ? "border-blue-200 bg-blue-200"
-                      : "border-white/25 bg-transparent"
+                      ? "border-accent bg-accent"
+                      : "border-panel-strong bg-transparent"
                   )}
                 >
                   {selected ? (
-                    <span className="h-2 w-2 rounded-full bg-slate-950" />
+                    <span className="h-2 w-2 rounded-full bg-background" />
                   ) : null}
                 </span>
               </div>

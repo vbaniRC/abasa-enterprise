@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useCallback, useEffect, useState } from "react";
+import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { supabase } from "@/lib/supabaseClient";
 
 export default function MemberParentsPage({ params }) {
@@ -92,38 +93,39 @@ export default function MemberParentsPage({ params }) {
     await linkParent(parent.id);
   };
 
-  if (!member) return <p>Loading...</p>;
+  if (!member) return <p className="text-content-muted">Loading...</p>;
 
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
-      <h1 className="text-3xl font-bold">
+    <div className="mx-auto max-w-2xl space-y-8 text-content">
+      <h1 className="text-3xl font-bold text-heading">
         Parents of {member.first_name} {member.last_name}
       </h1>
 
       {/* CURRENT PARENTS */}
-      <div className="bg-white border rounded-xl shadow-sm p-4">
-        <h2 className="text-xl font-semibold mb-4">Linked Parents</h2>
+      <div className="rounded-3xl border border-panel bg-panel p-4 shadow-panel">
+        <h2 className="mb-4 text-xl font-semibold text-heading">Linked Parents</h2>
 
         {parents.length === 0 && (
-          <p className="text-gray-500">No parents linked.</p>
+          <p className="text-content-subtle">No parents linked.</p>
         )}
 
         {parents.map((p) => (
           <div
             key={p.parent_id}
-            className="flex items-center justify-between border-b py-2"
+            className="flex items-center justify-between border-b border-panel py-2"
           >
             <div>
-              <p className="font-medium">
+              <p className="font-medium text-heading">
                 {p.parents.first_name} {p.parents.last_name}
               </p>
-              <p className="text-sm text-gray-600">{p.parents.email}</p>
-              <p className="text-sm text-gray-600">{p.parents.phone}</p>
+              <p className="text-sm text-content-muted">{p.parents.email}</p>
+              <p className="text-sm text-content-muted">{p.parents.phone}</p>
             </div>
 
             <button
+              type="button"
               onClick={() => unlinkParent(p.parent_id)}
-              className="px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700"
+              className="rounded-full border border-danger/25 px-3 py-1 text-sm font-semibold text-danger transition hover:bg-danger/10"
             >
               Remove
             </button>
@@ -132,42 +134,40 @@ export default function MemberParentsPage({ params }) {
       </div>
 
       {/* SEARCH + ADD */}
-      <div className="bg-white border rounded-xl shadow-sm p-4 space-y-4">
-        <h2 className="text-xl font-semibold">Add Parent</h2>
+      <div className="space-y-4 rounded-3xl border border-panel bg-panel p-4 shadow-panel">
+        <h2 className="text-xl font-semibold text-heading">Add Parent</h2>
 
         <input
           type="text"
           placeholder="Search by name, email or phone..."
-          className="w-full px-4 py-2 border rounded-md"
+          className={ui.input}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <button
-          onClick={handleSearch}
-          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
+        <button type="button" onClick={handleSearch} className={ui.btnPrimary}>
           Search
         </button>
 
         {searchResults.length > 0 && (
-          <div className="border rounded-md p-3 space-y-2">
+          <div className="space-y-2 rounded-2xl border border-panel bg-panel-inset p-3">
             {searchResults.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between border-b py-2"
+                className="flex items-center justify-between border-b border-panel py-2"
               >
                 <div>
-                  <p className="font-medium">
+                  <p className="font-medium text-heading">
                     {p.first_name} {p.last_name}
                   </p>
-                  <p className="text-sm text-gray-600">{p.email}</p>
-                  <p className="text-sm text-gray-600">{p.phone}</p>
+                  <p className="text-sm text-content-muted">{p.email}</p>
+                  <p className="text-sm text-content-muted">{p.phone}</p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => linkParent(p.id)}
-                  className="px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700"
+                  className="rounded-full border border-success/25 bg-success/10 px-3 py-1 text-sm font-semibold text-success transition hover:bg-success/15"
                 >
                   Link
                 </button>
@@ -178,8 +178,9 @@ export default function MemberParentsPage({ params }) {
 
         {searchResults.length === 0 && search.length >= 2 && (
           <button
+            type="button"
             onClick={createAndLinkParent}
-            className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700"
+            className={ui.btnSecondary}
           >
             Create New Parent & Link
           </button>
