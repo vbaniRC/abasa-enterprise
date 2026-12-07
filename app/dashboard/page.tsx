@@ -74,26 +74,26 @@ function formatDate(value: string | null) {
 
 function StatCard({ label, value, helper, icon: Icon, accent }: StatCardProps) {
   return (
-    <article className="rounded-3xl border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20">
+    <article className="rounded-3xl border border-panel bg-panel p-6 shadow-panel">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-slate-300">{label}</p>
-          <p className="mt-5 text-4xl font-bold text-white">{value}</p>
+          <p className="text-sm font-medium text-content-muted">{label}</p>
+          <p className="mt-5 text-4xl font-bold text-heading">{value}</p>
         </div>
         <div className={`rounded-2xl p-3 ${accent}`}>
           <Icon className="h-6 w-6" />
         </div>
       </div>
-      <p className="mt-4 text-sm text-slate-400">{helper}</p>
+      <p className="mt-4 text-sm text-content-subtle">{helper}</p>
     </article>
   );
 }
 
 function ClubOverview({ club }: { club: DashboardClub }) {
   return (
-    <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div className="flex flex-col gap-6 lg:flex-row lg:items-center">
-        <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-white/10 bg-slate-950/50">
+        <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-panel bg-panel-inset">
           {club.logo_url ? (
             <img
               src={club.logo_url}
@@ -101,35 +101,35 @@ function ClubOverview({ club }: { club: DashboardClub }) {
               className="h-full w-full object-cover"
             />
           ) : (
-            <UserGroupIcon className="h-12 w-12 text-slate-500" />
+            <UserGroupIcon className="h-12 w-12 text-content-faint" />
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-slate-500">
+          <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
             Club overview
           </p>
-          <h2 className="mt-2 text-3xl font-semibold text-white">
+          <h2 className="mt-2 text-3xl font-semibold text-heading">
             {club.name}
           </h2>
-          <p className="mt-2 text-slate-400">
+          <p className="mt-2 text-content-subtle">
             {[club.city, club.country].filter(Boolean).join(", ") ||
               "Location not set"}
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:w-[28rem]">
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
               Owner
             </p>
-            <p className="mt-2 font-semibold text-white">
+            <p className="mt-2 font-semibold text-heading">
               {club.owner?.full_name || club.owner?.email || "Not assigned"}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+          <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
               Created
             </p>
-            <p className="mt-2 font-semibold text-white">
+            <p className="mt-2 font-semibold text-heading">
               {formatDate(club.created_at)}
             </p>
           </div>
@@ -145,17 +145,17 @@ function RecentActivityList({
   activities: RecentActivity[];
 }) {
   return (
-    <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-slate-500">
+          <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
             Recent activity
           </p>
-          <h2 className="mt-2 text-2xl font-semibold text-white">
+          <h2 className="mt-2 text-2xl font-semibold text-heading">
             Recent Members Added
           </h2>
         </div>
-        <span className="w-fit rounded-full border border-white/10 px-4 py-2 text-sm text-slate-300">
+        <span className="w-fit rounded-full border border-panel px-4 py-2 text-sm text-content-muted">
           Latest 5 entries
         </span>
       </div>
@@ -165,19 +165,19 @@ function RecentActivityList({
           activities.map((activity) => (
             <div
               key={activity.id}
-              className="flex gap-4 rounded-2xl border border-white/10 bg-slate-950/40 p-4"
+              className="flex gap-4 rounded-2xl border border-panel bg-panel-inset p-4"
             >
-              <div className="mt-1 h-3 w-3 rounded-full bg-blue-300 shadow-lg shadow-blue-400/40" />
+              <div className="mt-1 h-3 w-3 rounded-full bg-accent-strong shadow-lg shadow-accent/40" />
               <div>
-                <p className="font-medium text-white">{activity.description}</p>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="font-medium text-heading">{activity.description}</p>
+                <p className="mt-1 text-sm text-content-subtle">
                   {activity.action} - {formatDate(activity.created_at)}
                 </p>
               </div>
             </div>
           ))
         ) : (
-          <div className="rounded-2xl border border-dashed border-white/15 bg-slate-950/40 p-6 text-center text-slate-400">
+          <div className="rounded-2xl border border-dashed border-panel-strong bg-panel-inset p-6 text-center text-content-subtle">
             No recent member activity yet.
           </div>
         )}
@@ -188,12 +188,12 @@ function RecentActivityList({
 
 function QuickActions() {
   return (
-    <section className="rounded-[2rem] border border-white/10 bg-white/[0.07] p-6 shadow-xl shadow-black/20 sm:p-8">
+    <section className="rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
       <div>
-        <p className="text-sm font-medium uppercase tracking-[0.24em] text-slate-500">
+        <p className="text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
           Quick actions
         </p>
-        <h2 className="mt-2 text-2xl font-semibold text-white">
+        <h2 className="mt-2 text-2xl font-semibold text-heading">
           Manage your club
         </h2>
       </div>
@@ -205,16 +205,16 @@ function QuickActions() {
             <Link
               key={action.href}
               href={action.href}
-              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-slate-950/40 p-4 transition hover:border-blue-200/40 hover:bg-blue-300/10"
+              className="flex items-center gap-4 rounded-2xl border border-panel bg-panel-inset p-4 transition hover:border-accent/40 hover:bg-accent/10"
             >
-              <span className="rounded-2xl bg-blue-300/10 p-3 text-blue-100">
+              <span className="rounded-2xl bg-accent/10 p-3 text-accent-strong">
                 <Icon className="h-5 w-5" />
               </span>
               <span>
-                <span className="block font-semibold text-white">
+                <span className="block font-semibold text-heading">
                   {action.label}
                 </span>
-                <span className="text-sm text-slate-400">
+                <span className="text-sm text-content-subtle">
                   {action.description}
                 </span>
               </span>
@@ -228,16 +228,16 @@ function QuickActions() {
 
 function EmptyClubDashboard() {
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 lg:px-10">
+    <main className="min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="rounded-[2rem] border border-amber-300/20 bg-amber-300/10 p-8 shadow-xl shadow-black/20">
-          <p className="text-sm font-medium uppercase tracking-[0.24em] text-amber-100">
+        <section className="rounded-3xl border border-warning/20 bg-warning/10 p-8 shadow-panel">
+          <p className="text-sm font-medium uppercase tracking-[0.24em] text-warning">
             Dashboard
           </p>
-          <h1 className="mt-4 text-4xl font-bold tracking-tight text-white">
+          <h1 className="mt-4 text-4xl font-bold tracking-tight text-heading">
             Club not found
           </h1>
-          <p className="mt-4 max-w-2xl text-amber-100/80">
+          <p className="mt-4 max-w-2xl text-warning/80">
             Your profile is not assigned to a club yet, so dashboard metrics
             cannot be loaded.
           </p>
@@ -254,28 +254,28 @@ function buildStats(stats: MemberStats) {
       value: stats.totalMembers,
       helper: "All members in your club.",
       icon: UserGroupIcon,
-      accent: "bg-blue-300/10 text-blue-100",
+      accent: "bg-accent/10 text-accent-strong",
     },
     {
       label: "Active Members",
       value: stats.activeMembers,
       helper: "Members marked active.",
       icon: CheckCircleIcon,
-      accent: "bg-emerald-300/10 text-emerald-100",
+      accent: "bg-success/10 text-success",
     },
     {
       label: "Inactive Members",
       value: stats.inactiveMembers,
       helper: "Members currently inactive.",
       icon: XCircleIcon,
-      accent: "bg-slate-300/10 text-slate-200",
+      accent: "bg-content-subtle/10 text-content-muted",
     },
     {
       label: "Club Age",
       value: `${stats.clubAgeDays}d`,
       helper: "Days since the club was created.",
       icon: CalendarDaysIcon,
-      accent: "bg-amber-300/10 text-amber-100",
+      accent: "bg-warning/10 text-warning",
     },
   ];
 }
@@ -295,29 +295,29 @@ export default async function DashboardPage() {
   const statCards = buildStats(stats);
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 lg:px-10">
+    <main className="min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.06] shadow-2xl shadow-black/30 backdrop-blur">
+        <section className="overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel">
           <div className="relative p-6 sm:p-8 lg:p-10">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.28),transparent_32rem)]" />
+            <div className="absolute inset-0 bg-hero-wash" />
 
             <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-3xl">
-                <p className="text-sm font-medium uppercase tracking-[0.3em] text-blue-200">
+                <p className="text-sm font-medium uppercase tracking-[0.3em] text-accent-strong">
                   Dashboard home
                 </p>
-                <h1 className="mt-4 text-4xl font-bold tracking-tight text-white sm:text-3xl">
+                <h1 className="mt-4 text-4xl font-bold tracking-tight text-heading sm:text-3xl">
                   Welcome back to {club.name}
                 </h1>
-                <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300">
+                <p className="mt-4 max-w-2xl text-base leading-7 text-content-muted">
                   Live club metrics, recent member activity, and daily
                   management shortcuts are scoped to your authenticated club.
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/10 px-5 py-4 text-sm text-slate-200">
-                <p className="font-semibold text-white">Today&apos;s focus</p>
-                <p className="mt-1 text-slate-300">
+              <div className="rounded-2xl border border-panel bg-panel-chip px-5 py-4 text-sm text-content-muted">
+                <p className="font-semibold text-heading">Today&apos;s focus</p>
+                <p className="mt-1 text-content-muted">
                   Keep member records and club details current.
                 </p>
               </div>

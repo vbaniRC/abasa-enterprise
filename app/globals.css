@@ -115,6 +115,26 @@
       radial-gradient(circle at top left, rgb(var(--color-accent) / 0.16), transparent 30rem),
       radial-gradient(circle at 80% 0%, rgb(var(--color-violet-500) / 0.14), transparent 28rem),
       linear-gradient(135deg, rgb(var(--color-background)) 0%, rgb(var(--color-background-muted)) 100%);
+
+    /* Dashboard / shared panel tokens (Premium glass parity). Additive only. */
+    --color-text-heading: 255 255 255;
+    --color-text-faint: var(--color-ink-500);
+    --panel-bg: rgb(255 255 255 / 0.07);
+    --panel-bg-soft: rgb(255 255 255 / 0.06);
+    --panel-inset: rgb(2 6 23 / 0.4);
+    --panel-chip: rgb(255 255 255 / 0.1);
+    --panel-skeleton: rgb(255 255 255 / 0.1);
+    --border-panel: rgb(255 255 255 / 0.1);
+    --border-panel-strong: rgb(255 255 255 / 0.15);
+    --hero-wash: radial-gradient(
+      circle at top right,
+      rgb(59 130 246 / 0.28),
+      transparent 32rem
+    );
+    --shadow-panel: 0 20px 25px -5px rgb(0 0 0 / 0.2),
+      0 8px 10px -6px rgb(0 0 0 / 0.2);
+    --shadow-hero: 0 25px 50px -12px rgb(0 0 0 / 0.3);
+    --panel-blur: blur(8px);
   }
 
   /*
@@ -171,6 +191,20 @@
       rgb(var(--color-background)) 0%,
       rgb(var(--color-background-muted)) 100%
     );
+
+    --color-text-heading: 17 24 39;
+    --color-text-faint: 156 163 175;
+    --panel-bg: rgb(255 255 255);
+    --panel-bg-soft: rgb(255 255 255);
+    --panel-inset: rgb(246 248 250);
+    --panel-chip: rgb(249 250 251);
+    --panel-skeleton: rgb(229 231 235);
+    --border-panel: rgb(229 231 235);
+    --border-panel-strong: rgb(209 213 219);
+    --hero-wash: none;
+    --shadow-panel: var(--shadow-sm);
+    --shadow-hero: var(--shadow-sm);
+    --panel-blur: blur(0);
   }
 
   [data-ui-theme="horizon"] {
@@ -220,6 +254,24 @@
       radial-gradient(circle at top left, rgb(var(--color-accent) / 0.08), transparent 28rem),
       radial-gradient(circle at 85% 0%, rgb(var(--color-violet-500) / 0.12), transparent 24rem),
       linear-gradient(160deg, rgb(var(--color-background)) 0%, rgb(var(--color-background-muted)) 100%);
+
+    --color-text-heading: 36 41 36;
+    --color-text-faint: 110 118 110;
+    --panel-bg: rgb(255 252 247);
+    --panel-bg-soft: rgb(255 252 247);
+    --panel-inset: rgb(247 242 233);
+    --panel-chip: rgb(247 242 233);
+    --panel-skeleton: rgb(226 217 204);
+    --border-panel: rgb(226 217 204);
+    --border-panel-strong: rgb(201 188 170);
+    --hero-wash: radial-gradient(
+      circle at top right,
+      rgb(15 94 64 / 0.1),
+      transparent 28rem
+    );
+    --shadow-panel: var(--shadow-md);
+    --shadow-hero: var(--shadow-md);
+    --panel-blur: blur(0);
   }
 
   html {
@@ -307,4 +359,59 @@
 
 .shake {
   animation: shake var(--duration-slow) var(--ease-standard);
+}
+
+@layer utilities {
+  .bg-panel {
+    background: var(--panel-bg);
+  }
+
+  .bg-panel-soft {
+    background: var(--panel-bg-soft);
+  }
+
+  .bg-panel-inset {
+    background: var(--panel-inset);
+  }
+
+  .bg-panel-chip {
+    background: var(--panel-chip);
+  }
+
+  .bg-panel-skeleton {
+    background: var(--panel-skeleton);
+  }
+
+  .bg-hero-wash {
+    background: var(--hero-wash);
+  }
+
+  .border-panel {
+    border-color: var(--border-panel);
+  }
+
+  .border-panel-strong {
+    border-color: var(--border-panel-strong);
+  }
+
+  .text-heading {
+    color: rgb(var(--color-text-heading));
+  }
+
+  .text-content-faint {
+    color: rgb(var(--color-text-faint));
+  }
+
+  .shadow-panel {
+    box-shadow: var(--shadow-panel);
+  }
+
+  .shadow-hero {
+    box-shadow: var(--shadow-hero);
+  }
+
+  .backdrop-panel {
+    -webkit-backdrop-filter: var(--panel-blur);
+    backdrop-filter: var(--panel-blur);
+  }
 }
