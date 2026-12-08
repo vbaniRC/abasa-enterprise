@@ -5,7 +5,6 @@ import {
   EnvelopeIcon,
   PencilSquareIcon,
   PhoneIcon,
-  UserCircleIcon,
 } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -16,6 +15,10 @@ import {
   StatusBadge,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMemberById } from "@/app/dashboard/members/_lib/actions";
+import { getMemberPhotoViewerAccess } from "@/app/dashboard/members/_lib/photo-actions";
+import { withMemberPhotoUrl } from "@/app/dashboard/members/_lib/photo-display";
+import { MemberAvatar } from "@/components/member/MemberAvatar";
+import { MemberPhotoUpload } from "@/components/member/MemberPhotoUpload";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -60,6 +63,10 @@ export default async function MemberDetailPage({ params }: PageProps) {
     notFound();
   }
 
+  const [memberWithPhoto, access] = await Promise.all([
+    withMemberPhotoUrl(member),
+    getMemberPhotoViewerAccess(),
+  ]);
   const fullName = `${member.first_name} ${member.last_name}`;
 
   return (
@@ -77,9 +84,12 @@ export default async function MemberDetailPage({ params }: PageProps) {
       <section className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
         <MembersCard>
           <div className="flex flex-col items-start gap-5 rounded-3xl border border-panel bg-panel-inset p-6">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent/10">
-              <UserCircleIcon className="h-10 w-10 text-accent-strong" />
-            </div>
+            <MemberAvatar
+              firstName={member.first_name}
+              lastName={member.last_name}
+              photoUrl={memberWithPhoto.photoUrl}
+              size="md"
+            />
             <div>
               <h2 className="text-2xl font-semibold text-heading">{fullName}</h2>
               <div className="mt-4">
@@ -128,6 +138,19 @@ export default async function MemberDetailPage({ params }: PageProps) {
           </div>
         </MembersCard>
       </section>
+
+      <MembersCard
+        title="Member photo"
+        description="Private Storage images are shown with short-lived signed URLs."
+      >
+        <MemberPhotoUpload
+          memberId={member.id}
+          firstName={member.first_name}
+          lastName={member.last_name}
+          initialPhotoUrl={memberWithPhoto.photoUrl}
+          canManagePhotos={access.canManagePhotos}
+        />
+      </MembersCard>
 
       <MembersCard
         title="Danger zone"

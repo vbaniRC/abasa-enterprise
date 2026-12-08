@@ -1,8 +1,12 @@
 -- Supabase public schema export for abasa-enterprise.
--- Source: live PostgREST OpenAPI catalog for the configured Supabase project.
--- Note: direct pg_dump was not available from this environment, so policy bodies
--- are captured here as baseline authenticated-access policies for every exposed
--- public table.
+-- Source: live PostgREST OpenAPI catalog for the configured Supabase project,
+-- plus corrective RLS helpers/policies for profiles and Member Photos Storage.
+--
+-- Profiles RLS must not subquery public.profiles (causes 42P17 recursion).
+-- Intended profiles access uses private SECURITY DEFINER helpers.
+-- public.members: RLS enabled, FORCE RLS off, zero policies (production-confirmed).
+-- Member Photos Storage policies live on storage.objects (see migration
+-- 20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql).
 
 begin;
 
@@ -97,6 +101,7 @@ create table if not exists public.members (
   phone text,
   date_of_birth date,
   active boolean not null default true,
+  photo_path text,
   created_at timestamp with time zone default now()
 );
 
@@ -256,6 +261,124 @@ begin
 end;
 $$;
 
+-- Private RLS helpers (not API-exposed). Used by profiles and Member Photos policies.
+create schema if not exists private;
+
+create or replace function private.current_profile_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select auth.uid();
+$$;
+
+create or replace function private.current_profile_club_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.club_id
+  from public.profiles as p
+  where p.id = auth.uid();
+$$;
+
+create or replace function private.current_profile_role()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.role
+  from public.profiles as p
+  where p.id = auth.uid();
+$$;
+
+create or replace function private.current_profile_is_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(p.is_owner, false)
+  from public.profiles as p
+  where p.id = auth.uid();
+$$;
+
+create or replace function private.is_superadmin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select private.current_profile_role()) = 'superadmin', false);
+$$;
+
+create or replace function private.is_club_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select private.current_profile_role()) = 'admin', false);
+$$;
+
+create or replace function private.can_manage_member_photos()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select private.current_profile_is_owner())
+    or (select private.current_profile_role()) in ('owner', 'admin', 'superadmin'),
+    false
+  );
+$$;
+
+create or replace function private.member_belongs_to_current_club(p_member_id bigint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.members as m
+    where m.id = p_member_id
+      and m.club_id is not null
+      and m.club_id = (select private.current_profile_club_id())
+  );
+$$;
+
+revoke all on function private.current_profile_id() from public;
+revoke all on function private.current_profile_club_id() from public;
+revoke all on function private.current_profile_role() from public;
+revoke all on function private.current_profile_is_owner() from public;
+revoke all on function private.is_superadmin() from public;
+revoke all on function private.is_club_admin() from public;
+revoke all on function private.can_manage_member_photos() from public;
+revoke all on function private.member_belongs_to_current_club(bigint) from public;
+
+grant usage on schema private to authenticated;
+grant execute on function private.current_profile_id() to authenticated;
+grant execute on function private.current_profile_club_id() to authenticated;
+grant execute on function private.current_profile_role() to authenticated;
+grant execute on function private.current_profile_is_owner() to authenticated;
+grant execute on function private.is_superadmin() to authenticated;
+grant execute on function private.is_club_admin() to authenticated;
+grant execute on function private.can_manage_member_photos() to authenticated;
+grant execute on function private.member_belongs_to_current_club(bigint) to authenticated;
+
 alter table public.attendance enable row level security;
 alter table public.club enable row level security;
 alter table public.coaches enable row level security;
@@ -294,8 +417,8 @@ create policy "authenticated read groups_locations" on public.groups_locations f
 create policy "authenticated write groups_locations" on public.groups_locations for all to authenticated using (true) with check (true);
 create policy "authenticated read locations" on public.locations for select to authenticated using (true);
 create policy "authenticated write locations" on public.locations for all to authenticated using (true) with check (true);
-create policy "authenticated read members" on public.members for select to authenticated using (true);
-create policy "authenticated write members" on public.members for all to authenticated using (true) with check (true);
+-- public.members: RLS enabled, FORCE RLS off, intentionally zero policies (production).
+-- Authenticated role has no members policy grants; app member DB access uses service role.
 create policy "authenticated read members_groups" on public.members_groups for select to authenticated using (true);
 create policy "authenticated write members_groups" on public.members_groups for all to authenticated using (true) with check (true);
 create policy "authenticated read members_parents" on public.members_parents for select to authenticated using (true);
@@ -306,8 +429,74 @@ create policy "authenticated read parents" on public.parents for select to authe
 create policy "authenticated write parents" on public.parents for all to authenticated using (true) with check (true);
 create policy "authenticated read payments" on public.payments for select to authenticated using (true);
 create policy "authenticated write payments" on public.payments for all to authenticated using (true) with check (true);
-create policy "authenticated read profiles" on public.profiles for select to authenticated using (true);
-create policy "authenticated write profiles" on public.profiles for all to authenticated using (true) with check (true);
+
+-- Profiles: non-recursive helper-backed policies (no self-subquery on public.profiles).
+-- Own-profile UPDATE/DELETE intentionally omitted (old ALL policy's auth.uid() = id
+-- branch could allow them; not a confirmed product rule — add only after review).
+create policy "profiles_select_own"
+on public.profiles
+for select
+to authenticated
+using (id = (select private.current_profile_id()));
+
+create policy "profiles_select_admin_same_club"
+on public.profiles
+for select
+to authenticated
+using (
+  (select private.is_club_admin())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+);
+
+create policy "profiles_select_superadmin"
+on public.profiles
+for select
+to authenticated
+using ((select private.is_superadmin()));
+
+create policy "profiles_insert_own"
+on public.profiles
+for insert
+to authenticated
+with check (id = (select private.current_profile_id()));
+
+create policy "profiles_insert_superadmin"
+on public.profiles
+for insert
+to authenticated
+with check ((select private.is_superadmin()));
+
+create policy "profiles_update_admin_same_club_non_owners"
+on public.profiles
+for update
+to authenticated
+using (
+  (select private.is_club_admin())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and coalesce(is_owner, false) = false
+)
+with check (
+  (select private.is_club_admin())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and coalesce(is_owner, false) = false
+);
+
+create policy "profiles_update_superadmin"
+on public.profiles
+for update
+to authenticated
+using ((select private.is_superadmin()))
+with check ((select private.is_superadmin()));
+
+create policy "profiles_delete_superadmin"
+on public.profiles
+for delete
+to authenticated
+using ((select private.is_superadmin()));
+
 create policy "authenticated read programs" on public.programs for select to authenticated using (true);
 create policy "authenticated write programs" on public.programs for all to authenticated using (true) with check (true);
 create policy "authenticated read schedule" on public.schedule for select to authenticated using (true);
@@ -319,5 +508,12 @@ grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 grant all on all functions in schema public to anon, authenticated, service_role;
+
+-- Member Photos Storage policies (storage.objects / bucket member-photos):
+-- Defined in supabase/migrations/20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql
+-- SELECT  member_photos_select_club_scoped     → same club folder via private.current_profile_club_id()
+-- INSERT  member_photos_insert_club_scoped     → club folder + can_manage_member_photos + member_belongs_to_current_club
+-- DELETE  member_photos_delete_club_managers   → club folder + can_manage_member_photos (no members-row requirement)
+-- UPDATE  intentionally not granted
 
 commit;

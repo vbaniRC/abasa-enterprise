@@ -437,6 +437,7 @@ export type Database = {
           id: number
           last_name: string
           phone: string | null
+          photo_path: string | null
         }
         Insert: {
           active?: boolean
@@ -448,6 +449,7 @@ export type Database = {
           id?: never
           last_name: string
           phone?: string | null
+          photo_path?: string | null
         }
         Update: {
           active?: boolean
@@ -459,6 +461,7 @@ export type Database = {
           id?: never
           last_name?: string
           phone?: string | null
+          photo_path?: string | null
         }
         Relationships: [
           {
