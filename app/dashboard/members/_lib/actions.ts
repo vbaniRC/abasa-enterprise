@@ -3,7 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import {
+  createMembersAuthClient,
+  requireUserClubId,
+} from "@/app/dashboard/members/_lib/server";
+import {
+  isMemberPhotoPathOwnedByClub,
+  removeMemberPhotoObject,
+} from "@/app/dashboard/members/_lib/photos";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -36,9 +43,11 @@ function toMemberRecord(member: {
   id: number;
   last_name: string;
   phone: string | null;
+  photo_path: string | null;
 }): MemberRecord {
   return {
     ...member,
+    photo_path: member.photo_path ?? null,
     status: toMemberStatus(member.active),
   };
 }
@@ -65,7 +74,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
   let membersQuery = supabase
     .from("members")
     .select(
-      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at",
+      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at, photo_path",
       { count: "exact" }
     )
     .eq("club_id", clubId);
@@ -117,7 +126,7 @@ export async function getMemberById(memberId: number | string) {
   const { data, error } = await supabase
     .from("members")
     .select(
-      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at"
+      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at, photo_path"
     )
     .eq("id", parsedMemberId)
     .eq("club_id", clubId)
@@ -145,6 +154,30 @@ export async function deleteMember(
     return { ok: false, message: "Club not found." };
   }
 
+  const { data: existing, error: existingError } = await supabase
+    .from("members")
+    .select("id, photo_path")
+    .eq("id", parsed.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    return { ok: false, message: existingError.message };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Member not found." };
+  }
+
+  // Validate photo path ownership while the member row still exists.
+  // Storage DELETE RLS (after migration) checks club folder + manager role only,
+  // not members-row existence, because cleanup runs after this DB delete.
+  const photoPath =
+    existing.photo_path &&
+    isMemberPhotoPathOwnedByClub(existing.photo_path, clubId, parsed.data)
+      ? existing.photo_path
+      : null;
+
   const { error } = await supabase
     .from("members")
     .delete()
@@ -153,6 +186,17 @@ export async function deleteMember(
 
   if (error) {
     return { ok: false, message: error.message };
+  }
+
+  // Best-effort Storage cleanup after the member row is removed.
+  // Requires the upcoming DELETE policy (club + manager). Non-manager member
+  // deletes (existing app behaviour) may leave an orphan until a manager cleans up.
+  if (photoPath) {
+    try {
+      await removeMemberPhotoObject(createMembersAuthClient(), photoPath);
+    } catch {
+      // Policy not applied yet, or caller lacks manager role; member deletion still succeeded.
+    }
   }
 
   revalidatePath("/dashboard/members");

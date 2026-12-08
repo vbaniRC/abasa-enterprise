@@ -4,7 +4,6 @@ import {
   ChevronRightIcon,
   EyeIcon,
   PlusIcon,
-  UserGroupIcon,
 } from "@heroicons/react/24/outline";
 
 import {
@@ -20,7 +19,9 @@ import {
   StatusBadge,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
+import { withMemberPhotoUrls } from "@/app/dashboard/members/_lib/photo-display";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
+import { MemberAvatar } from "@/components/member/MemberAvatar";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -72,6 +73,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
   const status = parseStatus(paramValue(searchParams?.status));
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
   const result = await getMembers({ page, search, status });
+  const members = await withMemberPhotoUrls(result.members);
 
   return (
     <MembersShell
@@ -127,13 +129,16 @@ export default async function MembersPage({ searchParams }: PageProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-panel">
-                {result.members.map((member) => (
+                {members.map((member) => (
                   <tr key={member.id} className="bg-panel-inset">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="rounded-2xl bg-panel-chip p-2">
-                          <UserGroupIcon className="h-5 w-5 text-accent-strong" />
-                        </div>
+                        <MemberAvatar
+                          firstName={member.first_name}
+                          lastName={member.last_name}
+                          photoUrl={member.photoUrl}
+                          size="sm"
+                        />
                         <span className="font-semibold text-heading">
                           {member.first_name} {member.last_name}
                         </span>

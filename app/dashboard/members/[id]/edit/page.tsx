@@ -7,7 +7,10 @@ import {
   MembersShell,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMemberById } from "@/app/dashboard/members/_lib/actions";
+import { getMemberPhotoViewerAccess } from "@/app/dashboard/members/_lib/photo-actions";
+import { withMemberPhotoUrl } from "@/app/dashboard/members/_lib/photo-display";
 import { MemberForm } from "@/components/member/MemberForm";
+import { MemberPhotoUpload } from "@/components/member/MemberPhotoUpload";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,6 +26,10 @@ export default async function EditMemberPage({ params }: PageProps) {
     notFound();
   }
 
+  const [memberWithPhoto, access] = await Promise.all([
+    withMemberPhotoUrl(member),
+    getMemberPhotoViewerAccess(),
+  ]);
   const updateMemberAction = updateMember.bind(null, member.id);
 
   return (
@@ -36,6 +43,19 @@ export default async function EditMemberPage({ params }: PageProps) {
         </div>
       }
     >
+      <MembersCard
+        title="Member photo"
+        description="Upload, replace, or remove the private member photo."
+      >
+        <MemberPhotoUpload
+          memberId={member.id}
+          firstName={member.first_name}
+          lastName={member.last_name}
+          initialPhotoUrl={memberWithPhoto.photoUrl}
+          canManagePhotos={access.canManagePhotos}
+        />
+      </MembersCard>
+
       <MembersCard
         title="Member details"
         description="Only allowed member fields are updated, and the member ID is checked against your club."
