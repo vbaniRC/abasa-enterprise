@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpTrayIcon,
@@ -40,7 +40,7 @@ export function MemberPhotoUpload({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
 
   const photoUrl =
     photoUrlOverride === undefined ? initialPhotoUrl ?? null : photoUrlOverride;
@@ -75,8 +75,13 @@ export function MemberPhotoUpload({
     return null;
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (isSaving) {
+      return;
+    }
+
     setError(null);
     setMessage(null);
 
@@ -94,22 +99,34 @@ export function MemberPhotoUpload({
     const formData = new FormData();
     formData.set("file", file);
 
-    startTransition(() => {
-      void uploadMemberPhotoAction(memberId, formData).then((result) => {
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
+    setIsSaving(true);
 
-        setPhotoUrlOverride(result.photoUrl ?? null);
-        setFile(null);
-        setMessage(result.message);
-        router.refresh();
-      });
-    });
+    try {
+      const result = await uploadMemberPhotoAction(memberId, formData);
+
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+
+      setPhotoUrlOverride(result.photoUrl ?? null);
+      setFile(null);
+      setMessage(result.message);
+      router.refresh();
+    } catch {
+      setError(
+        "Unable to upload the photo. If the file is large, try a smaller JPEG, PNG, or WebP under 5 MB."
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function handleRemove() {
+  async function handleRemove() {
+    if (isSaving) {
+      return;
+    }
+
     const confirmed = window.confirm("Remove this member photo?");
 
     if (!confirmed) {
@@ -118,20 +135,25 @@ export function MemberPhotoUpload({
 
     setError(null);
     setMessage(null);
+    setIsSaving(true);
 
-    startTransition(() => {
-      void removeMemberPhotoAction(memberId).then((result) => {
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
+    try {
+      const result = await removeMemberPhotoAction(memberId);
 
-        setPhotoUrlOverride(null);
-        setFile(null);
-        setMessage(result.message);
-        router.refresh();
-      });
-    });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+
+      setPhotoUrlOverride(null);
+      setFile(null);
+      setMessage(result.message);
+      router.refresh();
+    } catch {
+      setError("Unable to remove the photo. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -167,7 +189,7 @@ export function MemberPhotoUpload({
               type="file"
               accept="image/jpeg,image/png,image/webp"
               className="sr-only"
-              disabled={isPending}
+              disabled={isSaving}
               onChange={(event) => {
                 const nextFile = event.target.files?.[0] ?? null;
                 setError(null);
@@ -206,10 +228,10 @@ export function MemberPhotoUpload({
           <div className="flex flex-wrap gap-3">
             <button
               type="submit"
-              disabled={isPending || !file}
+              disabled={isSaving || !file}
               className={`${ui.btnPrimary} disabled:cursor-not-allowed disabled:opacity-60`}
             >
-              {isPending
+              {isSaving
                 ? "Saving..."
                 : photoUrl
                   ? "Save replacement"
@@ -218,8 +240,10 @@ export function MemberPhotoUpload({
             {photoUrl ? (
               <button
                 type="button"
-                disabled={isPending}
-                onClick={handleRemove}
+                disabled={isSaving}
+                onClick={() => {
+                  void handleRemove();
+                }}
                 className={`${ui.btnDanger} disabled:cursor-not-allowed disabled:opacity-60`}
               >
                 <TrashIcon className="h-4 w-4" />

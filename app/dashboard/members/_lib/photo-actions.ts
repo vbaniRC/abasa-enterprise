@@ -226,9 +226,10 @@ export async function removeMemberPhotoAction(
     };
   }
 
+  const pathToRemove = member.photo_path;
   const storageError = await removeMemberPhotoObject(
     context.storage,
-    member.photo_path
+    pathToRemove
   );
 
   // Missing object is acceptable; clear the DB pointer either way when path is valid.
@@ -240,14 +241,28 @@ export async function removeMemberPhotoAction(
     // when DELETE policy is missing — clear DB only after best-effort remove attempt.
   }
 
-  const { error: updateError } = await context.db
+  // Only clear photo_path when it still points at the object we removed. A concurrent
+  // replacement may have written a newer path; do not wipe that row or orphan the new object.
+  const { data: cleared, error: updateError } = await context.db
     .from("members")
     .update({ photo_path: null })
     .eq("id", parsedId.data)
-    .eq("club_id", context.clubId);
+    .eq("club_id", context.clubId)
+    .eq("photo_path", pathToRemove)
+    .select("id")
+    .maybeSingle();
 
   if (updateError) {
     return { ok: false, message: updateError.message };
+  }
+
+  if (!cleared) {
+    revalidateMemberPhotoPaths(parsedId.data);
+    return {
+      ok: false,
+      message:
+        "The member photo changed while removal was in progress. Refresh and try again.",
+    };
   }
 
   revalidateMemberPhotoPaths(parsedId.data);
