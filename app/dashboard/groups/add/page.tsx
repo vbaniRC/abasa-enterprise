@@ -1,51 +1,30 @@
-"use client";
+import Link from "next/link";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
-import { useRouter } from "next/navigation";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import { AddGroupForm } from "@/app/dashboard/groups/_components/AddGroupForm";
+import { getClubProgramOptions } from "@/app/dashboard/programs/_lib/data";
+import type { ProgramOption } from "@/app/dashboard/programs/_lib/types";
 
-export default function AddGroupPage() {
-  const router = useRouter();
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const [programs, setPrograms] = useState([]);
+export default async function AddGroupPage() {
+  let programs: ProgramOption[] = [];
+  let clubId: string | null = null;
+  let loadError: string | null = null;
 
-  const [form, setForm] = useState({
-    program_id: "",
-    name: "",
-    level: "",
-    age_group: "",
-    description: "",
-    min_age: "",
-    max_age: "",
-  });
-
-  useEffect(() => {
-    loadPrograms();
-  }, []);
-
-  const loadPrograms = async () => {
-    const { data } = await supabase.from("programs").select("id, name");
-    setPrograms(data || []);
-  };
-
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    const payload = {
-      ...form,
-      min_age: form.min_age ? Number(form.min_age) : null,
-      max_age: form.max_age ? Number(form.max_age) : null,
-    };
-
-    const { error } = await supabase.from("groups").insert([payload as never]);
-
-    if (!error) router.push("/groups");
-  };
+  try {
+    const result = await getClubProgramOptions();
+    programs = result.programs;
+    clubId = result.clubId;
+  } catch {
+    loadError = "Unable to load programs for this club.";
+  }
 
   return (
     <ModuleShell
@@ -54,95 +33,32 @@ export default function AddGroupPage() {
       description="Create a new group under an existing program."
       backHref="/dashboard/groups"
     >
+      {!clubId && !loadError ? (
+        <ModuleAlert>
+          Your profile is not linked to a club yet, so groups cannot be created.
+        </ModuleAlert>
+      ) : null}
+
+      {loadError ? <ModuleAlert tone="danger">{loadError}</ModuleAlert> : null}
+
       <ModuleCard className="max-w-xl">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label className={ui.label}>Program</label>
-            <select
-              name="program_id"
-              className={ui.input}
-              value={form.program_id}
-              onChange={handleChange}
-              required
-            >
-              <option value="">Select program...</option>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+        {loadError ? (
+          <div className="space-y-4">
+            <p className="text-sm text-content-muted">
+              Program options could not be loaded. Refresh the page or try again
+              later.
+            </p>
+            <Link href="/dashboard/programs" className={ui.btnSecondary}>
+              Back to programs
+            </Link>
           </div>
-
-          <div>
-            <label className={ui.label}>Group Name</label>
-            <input
-              name="name"
-              className={ui.input}
-              value={form.name}
-              onChange={handleChange}
-              required
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Level</label>
-            <input
-              name="level"
-              className={ui.input}
-              value={form.level}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Age Group</label>
-            <input
-              name="age_group"
-              className={ui.input}
-              value={form.age_group}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Description</label>
-            <textarea
-              name="description"
-              className={ui.input}
-              value={form.description}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="flex gap-4">
-            <div className="flex-1">
-              <label className={ui.label}>Min Age</label>
-              <input
-                name="min_age"
-                type="number"
-                className={ui.input}
-                value={form.min_age}
-                onChange={handleChange}
-              />
-            </div>
-
-            <div className="flex-1">
-              <label className={ui.label}>Max Age</label>
-              <input
-                name="max_age"
-                type="number"
-                className={ui.input}
-                value={form.max_age}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <button type="submit" className={ui.btnPrimary}>
-            Save Group
-          </button>
-        </form>
+        ) : !clubId ? (
+          <p className="text-sm text-content-muted">
+            Link your profile to a club before creating a group.
+          </p>
+        ) : (
+          <AddGroupForm programs={programs} />
+        )}
       </ModuleCard>
     </ModuleShell>
   );
