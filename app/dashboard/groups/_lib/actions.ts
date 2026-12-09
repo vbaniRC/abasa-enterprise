@@ -85,10 +85,15 @@ async function assertProgramInClub(
   return null;
 }
 
-function revalidateGroupPaths() {
+function revalidateGroupPaths(groupId?: string) {
   revalidatePath("/dashboard/groups");
   revalidatePath("/dashboard/programs");
   revalidatePath("/dashboard/members");
+
+  if (groupId) {
+    revalidatePath(`/dashboard/groups/${groupId}`);
+    revalidatePath(`/dashboard/groups/${groupId}/edit`);
+  }
 }
 
 export async function createGroupAction(
@@ -220,9 +225,8 @@ export async function updateGroupAction(
     return { ok: false, message: "Unable to update the group." };
   }
 
-  revalidateGroupPaths();
-  revalidatePath(`/dashboard/groups/${parsedId.data}`);
-  redirect("/dashboard/groups");
+  revalidateGroupPaths(parsedId.data);
+  redirect(`/dashboard/groups/${parsedId.data}`);
 }
 
 export async function deleteGroupAction(
@@ -274,7 +278,6 @@ export async function deleteGroupAction(
     return { ok: false, message: "Unable to delete the group." };
   }
 
-  revalidateGroupPaths();
-  revalidatePath(`/dashboard/groups/${parsedId.data}`);
+  revalidateGroupPaths(parsedId.data);
   redirect("/dashboard/groups");
 }
