@@ -48,7 +48,12 @@ export function GroupActionsMenu({
       ref={rootRef}
       className="relative inline-flex shrink-0"
       onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          setOpen(false);
+        }
+        event.stopPropagation();
+      }}
     >
       <button
         type="button"
