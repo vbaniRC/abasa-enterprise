@@ -516,4 +516,10 @@ grant all on all functions in schema public to anon, authenticated, service_role
 -- DELETE  member_photos_delete_club_managers   → club folder + can_manage_member_photos (no members-row requirement)
 -- UPDATE  intentionally not granted
 
+-- Club Logo Storage policies (storage.objects / bucket club-logos):
+-- Defined in supabase/migrations/20261209190000_fix_club_logo_storage_insert_policy.sql
+-- INSERT  club_logos_insert_club_managers → club folder + is_owner or role in (owner, admin, superadmin)
+-- UPDATE / DELETE intentionally not granted (unique-path upload with upsert:false; public bucket read)
+-- SELECT  not required for public-bucket getPublicUrl display
+
 commit;
