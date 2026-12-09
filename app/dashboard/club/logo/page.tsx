@@ -10,11 +10,15 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function ClubLogoPage() {
-  const { club } = await getClubContext();
+  const { club, profile } = await getClubContext();
 
   if (!club) {
     return <EmptyClubState />;
   }
+
+  const canManageClub =
+    Boolean(profile?.is_owner) ||
+    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
 
   return (
     <ClubShell
@@ -26,11 +30,17 @@ export default async function ClubLogoPage() {
         title="Logo upload"
         description="The upload is handled in the browser and the saved public URL is verified on the server."
       >
-        <LogoUpload
-          clubId={club.id}
-          clubName={club.name}
-          initialLogoUrl={club.logo_url}
-        />
+        {canManageClub ? (
+          <LogoUpload
+            clubId={club.id}
+            clubName={club.name}
+            initialLogoUrl={club.logo_url}
+          />
+        ) : (
+          <p className="text-sm text-content-muted">
+            Only club owners and admins can upload a club logo.
+          </p>
+        )}
       </ClubCard>
     </ClubShell>
   );

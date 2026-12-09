@@ -72,11 +72,11 @@ export function LogoUpload({
       .upload(path, file, {
         cacheControl: "3600",
         contentType: file.type,
-        upsert: true,
+        upsert: false,
       });
 
     if (uploadError) {
-      setError(uploadError.message);
+      setError("Unable to upload the club logo.");
       setIsUploading(false);
       return;
     }
