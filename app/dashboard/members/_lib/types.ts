@@ -8,10 +8,21 @@ export type MemberRecord = MemberRow & {
   status: MemberStatus;
 };
 
+export type MembersFilterOption = {
+  id: string;
+  name: string;
+};
+
+export type MembersGroupFilterOption = MembersFilterOption & {
+  programId: string;
+};
+
 export type MembersQuery = {
   page?: number;
   search?: string;
   status?: MemberStatus | "all";
+  program?: string;
+  group?: string;
 };
 
 export type MembersResult = {
@@ -23,6 +34,10 @@ export type MembersResult = {
   totalPages: number;
   search: string;
   status: MemberStatus | "all";
+  program: string;
+  group: string;
+  programs: MembersFilterOption[];
+  groups: MembersGroupFilterOption[];
 };
 
 export type MemberActionResult = {
