@@ -1,73 +1,56 @@
-"use client";
+import { notFound } from "next/navigation";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
-import { useRouter } from "next/navigation";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+} from "@/app/dashboard/_components/ModuleShell";
+import { EditGroupForm } from "@/app/dashboard/groups/_components/EditGroupForm";
+import {
+  getClubGroupById,
+  isValidGroupId,
+} from "@/app/dashboard/groups/_lib/data";
+import { getClubProgramOptions } from "@/app/dashboard/programs/_lib/data";
+import type { ProgramOption } from "@/app/dashboard/programs/_lib/types";
+import type { GroupDetail } from "@/app/dashboard/groups/_lib/types";
 
-export default function EditGroupPage({ params }) {
-  const router = useRouter();
-  const { id } = params;
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const [programs, setPrograms] = useState([]);
-  const [form, setForm] = useState(null);
-
-  useEffect(() => {
-    loadPrograms();
-    loadGroup();
-  }, []);
-
-  const loadPrograms = async () => {
-    const { data } = await supabase.from("programs").select("id, name");
-    setPrograms(data || []);
+type EditGroupPageProps = {
+  params: {
+    id: string;
   };
+};
 
-  const loadGroup = async () => {
-    const { data } = await supabase
-      .from("groups")
-      .select("*")
-      .eq("id", id)
-      .single();
+export default async function EditGroupPage({ params }: EditGroupPageProps) {
+  if (!isValidGroupId(params.id)) {
+    notFound();
+  }
 
-    setForm(data);
-  };
+  let group: GroupDetail | null = null;
+  let programs: ProgramOption[] = [];
+  let groupLoadError: string | null = null;
+  let programsLoadError: string | null = null;
 
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
+  try {
+    const result = await getClubGroupById(params.id);
+    group = result?.group ?? null;
+  } catch {
+    groupLoadError = "Unable to load this group.";
+  }
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  if (!groupLoadError && !group) {
+    notFound();
+  }
 
-    const payload = {
-      ...form,
-      min_age: form.min_age ? Number(form.min_age) : null,
-      max_age: form.max_age ? Number(form.max_age) : null,
-    };
-
-    await supabase.from("groups").update(payload).eq("id", id);
-
-    router.push("/groups");
-  };
-
-  const handleDelete = async () => {
-    await supabase.from("groups").delete().eq("id", id);
-    router.push("/groups");
-  };
-
-  if (!form) {
-    return (
-      <ModuleShell
-        eyebrow="Groups"
-        title="Edit Group"
-        description="Update group metadata and age bounds."
-        backHref="/dashboard/groups"
-      >
-        <ModuleCard>
-          <p className="text-content-muted">Loading...</p>
-        </ModuleCard>
-      </ModuleShell>
-    );
+  if (!groupLoadError && group) {
+    try {
+      const result = await getClubProgramOptions();
+      programs = result.programs;
+    } catch {
+      programsLoadError = "Unable to load programs for this club.";
+    }
   }
 
   return (
@@ -77,97 +60,28 @@ export default function EditGroupPage({ params }) {
       description="Update group metadata and age bounds."
       backHref="/dashboard/groups"
     >
+      {groupLoadError ? (
+        <ModuleAlert tone="danger">{groupLoadError}</ModuleAlert>
+      ) : null}
+
+      {programsLoadError ? (
+        <ModuleAlert tone="danger">{programsLoadError}</ModuleAlert>
+      ) : null}
+
       <ModuleCard className="max-w-xl">
-        <form onSubmit={handleSave} className="space-y-5">
-          <div>
-            <label className={ui.label}>Program</label>
-            <select
-              name="program_id"
-              className={ui.input}
-            value={form.program_id}
-            onChange={handleChange}
-            required
-          >
-            {programs.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className={ui.label}>Group Name</label>
-          <input
-            name="name"
-            className={ui.input}
-            value={form.name}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div>
-          <label className={ui.label}>Level</label>
-          <input
-            name="level"
-            className={ui.input}
-            value={form.level}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div>
-          <label className={ui.label}>Age Group</label>
-          <input
-            name="age_group"
-            className={ui.input}
-            value={form.age_group}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div>
-          <label className={ui.label}>Description</label>
-          <textarea
-            name="description"
-            className={ui.input}
-            value={form.description}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div className="flex gap-4">
-          <div className="flex-1">
-            <label className={ui.label}>Min Age</label>
-            <input
-              name="min_age"
-              type="number"
-              className={ui.input}
-              value={form.min_age}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="flex-1">
-            <label className={ui.label}>Max Age</label>
-            <input
-              name="max_age"
-              type="number"
-              className={ui.input}
-              value={form.max_age}
-              onChange={handleChange}
-            />
-          </div>
-        </div>
-
-        <button type="submit" className={ui.btnPrimary}>
-          Save Changes
-        </button>
-      </form>
-
-      <button onClick={handleDelete} className={`mt-6 ${ui.btnDanger}`}>
-        Delete Group
-      </button>
+        {groupLoadError || !group ? (
+          <p className="text-sm text-content-muted">
+            Group data could not be loaded. Refresh the page or return to the
+            groups list.
+          </p>
+        ) : programsLoadError ? (
+          <p className="text-sm text-content-muted">
+            Program options could not be loaded, so this group cannot be edited
+            safely.
+          </p>
+        ) : (
+          <EditGroupForm group={group} programs={programs} />
+        )}
       </ModuleCard>
     </ModuleShell>
   );

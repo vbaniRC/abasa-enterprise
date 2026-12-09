@@ -1,30 +1,29 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabaseClient";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
-export default function ProgramsPage() {
-  const [programs, setPrograms] = useState([]);
-  const [search, setSearch] = useState("");
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import { ProgramsList } from "@/app/dashboard/programs/_components/ProgramsList";
+import { getClubProgramList } from "@/app/dashboard/programs/_lib/data";
 
-  useEffect(() => {
-    loadPrograms();
-  }, []);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const loadPrograms = async () => {
-    const { data, error } = await supabase
-      .from("programs")
-      .select("*")
-      .order("created_at", { ascending: false });
+export default async function ProgramsPage() {
+  let programs: Awaited<ReturnType<typeof getClubProgramList>>["programs"] = [];
+  let clubId: string | null = null;
+  let loadError: string | null = null;
 
-    if (!error) setPrograms(data);
-  };
-
-  const filtered = programs.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase())
-  );
+  try {
+    const result = await getClubProgramList();
+    programs = result.programs;
+    clubId = result.clubId;
+  } catch {
+    loadError = "Unable to load programs for this club.";
+  }
 
   return (
     <ModuleShell
@@ -37,50 +36,27 @@ export default function ProgramsPage() {
         </Link>
       }
     >
+      {!clubId && !loadError ? (
+        <ModuleAlert>
+          Your profile is not linked to a club yet, so programs cannot be listed.
+        </ModuleAlert>
+      ) : null}
+
+      {loadError ? <ModuleAlert tone="danger">{loadError}</ModuleAlert> : null}
+
       <ModuleCard>
-        <input
-          type="text"
-          placeholder="Search programs..."
-          className={ui.input}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-
-        <div className={`mt-6 ${ui.tableWrap}`}>
-          <table className={ui.table}>
-            <thead className={ui.thead}>
-              <tr>
-                <th className={ui.th}>Name</th>
-                <th className={ui.th}>Description</th>
-                <th className={ui.th}>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filtered.map((p) => (
-                <tr key={p.id} className={ui.tr}>
-                  <td className={ui.td}>{p.name}</td>
-                  <td className={`${ui.td} text-content-muted`}>
-                    {p.description || "—"}
-                  </td>
-                  <td className={ui.td}>
-                    <Link href={`/dashboard/programs/${p.id}`} className={ui.link}>
-                      Edit
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-
-              {filtered.length === 0 && (
-                <tr>
-                  <td className={`${ui.td} text-center text-content-subtle`} colSpan={3}>
-                    No programs found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {loadError ? (
+          <p className="text-sm text-content-muted">
+            Program data could not be loaded. Refresh the page or try again
+            later.
+          </p>
+        ) : !clubId ? (
+          <p className="text-sm text-content-muted">
+            Link your profile to a club before viewing programs.
+          </p>
+        ) : (
+          <ProgramsList programs={programs} />
+        )}
       </ModuleCard>
     </ModuleShell>
   );
