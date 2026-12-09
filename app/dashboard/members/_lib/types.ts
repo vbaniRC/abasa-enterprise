@@ -44,3 +44,32 @@ export type MemberActionResult = {
   ok: boolean;
   message: string;
 };
+
+export type MemberAssignmentGroup = {
+  id: string;
+  name: string;
+  level: string | null;
+  ageGroup: string | null;
+};
+
+export type MemberAssignmentProgram = {
+  id: string;
+  name: string;
+  groups: MemberAssignmentGroup[];
+};
+
+export type MemberGroupAssignmentData = {
+  memberId: number;
+  programs: MemberAssignmentProgram[];
+  selectedGroupIds: string[];
+  /** True when the club has at least one Program row (even if none have Groups). */
+  hasClubPrograms: boolean;
+  /** True when the club has at least one Group row. */
+  hasClubGroups: boolean;
+};
+
+export type MemberGroupAssignmentActionResult = {
+  ok: boolean;
+  message: string;
+  selectedGroupIds?: string[];
+};
