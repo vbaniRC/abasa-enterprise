@@ -1,60 +1,43 @@
-"use client";
+import { notFound } from "next/navigation";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
-import { useRouter } from "next/navigation";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+} from "@/app/dashboard/_components/ModuleShell";
+import { EditProgramForm } from "@/app/dashboard/programs/_components/EditProgramForm";
+import {
+  getClubProgramById,
+  isValidProgramId,
+} from "@/app/dashboard/programs/_lib/data";
+import type { ProgramDetail } from "@/app/dashboard/programs/_lib/types";
 
-export default function EditProgramPage({ params }) {
-  const router = useRouter();
-  const { id } = params;
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const [form, setForm] = useState(null);
-
-  useEffect(() => {
-    loadProgram();
-  }, []);
-
-  const loadProgram = async () => {
-    const { data } = await supabase
-      .from("programs")
-      .select("*")
-      .eq("id", id)
-      .single();
-
-    setForm(data);
+type EditProgramPageProps = {
+  params: {
+    id: string;
   };
+};
 
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
+export default async function EditProgramPage({ params }: EditProgramPageProps) {
+  if (!isValidProgramId(params.id)) {
+    notFound();
+  }
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  let program: ProgramDetail | null = null;
+  let loadError: string | null = null;
 
-    await supabase.from("programs").update(form).eq("id", id);
+  try {
+    const result = await getClubProgramById(params.id);
+    program = result?.program ?? null;
+  } catch {
+    loadError = "Unable to load this program.";
+  }
 
-    router.push("/dashboard/programs");
-  };
-
-  const handleDelete = async () => {
-    await supabase.from("programs").delete().eq("id", id);
-    router.push("/dashboard/programs");
-  };
-
-  if (!form) {
-    return (
-      <ModuleShell
-        eyebrow="Programs"
-        title="Edit Program"
-        description="Update program name and description."
-        backHref="/dashboard/programs"
-      >
-        <ModuleCard>
-          <p className="text-content-muted">Loading...</p>
-        </ModuleCard>
-      </ModuleShell>
-    );
+  if (!loadError && !program) {
+    notFound();
   }
 
   return (
@@ -64,36 +47,17 @@ export default function EditProgramPage({ params }) {
       description="Update program name and description."
       backHref="/dashboard/programs"
     >
+      {loadError ? <ModuleAlert tone="danger">{loadError}</ModuleAlert> : null}
+
       <ModuleCard className="max-w-xl">
-        <form onSubmit={handleSave} className="space-y-5">
-          <div>
-            <label className={ui.label}>Program Name</label>
-            <input
-              name="name"
-              className={ui.input}
-              value={form.name}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Description</label>
-            <textarea
-              name="description"
-              className={ui.input}
-              value={form.description}
-              onChange={handleChange}
-            />
-          </div>
-
-          <button type="submit" className={ui.btnPrimary}>
-            Save Changes
-          </button>
-        </form>
-
-        <button onClick={handleDelete} className={`mt-6 ${ui.btnDanger}`}>
-          Delete Program
-        </button>
+        {loadError || !program ? (
+          <p className="text-sm text-content-muted">
+            Program data could not be loaded. Refresh the page or return to the
+            programs list.
+          </p>
+        ) : (
+          <EditProgramForm program={program} />
+        )}
       </ModuleCard>
     </ModuleShell>
   );
