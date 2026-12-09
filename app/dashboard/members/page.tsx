@@ -1,27 +1,26 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
-  EyeIcon,
   PlusIcon,
 } from "@heroicons/react/24/outline";
 
-import {
-  ModuleChip,
-  ui,
-} from "@/app/dashboard/_components/ModuleShell";
+import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
+import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
+import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
+import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
 import { SearchBar } from "@/app/dashboard/members/_components/SearchBar";
 import { StatusFilter } from "@/app/dashboard/members/_components/StatusFilter";
+import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
 import {
   EmptyMembersState,
   MembersCard,
   MembersShell,
-  StatusBadge,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { withMemberPhotoUrls } from "@/app/dashboard/members/_lib/photo-display";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
-import { MemberAvatar } from "@/components/member/MemberAvatar";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -42,7 +41,8 @@ function parseStatus(value: string | undefined): MemberStatus | "all" {
   return "all";
 }
 
-function formatDate(value: string | null) {
+/** Deterministic table label — UTC calendar day, never browser-local TZ. */
+function formatMemberCreatedAt(value: string | null) {
   if (!value) {
     return "-";
   }
@@ -51,29 +51,43 @@ function formatDate(value: string | null) {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   }).format(new Date(value));
-}
-
-function pageHref(page: number, search: string, status: MemberStatus | "all") {
-  const params = new URLSearchParams({ page: String(page) });
-
-  if (search) {
-    params.set("search", search);
-  }
-
-  if (status !== "all") {
-    params.set("status", status);
-  }
-
-  return `/dashboard/members?${params.toString()}`;
 }
 
 export default async function MembersPage({ searchParams }: PageProps) {
   const search = paramValue(searchParams?.search)?.trim() ?? "";
   const status = parseStatus(paramValue(searchParams?.status));
+  const program = paramValue(searchParams?.program)?.trim() ?? "";
+  const group = paramValue(searchParams?.group)?.trim() ?? "";
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
-  const result = await getMembers({ page, search, status });
+  const result = await getMembers({ page, search, status, program, group });
+
+  // Drop invalid/cross-club program or group URL values so filters and pagination
+  // never keep a parameter the server refused to apply.
+  if (program !== result.program || group !== result.group) {
+    redirect(
+      buildMembersHref({
+        search: result.search,
+        status: result.status,
+        program: result.program,
+        group: result.group,
+        page: result.page,
+      })
+    );
+  }
+
   const members = await withMemberPhotoUrls(result.members);
+
+  const selectedGroupProgramId =
+    result.groups.find((item) => item.id === result.group)?.programId ?? "";
+
+  const filterParams = {
+    search: result.search,
+    status: result.status,
+    program: result.program,
+    group: result.group,
+  };
 
   return (
     <MembersShell
@@ -93,16 +107,38 @@ export default async function MembersPage({ searchParams }: PageProps) {
       }
     >
       <MembersCard>
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+        <div className="flex flex-col gap-5">
           <div>
             <p className={ui.kicker}>Directory</p>
             <h2 className="mt-2 text-2xl font-semibold text-heading">
               Club members
             </h2>
           </div>
-          <div className="flex w-full flex-col gap-4 xl:max-w-3xl">
-            <SearchBar defaultValue={result.search} />
-            <StatusFilter value={result.status} />
+          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+            <div className="lg:col-span-2 xl:col-span-4">
+              <SearchBar defaultValue={result.search} />
+            </div>
+            <ProgramFilter
+              programs={result.programs}
+              value={result.program}
+              search={result.search}
+              status={result.status}
+              group={result.group}
+              selectedGroupProgramId={selectedGroupProgramId}
+            />
+            <GroupFilter
+              groups={result.groups}
+              value={result.group}
+              search={result.search}
+              status={result.status}
+              program={result.program}
+            />
+            <div className="lg:col-span-2">
+              <p className={ui.label}>Status</p>
+              <div className="mt-2">
+                <StatusFilter value={result.status} />
+              </div>
+            </div>
           </div>
         </div>
       </MembersCard>
@@ -116,7 +152,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
         ) : result.members.length === 0 ? (
           <EmptyMembersState message="No members match the current search and filters." />
         ) : (
-          <div className="overflow-hidden rounded-3xl border border-panel">
+          <div className="overflow-x-auto rounded-3xl border border-panel">
             <table className="w-full min-w-[820px] text-left">
               <thead className="bg-panel-soft text-xs uppercase tracking-[0.18em] text-content-subtle">
                 <tr>
@@ -125,47 +161,16 @@ export default async function MembersPage({ searchParams }: PageProps) {
                   <th className="px-5 py-4 font-semibold">Phone</th>
                   <th className="px-5 py-4 font-semibold">Status</th>
                   <th className="px-5 py-4 font-semibold">Created at</th>
-                  <th className="px-5 py-4 font-semibold">Action</th>
+                  <th className="px-5 py-4 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-panel">
                 {members.map((member) => (
-                  <tr key={member.id} className="bg-panel-inset">
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <MemberAvatar
-                          firstName={member.first_name}
-                          lastName={member.last_name}
-                          photoUrl={member.photoUrl}
-                          size="sm"
-                        />
-                        <span className="font-semibold text-heading">
-                          {member.first_name} {member.last_name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 text-content-muted">
-                      {member.email || "-"}
-                    </td>
-                    <td className="px-5 py-4 text-content-muted">
-                      {member.phone || "-"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <StatusBadge status={member.status} />
-                    </td>
-                    <td className="px-5 py-4 text-content-muted">
-                      {formatDate(member.created_at)}
-                    </td>
-                    <td className="px-5 py-4">
-                      <Link
-                        href={`/dashboard/members/${member.id}`}
-                        className="inline-flex items-center gap-2 text-sm font-semibold text-accent-strong transition hover:text-heading"
-                      >
-                        <EyeIcon className="h-4 w-4" />
-                        View
-                      </Link>
-                    </td>
-                  </tr>
+                  <MemberRow
+                    key={member.id}
+                    member={member}
+                    createdAtLabel={formatMemberCreatedAt(member.created_at)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -179,7 +184,10 @@ export default async function MembersPage({ searchParams }: PageProps) {
           </p>
           <div className="flex gap-3">
             <Link
-              href={pageHref(Math.max(1, result.page - 1), result.search, result.status)}
+              href={buildMembersHref({
+                ...filterParams,
+                page: Math.max(1, result.page - 1),
+              })}
               aria-disabled={result.page <= 1}
               className={`inline-flex items-center gap-2 rounded-full border border-panel px-4 py-2 text-sm font-semibold transition ${
                 result.page <= 1
@@ -191,11 +199,10 @@ export default async function MembersPage({ searchParams }: PageProps) {
               Previous
             </Link>
             <Link
-              href={pageHref(
-                Math.min(result.totalPages, result.page + 1),
-                result.search,
-                result.status
-              )}
+              href={buildMembersHref({
+                ...filterParams,
+                page: Math.min(result.totalPages, result.page + 1),
+              })}
               aria-disabled={result.page >= result.totalPages}
               className={`inline-flex items-center gap-2 rounded-full border border-panel px-4 py-2 text-sm font-semibold transition ${
                 result.page >= result.totalPages

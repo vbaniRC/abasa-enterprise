@@ -14,20 +14,162 @@ import {
 import type {
   MemberActionResult,
   MemberRecord,
+  MembersFilterOption,
+  MembersGroupFilterOption,
   MembersQuery,
   MembersResult,
   MemberStatus,
 } from "@/app/dashboard/members/_lib/types";
-
 const PAGE_SIZE = 10;
 const statusSchema = z.enum(["all", "active", "inactive", "pending"]);
 const memberIdSchema = z.coerce.number().int().positive();
+const filterIdSchema = z.string().uuid();
 
 const membersQuerySchema = z.object({
   page: z.coerce.number().int().positive().catch(1),
   search: z.string().trim().max(120).catch(""),
   status: statusSchema.catch("all"),
+  program: z.string().trim().catch(""),
+  group: z.string().trim().catch(""),
 });
+
+type MembersAdminClient = Awaited<
+  ReturnType<typeof requireUserClubId>
+>["supabase"];
+
+function emptyMembersResult(
+  parsed: z.infer<typeof membersQuerySchema>,
+  clubFound: boolean,
+  programs: MembersFilterOption[] = [],
+  groups: MembersGroupFilterOption[] = []
+): MembersResult {
+  return {
+    members: [],
+    count: 0,
+    clubFound,
+    page: parsed.page,
+    pageSize: PAGE_SIZE,
+    totalPages: 1,
+    search: parsed.search,
+    status: parsed.status,
+    program: "",
+    group: "",
+    programs,
+    groups,
+  };
+}
+
+async function loadClubPrograms(
+  supabase: MembersAdminClient,
+  clubId: string
+): Promise<MembersFilterOption[]> {
+  const { data, error } = await supabase
+    .from("programs")
+    .select("id, name")
+    .eq("club_id", clubId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((program) => ({
+    id: program.id,
+    name: program.name,
+  }));
+}
+
+async function loadClubGroups(
+  supabase: MembersAdminClient,
+  clubId: string,
+  programId: string | null
+): Promise<MembersGroupFilterOption[]> {
+  let groupsQuery = supabase
+    .from("groups")
+    .select("id, name, program_id")
+    .eq("club_id", clubId)
+    .order("name", { ascending: true });
+
+  if (programId) {
+    groupsQuery = groupsQuery.eq("program_id", programId);
+  }
+
+  const { data, error } = await groupsQuery;
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((group) => ({
+    id: group.id,
+    name: group.name,
+    programId: group.program_id,
+  }));
+}
+
+function parseFilterId(value: string): string | null {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = filterIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+async function resolveFilteredMemberIds(
+  supabase: MembersAdminClient,
+  clubId: string,
+  programId: string | null,
+  groupId: string | null
+): Promise<number[] | null> {
+  if (!programId && !groupId) {
+    return null;
+  }
+
+  if (groupId) {
+    const { data, error } = await supabase
+      .from("members_groups")
+      .select("member_id")
+      .eq("group_id", groupId);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return Array.from(
+      new Set((data ?? []).map((row) => row.member_id).filter(Boolean))
+    );
+  }
+
+  const { data: programGroups, error: programGroupsError } = await supabase
+    .from("groups")
+    .select("id")
+    .eq("club_id", clubId)
+    .eq("program_id", programId!);
+
+  if (programGroupsError) {
+    throw new Error(programGroupsError.message);
+  }
+
+  const groupIds = (programGroups ?? []).map((group) => group.id);
+
+  if (groupIds.length === 0) {
+    return [];
+  }
+
+  const { data: memberships, error: membershipsError } = await supabase
+    .from("members_groups")
+    .select("member_id")
+    .in("group_id", groupIds);
+
+  if (membershipsError) {
+    throw new Error(membershipsError.message);
+  }
+
+  return Array.from(
+    new Set((memberships ?? []).map((row) => row.member_id).filter(Boolean))
+  );
+}
 
 function toMemberStatus(active: boolean): MemberStatus {
   return active ? "active" : "inactive";
@@ -58,16 +200,44 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
   const from = (parsed.page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
-  if (!clubId || parsed.status === "pending") {
+  if (!clubId) {
+    return emptyMembersResult(parsed, false);
+  }
+
+  const programs = await loadClubPrograms(supabase, clubId);
+  const requestedProgramId = parseFilterId(parsed.program);
+  const selectedProgramId =
+    requestedProgramId && programs.some((program) => program.id === requestedProgramId)
+      ? requestedProgramId
+      : null;
+
+  const groups = await loadClubGroups(supabase, clubId, selectedProgramId);
+  const requestedGroupId = parseFilterId(parsed.group);
+  const selectedGroupId =
+    requestedGroupId && groups.some((group) => group.id === requestedGroupId)
+      ? requestedGroupId
+      : null;
+
+  if (parsed.status === "pending") {
     return {
-      members: [],
-      count: 0,
-      clubFound: Boolean(clubId),
-      page: parsed.page,
-      pageSize: PAGE_SIZE,
-      totalPages: 1,
-      search: parsed.search,
-      status: parsed.status,
+      ...emptyMembersResult(parsed, true, programs, groups),
+      program: selectedProgramId ?? "",
+      group: selectedGroupId ?? "",
+    };
+  }
+
+  const filteredMemberIds = await resolveFilteredMemberIds(
+    supabase,
+    clubId,
+    selectedProgramId,
+    selectedGroupId
+  );
+
+  if (filteredMemberIds && filteredMemberIds.length === 0) {
+    return {
+      ...emptyMembersResult(parsed, true, programs, groups),
+      program: selectedProgramId ?? "",
+      group: selectedGroupId ?? "",
     };
   }
 
@@ -78,6 +248,10 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
       { count: "exact" }
     )
     .eq("club_id", clubId);
+
+  if (filteredMemberIds) {
+    membersQuery = membersQuery.in("id", filteredMemberIds);
+  }
 
   if (parsed.search) {
     membersQuery = membersQuery.or(
@@ -112,6 +286,10 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     totalPages: Math.max(1, Math.ceil(totalCount / PAGE_SIZE)),
     search: parsed.search,
     status: parsed.status,
+    program: selectedProgramId ?? "",
+    group: selectedGroupId ?? "",
+    programs,
+    groups,
   };
 }
 
