@@ -6,6 +6,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { GroupRow } from "@/app/dashboard/groups/_components/GroupRow";
 import { getClubGroups } from "@/app/dashboard/groups/_lib/data";
 import type { GroupListItem } from "@/app/dashboard/groups/_lib/types";
 
@@ -29,7 +30,7 @@ export default async function GroupsPage() {
     <ModuleShell
       eyebrow="Groups"
       title="Groups"
-      description="Browse training groups and open one to edit details."
+      description="Browse training groups and open one to view details."
       action={
         <Link href="/dashboard/groups/add" className={ui.btnPrimary}>
           Add Group
@@ -56,13 +57,7 @@ export default async function GroupsPage() {
         ) : (
           <div className="space-y-4">
             {groups.map((group) => (
-              <Link
-                key={group.id}
-                href={`/dashboard/groups/${group.id}`}
-                className="block rounded-2xl border border-panel bg-panel-inset p-4 text-heading transition hover:border-panel-strong hover:bg-panel-soft"
-              >
-                {group.name}
-              </Link>
+              <GroupRow key={group.id} group={group} />
             ))}
 
             {groups.length === 0 ? (

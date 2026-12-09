@@ -1,88 +1,158 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
   ModuleAlert,
   ModuleCard,
   ModuleShell,
+  ui,
 } from "@/app/dashboard/_components/ModuleShell";
-import { EditGroupForm } from "@/app/dashboard/groups/_components/EditGroupForm";
+import { GroupMemberRow } from "@/app/dashboard/groups/_components/GroupMemberRow";
 import {
-  getClubGroupById,
+  getClubGroupDetails,
   isValidGroupId,
 } from "@/app/dashboard/groups/_lib/data";
-import { getClubProgramOptions } from "@/app/dashboard/programs/_lib/data";
-import type { ProgramOption } from "@/app/dashboard/programs/_lib/types";
-import type { GroupDetail } from "@/app/dashboard/groups/_lib/types";
+import type { GroupDetails } from "@/app/dashboard/groups/_lib/types";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-type EditGroupPageProps = {
+type GroupDetailsPageProps = {
   params: {
     id: string;
   };
 };
 
-export default async function EditGroupPage({ params }: EditGroupPageProps) {
+function formatAgeRange(
+  minAge: number | null,
+  maxAge: number | null
+): string | null {
+  if (minAge != null && maxAge != null) {
+    return `${minAge}–${maxAge}`;
+  }
+
+  if (minAge != null) {
+    return `${minAge}+`;
+  }
+
+  if (maxAge != null) {
+    return `Up to ${maxAge}`;
+  }
+
+  return null;
+}
+
+function MetadataRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
+        {label}
+      </p>
+      <p className="text-sm text-heading">{value}</p>
+    </div>
+  );
+}
+
+export default async function GroupDetailsPage({
+  params,
+}: GroupDetailsPageProps) {
   if (!isValidGroupId(params.id)) {
     notFound();
   }
 
-  let group: GroupDetail | null = null;
-  let programs: ProgramOption[] = [];
-  let groupLoadError: string | null = null;
-  let programsLoadError: string | null = null;
+  let group: GroupDetails | null = null;
+  let loadError: string | null = null;
 
   try {
-    const result = await getClubGroupById(params.id);
+    const result = await getClubGroupDetails(params.id);
     group = result?.group ?? null;
   } catch {
-    groupLoadError = "Unable to load this group.";
+    loadError = "Unable to load this group.";
   }
 
-  if (!groupLoadError && !group) {
+  if (!loadError && !group) {
     notFound();
   }
 
-  if (!groupLoadError && group) {
-    try {
-      const result = await getClubProgramOptions();
-      programs = result.programs;
-    } catch {
-      programsLoadError = "Unable to load programs for this club.";
-    }
-  }
+  const ageRange = group
+    ? formatAgeRange(group.min_age, group.max_age)
+    : null;
 
   return (
     <ModuleShell
       eyebrow="Groups"
-      title="Edit Group"
-      description="Update group metadata and age bounds."
+      title={group?.name ?? "Group Details"}
+      description="Review group details and the members assigned to this group."
       backHref="/dashboard/groups"
+      backLabel="Back to groups"
+      action={
+        group ? (
+          <Link
+            href={`/dashboard/groups/${group.id}/edit`}
+            className={ui.btnPrimary}
+          >
+            Edit group
+          </Link>
+        ) : null
+      }
     >
-      {groupLoadError ? (
-        <ModuleAlert tone="danger">{groupLoadError}</ModuleAlert>
-      ) : null}
+      {loadError ? <ModuleAlert tone="danger">{loadError}</ModuleAlert> : null}
 
-      {programsLoadError ? (
-        <ModuleAlert tone="danger">{programsLoadError}</ModuleAlert>
-      ) : null}
-
-      <ModuleCard className="max-w-xl">
-        {groupLoadError || !group ? (
+      {loadError || !group ? (
+        <ModuleCard>
           <p className="text-sm text-content-muted">
             Group data could not be loaded. Refresh the page or return to the
             groups list.
           </p>
-        ) : programsLoadError ? (
-          <p className="text-sm text-content-muted">
-            Program options could not be loaded, so this group cannot be edited
-            safely.
-          </p>
-        ) : (
-          <EditGroupForm group={group} programs={programs} />
-        )}
-      </ModuleCard>
+        </ModuleCard>
+      ) : (
+        <>
+          <ModuleCard title="Group">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <MetadataRow
+                label="Program"
+                value={group.program_name ?? "Unavailable"}
+              />
+              {group.level ? (
+                <MetadataRow label="Level" value={group.level} />
+              ) : null}
+              {group.age_group ? (
+                <MetadataRow label="Age group" value={group.age_group} />
+              ) : null}
+              {ageRange ? (
+                <MetadataRow label="Age range" value={ageRange} />
+              ) : null}
+              {group.description ? (
+                <div className="space-y-1 sm:col-span-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
+                    Description
+                  </p>
+                  <p className="whitespace-pre-wrap text-sm leading-6 text-heading">
+                    {group.description}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </ModuleCard>
+
+          <ModuleCard
+            title={`Members (${group.members.length})`}
+            description="Manage group assignments from Edit Member → Programs & Groups."
+          >
+            {group.members.length === 0 ? (
+              <p className="text-sm text-content-muted">
+                No members assigned to this group.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {group.members.map((member) => (
+                  <GroupMemberRow key={member.id} member={member} />
+                ))}
+              </div>
+            )}
+          </ModuleCard>
+        </>
+      )}
     </ModuleShell>
   );
 }
