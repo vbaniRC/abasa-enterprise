@@ -1,29 +1,24 @@
-"use client";
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+} from "@/app/dashboard/_components/ModuleShell";
+import { AddProgramForm } from "@/app/dashboard/programs/_components/AddProgramForm";
+import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
 
-import { useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
-import { useRouter } from "next/navigation";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-export default function AddProgramPage() {
-  const router = useRouter();
+export default async function AddProgramPage() {
+  let clubId: string | null = null;
+  let loadError: string | null = null;
 
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-  });
-
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    const { error } = await supabase.from("programs").insert([form as never]);
-
-    if (!error) router.push("/dashboard/programs");
-  };
+  try {
+    const result = await requireUserClubId();
+    clubId = result.clubId;
+  } catch {
+    loadError = "Unable to verify your club for creating a program.";
+  }
 
   return (
     <ModuleShell
@@ -32,33 +27,28 @@ export default function AddProgramPage() {
       description="Create a new training program."
       backHref="/dashboard/programs"
     >
+      {!clubId && !loadError ? (
+        <ModuleAlert>
+          Your profile is not linked to a club yet, so programs cannot be
+          created.
+        </ModuleAlert>
+      ) : null}
+
+      {loadError ? <ModuleAlert tone="danger">{loadError}</ModuleAlert> : null}
+
       <ModuleCard className="max-w-xl">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label className={ui.label}>Program Name</label>
-            <input
-              name="name"
-              className={ui.input}
-              value={form.name}
-              onChange={handleChange}
-              required
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Description</label>
-            <textarea
-              name="description"
-              className={ui.input}
-              value={form.description}
-              onChange={handleChange}
-            />
-          </div>
-
-          <button type="submit" className={ui.btnPrimary}>
-            Save Program
-          </button>
-        </form>
+        {loadError ? (
+          <p className="text-sm text-content-muted">
+            Program creation is unavailable right now. Refresh the page or try
+            again later.
+          </p>
+        ) : !clubId ? (
+          <p className="text-sm text-content-muted">
+            Link your profile to a club before creating a program.
+          </p>
+        ) : (
+          <AddProgramForm />
+        )}
       </ModuleCard>
     </ModuleShell>
   );
