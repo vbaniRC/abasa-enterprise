@@ -32,7 +32,7 @@ export default function ProgramsPage() {
       title="Programs"
       description="Search and manage training programs."
       action={
-        <Link href="/programs/add" className={ui.btnPrimary}>
+        <Link href="/dashboard/programs/add" className={ui.btnPrimary}>
           Add Program
         </Link>
       }
@@ -64,7 +64,7 @@ export default function ProgramsPage() {
                     {p.description || "—"}
                   </td>
                   <td className={ui.td}>
-                    <Link href={`/programs/${p.id}`} className={ui.link}>
+                    <Link href={`/dashboard/programs/${p.id}`} className={ui.link}>
                       Edit
                     </Link>
                   </td>

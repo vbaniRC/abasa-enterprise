@@ -22,7 +22,7 @@ export default function AddProgramPage() {
 
     const { error } = await supabase.from("programs").insert([form as never]);
 
-    if (!error) router.push("/programs");
+    if (!error) router.push("/dashboard/programs");
   };
 
   return (
