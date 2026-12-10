@@ -28,6 +28,22 @@ export type TrainingSessionDetail = TrainingSessionListItem & {
   created_at: string;
   updated_at: string;
   cancelled_at: string | null;
+  roster_prepared_at: string | null;
+};
+
+export type TrainingSessionRosterMember = {
+  id: number;
+  first_name: string;
+  last_name: string;
+  photo_path: string | null;
+  photoUrl: string | null;
+};
+
+export type TrainingSessionRosterState = {
+  prepared: boolean;
+  prepared_at: string | null;
+  count: number;
+  members: TrainingSessionRosterMember[];
 };
 
 export type ScheduleSessionSource = {

@@ -196,12 +196,22 @@ create table if not exists public.training_sessions (
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now(),
   cancelled_at timestamp with time zone,
+  roster_prepared_at timestamp with time zone,
   constraint training_sessions_end_after_start check (end_time > start_time),
   constraint training_sessions_status_check check (status in ('scheduled', 'cancelled')),
   constraint training_sessions_cancelled_at_consistency check (
     (status = 'cancelled' and cancelled_at is not null)
     or (status = 'scheduled' and cancelled_at is null)
   )
+);
+
+-- Frozen historical eligibility roster for one Training Session.
+create table if not exists public.training_session_members (
+  session_id uuid not null references public.training_sessions(id) on delete restrict,
+  member_id bigint not null references public.members(id) on delete restrict,
+  club_id uuid not null references public.club(id) on delete restrict,
+  created_at timestamp with time zone not null default now(),
+  primary key (session_id, member_id)
 );
 
 create table if not exists public.attendance (
@@ -297,6 +307,10 @@ create index if not exists idx_training_sessions_group_session_date
 create unique index if not exists idx_training_sessions_template_date_unique
   on public.training_sessions (club_id, schedule_id, session_date)
   where schedule_id is not null;
+create index if not exists idx_training_session_members_member_id
+  on public.training_session_members (member_id);
+create index if not exists idx_training_session_members_club_session
+  on public.training_session_members (club_id, session_id);
 
 create or replace function public.create_club(club_name text)
 returns uuid
@@ -403,6 +417,20 @@ as $$
   );
 $$;
 
+create or replace function private.can_manage_club()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select private.current_profile_is_owner())
+    or (select private.current_profile_role()) in ('owner', 'admin', 'superadmin'),
+    false
+  );
+$$;
+
 create or replace function private.member_belongs_to_current_club(p_member_id bigint)
 returns boolean
 language sql
@@ -426,6 +454,7 @@ revoke all on function private.current_profile_is_owner() from public;
 revoke all on function private.is_superadmin() from public;
 revoke all on function private.is_club_admin() from public;
 revoke all on function private.can_manage_member_photos() from public;
+revoke all on function private.can_manage_club() from public;
 revoke all on function private.member_belongs_to_current_club(bigint) from public;
 
 grant usage on schema private to authenticated;
@@ -436,6 +465,7 @@ grant execute on function private.current_profile_is_owner() to authenticated;
 grant execute on function private.is_superadmin() to authenticated;
 grant execute on function private.is_club_admin() to authenticated;
 grant execute on function private.can_manage_member_photos() to authenticated;
+grant execute on function private.can_manage_club() to authenticated;
 grant execute on function private.member_belongs_to_current_club(bigint) to authenticated;
 
 alter table public.attendance enable row level security;
@@ -458,6 +488,7 @@ alter table public.programs enable row level security;
 alter table public.schedule enable row level security;
 alter table public.schedule_acceptance enable row level security;
 alter table public.training_sessions enable row level security;
+alter table public.training_session_members enable row level security;
 
 create policy "authenticated read attendance" on public.attendance for select to authenticated using (true);
 create policy "authenticated write attendance" on public.attendance for all to authenticated using (true) with check (true);
@@ -564,7 +595,8 @@ create policy "authenticated write schedule" on public.schedule for all to authe
 create policy "authenticated read schedule_acceptance" on public.schedule_acceptance for select to authenticated using (true);
 create policy "authenticated write schedule_acceptance" on public.schedule_acceptance for all to authenticated using (true) with check (true);
 
--- Training Sessions: club-scoped read; manager write. No hard-delete policy.
+-- Training Sessions: club-scoped read; manager write with same-club FK defence.
+-- No hard-delete policy.
 create policy "training_sessions_select_same_club"
 on public.training_sessions
 for select
@@ -579,9 +611,31 @@ on public.training_sessions
 for insert
 to authenticated
 with check (
-  (select private.can_manage_member_photos())
+  (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and roster_prepared_at is null
+  and exists (
+    select 1
+    from public.groups as g
+    where g.id = group_id
+      and g.club_id = training_sessions.club_id
+  )
+  and exists (
+    select 1
+    from public.locations as l
+    where l.id = location_id
+      and l.club_id = training_sessions.club_id
+  )
+  and (
+    schedule_id is null
+    or exists (
+      select 1
+      from public.schedule as s
+      where s.id = schedule_id
+        and s.club_id = training_sessions.club_id
+    )
+  )
 );
 
 create policy "training_sessions_update_managers"
@@ -589,20 +643,216 @@ on public.training_sessions
 for update
 to authenticated
 using (
-  (select private.can_manage_member_photos())
+  (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
 )
 with check (
-  (select private.can_manage_member_photos())
+  (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and exists (
+    select 1
+    from public.training_sessions as prev
+    where prev.id = training_sessions.id
+      and prev.roster_prepared_at is not distinct from training_sessions.roster_prepared_at
+  )
+  and exists (
+    select 1
+    from public.groups as g
+    where g.id = group_id
+      and g.club_id = training_sessions.club_id
+  )
+  and exists (
+    select 1
+    from public.locations as l
+    where l.id = location_id
+      and l.club_id = training_sessions.club_id
+  )
+  and (
+    schedule_id is null
+    or exists (
+      select 1
+      from public.schedule as s
+      where s.id = schedule_id
+        and s.club_id = training_sessions.club_id
+    )
+  )
 );
+
+-- Session roster: same-club SELECT only. Mutable only via prepare RPC.
+create policy "training_session_members_select_same_club"
+on public.training_session_members
+for select
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+);
+
+create or replace function public.prepare_training_session_roster(p_session_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_session_id uuid;
+  v_session_club_id uuid;
+  v_group_id uuid;
+  v_status text;
+  v_prepared_at timestamptz;
+  v_now timestamptz := now();
+  v_count integer := 0;
+begin
+  if v_uid is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'unauthenticated',
+      'message', 'Authentication required.'
+    );
+  end if;
+
+  if not coalesce((select private.can_manage_club()), false) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'forbidden',
+      'message', 'You do not have permission to prepare training session rosters.'
+    );
+  end if;
+
+  v_club_id := (select private.current_profile_club_id());
+  if v_club_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_club',
+      'message', 'Club not found.'
+    );
+  end if;
+
+  if p_session_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'invalid_session',
+      'message', 'Invalid training session.'
+    );
+  end if;
+
+  select
+    ts.id,
+    ts.club_id,
+    ts.group_id,
+    ts.status,
+    ts.roster_prepared_at
+  into
+    v_session_id,
+    v_session_club_id,
+    v_group_id,
+    v_status,
+    v_prepared_at
+  from public.training_sessions as ts
+  where ts.id = p_session_id
+    and ts.club_id = v_club_id
+  for update;
+
+  if v_session_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'not_found',
+      'message', 'Training session not found.'
+    );
+  end if;
+
+  if v_status = 'cancelled' then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'cancelled',
+      'message', 'A roster cannot be prepared for a cancelled training session.'
+    );
+  end if;
+
+  if v_prepared_at is not null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'already_prepared',
+      'message', 'This training session roster has already been prepared.'
+    );
+  end if;
+
+  insert into public.training_session_members (
+    session_id,
+    member_id,
+    club_id,
+    created_at
+  )
+  select distinct
+    v_session_id,
+    m.id,
+    v_session_club_id,
+    v_now
+  from public.members_groups as mg
+  inner join public.members as m
+    on m.id = mg.member_id
+  where mg.group_id = v_group_id
+    and m.club_id = v_session_club_id
+    and m.active = true
+  on conflict do nothing;
+
+  get diagnostics v_count = row_count;
+
+  update public.training_sessions as ts
+  set
+    roster_prepared_at = v_now,
+    updated_at = v_now
+  where ts.id = v_session_id
+    and ts.club_id = v_club_id
+    and ts.roster_prepared_at is null;
+
+  if not found then
+    raise exception 'already_prepared'
+      using errcode = 'P0001',
+            hint = 'This training session roster has already been prepared.';
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'roster_count', v_count,
+    'prepared_at', v_now
+  );
+end;
+$$;
+
+revoke all on function public.prepare_training_session_roster(uuid) from public;
+grant execute on function public.prepare_training_session_roster(uuid) to authenticated;
+grant execute on function public.prepare_training_session_roster(uuid) to service_role;
 
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 grant all on all functions in schema public to anon, authenticated, service_role;
+
+-- After broad grants: authenticated may not rewrite Session identity or freeze marker.
+revoke update on table public.training_sessions from authenticated;
+grant update (
+  club_id,
+  schedule_id,
+  group_id,
+  location_id,
+  session_date,
+  start_time,
+  end_time,
+  status,
+  notes,
+  updated_at,
+  cancelled_at
+) on table public.training_sessions to authenticated;
+
+-- Roster rows are immutable through direct authenticated access.
+revoke insert, update, delete on table public.training_session_members from anon, authenticated;
+grant select on table public.training_session_members to authenticated;
+grant all on table public.training_session_members to service_role;
 
 -- Member Photos Storage policies (storage.objects / bucket member-photos):
 -- Defined in supabase/migrations/20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql

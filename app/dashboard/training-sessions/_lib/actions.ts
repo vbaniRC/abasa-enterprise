@@ -4,13 +4,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import {
+  getMembersAuthClient,
+  requireUserClubId,
+} from "@/app/dashboard/members/_lib/server";
 import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
 import { isWeekday, weekdayLabel } from "@/app/dashboard/schedules/_lib/weekday";
 import {
   isoWeekdayFromDateString,
   parseIsoDateParts,
 } from "@/app/dashboard/training-sessions/_lib/date";
+import { mapPrepareRosterRpcResult } from "@/app/dashboard/training-sessions/_lib/roster";
 import type { TrainingSessionActionResult } from "@/app/dashboard/training-sessions/_lib/types";
 
 const sessionIdSchema = z.string().uuid("Invalid training session.");
@@ -524,4 +528,95 @@ export async function reactivateTrainingSessionAction(
   });
 
   return { ok: true, message: "Training session reactivated." };
+}
+
+export async function prepareTrainingSessionRosterAction(
+  sessionId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id, schedule_id, status, roster_prepared_at")
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] roster prepare lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify the training session." };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Training session not found." };
+  }
+
+  if (existing.status === "cancelled") {
+    return {
+      ok: false,
+      message: "A roster cannot be prepared for a cancelled training session.",
+    };
+  }
+
+  if (existing.roster_prepared_at) {
+    return {
+      ok: false,
+      message: "This training session roster has already been prepared.",
+    };
+  }
+
+  // Invoke the atomic SECURITY DEFINER RPC with the user JWT so auth.uid() resolves.
+  // Cast: @supabase/ssr 0.3 rpc generics collapse Args to never with current Database typings.
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "prepare_training_session_roster",
+    {
+      p_session_id: parsedId.data,
+    } as never
+  );
+
+  const mapped = mapPrepareRosterRpcResult({
+    data: (data as {
+      ok?: boolean;
+      code?: string;
+      message?: string;
+      roster_count?: number;
+      prepared_at?: string;
+    } | null) ?? null,
+    error,
+  });
+
+  if (!mapped.ok) {
+    if (
+      mapped.message === "Unable to prepare the training session roster." &&
+      error
+    ) {
+      console.error("[training-sessions] roster prepare rpc failed", {
+        clubId,
+        code: error.code,
+      });
+    }
+
+    return { ok: false, message: mapped.message };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: parsedId.data,
+    scheduleId: existing.schedule_id ?? undefined,
+  });
+
+  return { ok: true, message: mapped.message };
 }
