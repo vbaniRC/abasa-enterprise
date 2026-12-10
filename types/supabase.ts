@@ -746,36 +746,52 @@ export type Database = {
       }
       schedule: {
         Row: {
-          coach_id: string
+          active: boolean
+          club_id: string
+          coach_id: string | null
           created_at: string | null
           end_time: string
           group_id: string
           id: string
           location_id: string
+          notes: string | null
           start_time: string
           weekday: number
         }
         Insert: {
-          coach_id: string
+          active?: boolean
+          club_id: string
+          coach_id?: string | null
           created_at?: string | null
           end_time: string
           group_id: string
           id?: string
           location_id: string
+          notes?: string | null
           start_time: string
           weekday: number
         }
         Update: {
-          coach_id?: string
+          active?: boolean
+          club_id?: string
+          coach_id?: string | null
           created_at?: string | null
           end_time?: string
           group_id?: string
           id?: string
           location_id?: string
+          notes?: string | null
           start_time?: string
           weekday?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "schedule_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "schedule_coach_id_fkey"
             columns: ["coach_id"]

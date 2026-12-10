@@ -154,13 +154,18 @@ create table if not exists public.groups_locations (
 
 create table if not exists public.schedule (
   id uuid primary key default gen_random_uuid(),
+  club_id uuid not null references public.club(id) on delete restrict,
   group_id uuid not null references public.groups(id) on delete cascade,
-  coach_id uuid not null references public.coaches(id) on delete cascade,
+  coach_id uuid references public.coaches(id) on delete cascade,
   location_id uuid not null references public.locations(id) on delete cascade,
   weekday integer not null,
   start_time time without time zone not null,
   end_time time without time zone not null,
-  created_at timestamp with time zone default now()
+  active boolean not null default true,
+  notes text,
+  created_at timestamp with time zone default now(),
+  constraint schedule_weekday_range check (weekday between 1 and 7),
+  constraint schedule_end_after_start check (end_time > start_time)
 );
 
 create table if not exists public.schedule_acceptance (
@@ -246,6 +251,18 @@ create index if not exists idx_profiles_club_id on public.profiles(club_id);
 create index if not exists idx_schedule_group_id on public.schedule(group_id);
 create index if not exists idx_schedule_coach_id on public.schedule(coach_id);
 create index if not exists idx_schedule_location_id on public.schedule(location_id);
+create index if not exists idx_schedule_club_active_weekday_start
+  on public.schedule (club_id, active, weekday, start_time);
+create unique index if not exists idx_schedule_active_exact_duplicate
+  on public.schedule (
+    club_id,
+    group_id,
+    location_id,
+    weekday,
+    start_time,
+    end_time
+  )
+  where active = true;
 create unique index if not exists idx_schedule_acceptance_unique on public.schedule_acceptance(schedule_id, coach_id);
 
 create or replace function public.create_club(club_name text)
