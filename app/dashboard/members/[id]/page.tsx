@@ -154,7 +154,7 @@ export default async function MemberDetailPage({ params }: PageProps) {
 
       <MembersCard
         title="Danger zone"
-        description="Deleting a member is protected by the same club ownership check used for reads."
+        description="Hard delete is blocked when the member appears on a historical training session roster. Prefer deactivation for normal administrative removal."
       >
         <DeleteMemberButton memberId={member.id} />
       </MembersCard>

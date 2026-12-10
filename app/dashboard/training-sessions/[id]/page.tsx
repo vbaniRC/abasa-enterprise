@@ -8,13 +8,19 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { SessionNotesForm } from "@/app/dashboard/training-sessions/_components/SessionNotesForm";
+import { SessionRosterPanel } from "@/app/dashboard/training-sessions/_components/SessionRosterPanel";
 import { SessionStatusActions } from "@/app/dashboard/training-sessions/_components/SessionStatusActions";
 import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/date";
 import {
+  canManageTrainingSessions,
   getClubTrainingSessionById,
+  getTrainingSessionRoster,
   isValidTrainingSessionId,
 } from "@/app/dashboard/training-sessions/_lib/data";
-import type { TrainingSessionDetail } from "@/app/dashboard/training-sessions/_lib/types";
+import type {
+  TrainingSessionDetail,
+  TrainingSessionRosterState,
+} from "@/app/dashboard/training-sessions/_lib/types";
 import { formatScheduleTimeRange } from "@/app/dashboard/schedules/_lib/time";
 import { weekdayLabel } from "@/app/dashboard/schedules/_lib/weekday";
 
@@ -46,11 +52,21 @@ export default async function TrainingSessionDetailsPage({
   }
 
   let session: TrainingSessionDetail | null = null;
+  let roster: TrainingSessionRosterState | null = null;
+  let canManage = false;
   let loadError: string | null = null;
 
   try {
     const result = await getClubTrainingSessionById(params.id);
     session = result?.session ?? null;
+    if (session) {
+      const [rosterResult, manageResult] = await Promise.all([
+        getTrainingSessionRoster(params.id),
+        canManageTrainingSessions(),
+      ]);
+      roster = rosterResult;
+      canManage = manageResult;
+    }
   } catch {
     loadError = "Unable to load this training session.";
   }
@@ -151,12 +167,26 @@ export default async function TrainingSessionDetailsPage({
             </div>
 
             <ModuleAlert>
-              Attendance is not available on this foundation yet. Roster and
-              attendance controls will arrive in a later layer.
+              Attendance is not available on this foundation yet. Attendance
+              controls will arrive in a later layer.
             </ModuleAlert>
           </div>
         )}
       </ModuleCard>
+
+      {session && roster ? (
+        <ModuleCard
+          title="Session roster"
+          description="Frozen historical eligibility for this dated occurrence. Not attendance."
+        >
+          <SessionRosterPanel
+            sessionId={session.id}
+            status={session.status}
+            roster={roster}
+            canManage={canManage}
+          />
+        </ModuleCard>
+      ) : null}
 
       {session ? (
         <ModuleCard

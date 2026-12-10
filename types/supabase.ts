@@ -860,6 +860,49 @@ export type Database = {
           },
         ]
       }
+      training_session_members: {
+        Row: {
+          club_id: string
+          created_at: string
+          member_id: number
+          session_id: string
+        }
+        Insert: {
+          club_id: string
+          created_at?: string
+          member_id: number
+          session_id: string
+        }
+        Update: {
+          club_id?: string
+          created_at?: string
+          member_id?: number
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "training_session_members_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_members_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_members_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "training_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       training_sessions: {
         Row: {
           cancelled_at: string | null
@@ -870,6 +913,7 @@ export type Database = {
           id: string
           location_id: string
           notes: string | null
+          roster_prepared_at: string | null
           schedule_id: string | null
           session_date: string
           start_time: string
@@ -885,6 +929,7 @@ export type Database = {
           id?: string
           location_id: string
           notes?: string | null
+          roster_prepared_at?: string | null
           schedule_id?: string | null
           session_date: string
           start_time: string
@@ -900,6 +945,7 @@ export type Database = {
           id?: string
           location_id?: string
           notes?: string | null
+          roster_prepared_at?: string | null
           schedule_id?: string | null
           session_date?: string
           start_time?: string
@@ -943,6 +989,16 @@ export type Database = {
     }
     Functions: {
       create_club: { Args: { club_name: string }; Returns: string }
+      prepare_training_session_roster: {
+        Args: { p_session_id: string }
+        Returns: {
+          ok: boolean
+          code?: string
+          message?: string
+          roster_count?: number
+          prepared_at?: string
+        }
+      }
     }
     Enums: {
       [_ in never]: never

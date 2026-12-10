@@ -344,10 +344,35 @@ export async function deleteMember(
     return { ok: false, message: "Invalid member ID." };
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId, user } = await requireUserClubId();
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role, is_owner")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error("[members] delete permission lookup failed", {
+      clubId,
+      code: profileError.code,
+    });
+    return { ok: false, message: "Unable to verify permissions." };
+  }
+
+  const canManage =
+    Boolean(profile?.is_owner) ||
+    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
+
+  if (!canManage) {
+    return {
+      ok: false,
+      message: "You do not have permission to delete members.",
+    };
   }
 
   const { data: existing, error: existingError } = await supabase
@@ -358,15 +383,46 @@ export async function deleteMember(
     .maybeSingle();
 
   if (existingError) {
-    return { ok: false, message: existingError.message };
+    console.error("[members] delete lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify this member." };
   }
 
   if (!existing) {
     return { ok: false, message: "Member not found." };
   }
 
+  // Historical roster dependency must be checked before any destructive cleanup.
+  const { count: rosterCount, error: rosterError } = await supabase
+    .from("training_session_members")
+    .select("session_id", { count: "exact", head: true })
+    .eq("member_id", parsed.data)
+    .eq("club_id", clubId);
+
+  if (rosterError) {
+    console.error("[members] roster dependency check failed", {
+      clubId,
+      code: rosterError.code,
+    });
+    return {
+      ok: false,
+      message:
+        "Unable to verify historical training session roster dependencies. Deletion was blocked.",
+    };
+  }
+
+  if ((rosterCount ?? 0) > 0) {
+    return {
+      ok: false,
+      message:
+        "This member cannot be deleted because they are part of one or more historical training session rosters. Deactivate the member instead.",
+    };
+  }
+
   // Validate photo path ownership while the member row still exists.
-  // Storage DELETE RLS (after migration) checks club folder + manager role only,
+  // Storage DELETE RLS checks club folder + manager role only,
   // not members-row existence, because cleanup runs after this DB delete.
   const photoPath =
     existing.photo_path &&
@@ -381,17 +437,32 @@ export async function deleteMember(
     .eq("club_id", clubId);
 
   if (error) {
-    return { ok: false, message: error.message };
+    const blob = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
+    if (
+      blob.includes("23503") ||
+      blob.includes("foreign key") ||
+      blob.includes("training_session_members")
+    ) {
+      return {
+        ok: false,
+        message:
+          "This member cannot be deleted because they are part of one or more historical training session rosters. Deactivate the member instead.",
+      };
+    }
+
+    console.error("[members] delete failed", {
+      clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to delete this member." };
   }
 
   // Best-effort Storage cleanup after the member row is removed.
-  // Requires the upcoming DELETE policy (club + manager). Non-manager member
-  // deletes (existing app behaviour) may leave an orphan until a manager cleans up.
   if (photoPath) {
     try {
       await removeMemberPhotoObject(getMembersAuthClient(), photoPath);
     } catch {
-      // Policy not applied yet, or caller lacks manager role; member deletion still succeeded.
+      // Storage cleanup failure must not undo a successful delete.
     }
   }
 
