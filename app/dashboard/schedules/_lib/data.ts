@@ -4,16 +4,28 @@ import { z } from "zod";
 
 import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
 import {
-  formatScheduleTime,
-} from "@/app/dashboard/schedules/_lib/time";
+  computeLocationDayCapacity,
+  type CapacityComputationResult,
+} from "@/app/dashboard/schedules/_lib/capacity";
+import {
+  parseScheduleStatus,
+  parseScheduleWeekday,
+  type ScheduleStatusFilter,
+} from "@/app/dashboard/schedules/_lib/filterUrl";
+import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
 import type {
+  LocationDayCapacitySummary,
+  ScheduleDaySection,
   ScheduleDetail,
+  ScheduleFilterOptions,
   ScheduleGroupOption,
   ScheduleListItem,
   ScheduleLocationOption,
+  ScheduleProgramOption,
+  SchedulesListResult,
   Weekday,
 } from "@/app/dashboard/schedules/_lib/types";
-import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
+import { isWeekday, WEEKDAY_OPTIONS } from "@/app/dashboard/schedules/_lib/weekday";
 
 const scheduleIdSchema = z.string().uuid();
 
@@ -31,6 +43,7 @@ type ScheduleLocationEmbed = {
   id: string;
   name: string;
   active: boolean;
+  recommended_max_athletes: number | null;
 };
 
 type ScheduleJoinedRow = {
@@ -47,6 +60,14 @@ type ScheduleJoinedRow = {
   created_at: string | null;
   groups: ScheduleGroupEmbed | ScheduleGroupEmbed[] | null;
   locations: ScheduleLocationEmbed | ScheduleLocationEmbed[] | null;
+};
+
+export type SchedulesListQuery = {
+  location?: string;
+  program?: string;
+  group?: string;
+  weekday?: string;
+  status?: string;
 };
 
 const scheduleSelect = `
@@ -73,7 +94,8 @@ const scheduleSelect = `
   locations (
     id,
     name,
-    active
+    active,
+    recommended_max_athletes
   )
 `;
 
@@ -93,7 +115,7 @@ function toWeekday(value: number): Weekday {
   return value;
 }
 
-function mapListItem(row: ScheduleJoinedRow): ScheduleListItem {
+function mapBaseFields(row: ScheduleJoinedRow) {
   const group = asSingle(row.groups);
   const location = asSingle(row.locations);
   const program = asSingle(group?.programs ?? null);
@@ -105,22 +127,6 @@ function mapListItem(row: ScheduleJoinedRow): ScheduleListItem {
     end_time: formatScheduleTime(row.end_time),
     active: row.active,
     notes: row.notes ?? null,
-    group_id: row.group_id,
-    group_name: group?.name ?? "Unknown group",
-    program_name: program?.name ?? null,
-    location_id: row.location_id,
-    location_name: location?.name ?? "Unknown location",
-  };
-}
-
-function mapDetail(row: ScheduleJoinedRow): ScheduleDetail {
-  const group = asSingle(row.groups);
-  const location = asSingle(row.locations);
-  const program = asSingle(group?.programs ?? null);
-
-  return {
-    id: row.id,
-    club_id: row.club_id,
     group_id: row.group_id,
     group_name: group?.name ?? "Unknown group",
     program_id: group?.program_id ?? program?.id ?? null,
@@ -128,13 +134,7 @@ function mapDetail(row: ScheduleJoinedRow): ScheduleDetail {
     location_id: row.location_id,
     location_name: location?.name ?? "Unknown location",
     location_active: location?.active ?? true,
-    weekday: toWeekday(row.weekday),
-    start_time: formatScheduleTime(row.start_time),
-    end_time: formatScheduleTime(row.end_time),
-    active: row.active,
-    notes: row.notes ?? null,
-    coach_id: row.coach_id ?? null,
-    created_at: row.created_at ?? null,
+    recommended_max_athletes: location?.recommended_max_athletes ?? null,
   };
 }
 
@@ -162,21 +162,307 @@ function sortSchedules(items: ScheduleListItem[]) {
   });
 }
 
+async function loadActiveGroupMembers(
+  supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"],
+  clubId: string,
+  groupIds: string[]
+): Promise<{
+  groupMembers: Map<string, Set<number>>;
+  unavailable: boolean;
+}> {
+  const uniqueGroupIds = Array.from(new Set(groupIds)).filter(Boolean);
+  const groupMembers = new Map<string, Set<number>>();
+
+  for (const groupId of uniqueGroupIds) {
+    groupMembers.set(groupId, new Set());
+  }
+
+  if (uniqueGroupIds.length === 0) {
+    return { groupMembers, unavailable: false };
+  }
+
+  const { data: memberships, error: membershipsError } = await supabase
+    .from("members_groups")
+    .select("member_id, group_id")
+    .in("group_id", uniqueGroupIds);
+
+  if (membershipsError) {
+    return { groupMembers, unavailable: true };
+  }
+
+  const memberIds = Array.from(
+    new Set(
+      (memberships ?? [])
+        .map((row) => row.member_id)
+        .filter((id): id is number => typeof id === "number")
+    )
+  );
+
+  if (memberIds.length === 0) {
+    return { groupMembers, unavailable: false };
+  }
+
+  const { data: members, error: membersError } = await supabase
+    .from("members")
+    .select("id, active, club_id")
+    .in("id", memberIds)
+    .eq("club_id", clubId)
+    .eq("active", true);
+
+  if (membersError) {
+    return { groupMembers, unavailable: true };
+  }
+
+  const activeMemberIds = new Set((members ?? []).map((member) => member.id));
+
+  for (const row of memberships ?? []) {
+    if (
+      typeof row.member_id !== "number" ||
+      !activeMemberIds.has(row.member_id) ||
+      !row.group_id
+    ) {
+      continue;
+    }
+
+    const set = groupMembers.get(row.group_id) ?? new Set<number>();
+    set.add(row.member_id);
+    groupMembers.set(row.group_id, set);
+  }
+
+  return { groupMembers, unavailable: false };
+}
+
+function computeBucketCapacity(args: {
+  locationId: string;
+  locationName: string;
+  locationActive: boolean;
+  recommendedMax: number | null;
+  weekday: Weekday;
+  activeSchedules: ScheduleJoinedRow[];
+  groupMembers: Map<string, Set<number>>;
+}): LocationDayCapacitySummary {
+  const capacity = computeLocationDayCapacity({
+    recommendedMax: args.recommendedMax,
+    intervals: args.activeSchedules.map((schedule) => ({
+      scheduleId: schedule.id,
+      groupId: schedule.group_id,
+      startTime: formatScheduleTime(schedule.start_time),
+      endTime: formatScheduleTime(schedule.end_time),
+    })),
+    groupMembers: args.groupMembers,
+  });
+
+  return {
+    location_id: args.locationId,
+    location_name: args.locationName,
+    location_active: args.locationActive,
+    weekday: args.weekday,
+    capacity,
+  };
+}
+
+function buildDaySections(
+  schedules: ScheduleListItem[],
+  capacityByBucket: Map<string, LocationDayCapacitySummary>,
+  capacityUnavailable: boolean
+): ScheduleDaySection[] {
+  const byDay = new Map<Weekday, ScheduleListItem[]>();
+
+  for (const schedule of schedules) {
+    const list = byDay.get(schedule.weekday) ?? [];
+    list.push(schedule);
+    byDay.set(schedule.weekday, list);
+  }
+
+  return WEEKDAY_OPTIONS.filter((day) => byDay.has(day.value)).map((day) => {
+    const daySchedules = byDay.get(day.value) ?? [];
+    const locationIds = Array.from(
+      new Set(daySchedules.map((schedule) => schedule.location_id))
+    );
+
+    const capacitySummaries = capacityUnavailable
+      ? []
+      : locationIds
+          .map((locationId) => capacityByBucket.get(`${locationId}:${day.value}`))
+          .filter((summary): summary is LocationDayCapacitySummary =>
+            Boolean(summary)
+          )
+          .sort((a, b) => a.location_name.localeCompare(b.location_name));
+
+    return {
+      weekday: day.value,
+      schedules: daySchedules,
+      capacitySummaries,
+    };
+  });
+}
+
 export function isValidScheduleId(scheduleId: string) {
   return scheduleIdSchema.safeParse(scheduleId).success;
 }
 
-export async function getClubSchedules(): Promise<{
+export async function getScheduleFilterOptions(): Promise<{
   clubId: string | null;
-  schedules: ScheduleListItem[];
+  options: ScheduleFilterOptions;
 }> {
   const { supabase, clubId } = await requireUserClubId();
 
   if (!clubId) {
-    return { clubId: null, schedules: [] };
+    return {
+      clubId: null,
+      options: { locations: [], programs: [], groups: [] },
+    };
   }
 
-  const { data, error } = await supabase
+  const [
+    { data: locations, error: locationsError },
+    { data: programs, error: programsError },
+    { data: groups, error: groupsError },
+  ] = await Promise.all([
+    supabase
+      .from("locations")
+      .select("id, name, active")
+      .eq("club_id", clubId)
+      .order("active", { ascending: false })
+      .order("name", { ascending: true }),
+    supabase
+      .from("programs")
+      .select("id, name")
+      .eq("club_id", clubId)
+      .order("name", { ascending: true }),
+    supabase
+      .from("groups")
+      .select("id, name, program_id, programs(name)")
+      .eq("club_id", clubId)
+      .order("name", { ascending: true }),
+  ]);
+
+  if (locationsError || programsError || groupsError) {
+    throw new Error("Unable to load schedule filter options.");
+  }
+
+  const locationOptions: ScheduleLocationOption[] = (locations ?? []).map(
+    (location) => ({
+      id: location.id,
+      name: location.name,
+      active: location.active,
+    })
+  );
+
+  const programOptions: ScheduleProgramOption[] = (programs ?? []).map(
+    (program) => ({
+      id: program.id,
+      name: program.name,
+    })
+  );
+
+  const groupOptions: ScheduleGroupOption[] = (groups ?? []).map((group) => {
+    const program = asSingle(
+      group.programs as { name: string } | { name: string }[] | null
+    );
+
+    return {
+      id: group.id,
+      name: group.name,
+      program_id: group.program_id ?? null,
+      program_name: program?.name ?? null,
+    };
+  });
+
+  return {
+    clubId,
+    options: {
+      locations: locationOptions,
+      programs: programOptions,
+      groups: groupOptions,
+    },
+  };
+}
+
+export async function getClubSchedules(
+  query: SchedulesListQuery = {}
+): Promise<SchedulesListResult> {
+  const { supabase, clubId } = await requireUserClubId();
+
+  const emptyFilters = {
+    location: "",
+    program: "",
+    group: "",
+    weekday: null as Weekday | null,
+    status: "active" as ScheduleStatusFilter,
+  };
+
+  if (!clubId) {
+    return {
+      clubId: null,
+      schedules: [],
+      daySections: [],
+      filters: emptyFilters,
+      filterOptions: { locations: [], programs: [], groups: [] },
+      capacityUnavailable: false,
+      athletesUnavailable: false,
+    };
+  }
+
+  const filterOptionsResult = await getScheduleFilterOptions();
+  const filterOptions = filterOptionsResult.options;
+
+  let location = query.location?.trim() ?? "";
+  let program = query.program?.trim() ?? "";
+  let group = query.group?.trim() ?? "";
+  const weekday = parseScheduleWeekday(query.weekday);
+  const status = parseScheduleStatus(query.status);
+
+  if (location && !filterOptions.locations.some((item) => item.id === location)) {
+    location = "";
+  }
+
+  if (program && !filterOptions.programs.some((item) => item.id === program)) {
+    program = "";
+  }
+
+  if (group) {
+    const selectedGroup = filterOptions.groups.find((item) => item.id === group);
+    if (!selectedGroup) {
+      group = "";
+    } else if (program && selectedGroup.program_id !== program) {
+      group = "";
+    }
+  }
+
+  let programGroupIds: string[] | null = null;
+  if (program) {
+    programGroupIds = filterOptions.groups
+      .filter((item) => item.program_id === program)
+      .map((item) => item.id);
+
+    if (programGroupIds.length === 0) {
+      return {
+        clubId,
+        schedules: [],
+        daySections: [],
+        filters: { location, program, group, weekday, status },
+        filterOptions,
+        capacityUnavailable: false,
+        athletesUnavailable: false,
+      };
+    }
+  }
+
+  // Full active club schedules for truthful Location/day capacity (rule A).
+  const { data: allActiveRows, error: allActiveError } = await supabase
+    .from("schedule")
+    .select(scheduleSelect)
+    .eq("club_id", clubId)
+    .eq("active", true);
+
+  if (allActiveError) {
+    throw new Error("Unable to load schedules for this club.");
+  }
+
+  const activeRows = (allActiveRows ?? []) as ScheduleJoinedRow[];
+
+  let listQuery = supabase
     .from("schedule")
     .select(scheduleSelect)
     .eq("club_id", clubId)
@@ -184,15 +470,127 @@ export async function getClubSchedules(): Promise<{
     .order("weekday", { ascending: true })
     .order("start_time", { ascending: true });
 
-  if (error) {
+  if (status === "active") {
+    listQuery = listQuery.eq("active", true);
+  } else if (status === "inactive") {
+    listQuery = listQuery.eq("active", false);
+  }
+
+  if (location) {
+    listQuery = listQuery.eq("location_id", location);
+  }
+
+  if (weekday != null) {
+    listQuery = listQuery.eq("weekday", weekday);
+  }
+
+  if (group) {
+    listQuery = listQuery.eq("group_id", group);
+  } else if (programGroupIds) {
+    listQuery = listQuery.in("group_id", programGroupIds);
+  }
+
+  const { data: listRows, error: listError } = await listQuery;
+
+  if (listError) {
     throw new Error("Unable to load schedules for this club.");
   }
 
-  const schedules = sortSchedules(
-    ((data ?? []) as ScheduleJoinedRow[]).map(mapListItem)
+  const visibleRows = (listRows ?? []) as ScheduleJoinedRow[];
+
+  // Membership for all groups needed by visible rows + active capacity buckets.
+  const membershipGroupIds = Array.from(
+    new Set([
+      ...visibleRows.map((row) => row.group_id),
+      ...activeRows.map((row) => row.group_id),
+    ])
   );
 
-  return { clubId, schedules };
+  const { groupMembers, unavailable: membershipUnavailable } =
+    await loadActiveGroupMembers(supabase, clubId, membershipGroupIds);
+
+  const capacityByBucket = new Map<string, LocationDayCapacitySummary>();
+
+  if (!membershipUnavailable) {
+    const buckets = new Map<
+      string,
+      {
+        locationId: string;
+        locationName: string;
+        locationActive: boolean;
+        recommendedMax: number | null;
+        weekday: Weekday;
+        schedules: ScheduleJoinedRow[];
+      }
+    >();
+
+    for (const row of activeRows) {
+      const locationEmbed = asSingle(row.locations);
+      const key = `${row.location_id}:${row.weekday}`;
+      const existing = buckets.get(key);
+
+      if (existing) {
+        existing.schedules.push(row);
+        continue;
+      }
+
+      buckets.set(key, {
+        locationId: row.location_id,
+        locationName: locationEmbed?.name ?? "Unknown location",
+        locationActive: locationEmbed?.active ?? true,
+        recommendedMax: locationEmbed?.recommended_max_athletes ?? null,
+        weekday: toWeekday(row.weekday),
+        schedules: [row],
+      });
+    }
+
+    Array.from(buckets.entries()).forEach(([key, bucket]) => {
+      capacityByBucket.set(
+        key,
+        computeBucketCapacity({
+          locationId: bucket.locationId,
+          locationName: bucket.locationName,
+          locationActive: bucket.locationActive,
+          recommendedMax: bucket.recommendedMax,
+          weekday: bucket.weekday,
+          activeSchedules: bucket.schedules,
+          groupMembers,
+        })
+      );
+    });
+  }
+
+  const schedules = sortSchedules(
+    visibleRows.map((row) => {
+      const base = mapBaseFields(row);
+      const memberSet = groupMembers.get(row.group_id);
+
+      return {
+        ...base,
+        active_athlete_count: membershipUnavailable
+          ? null
+          : memberSet
+            ? memberSet.size
+            : 0,
+      };
+    })
+  );
+
+  const daySections = buildDaySections(
+    schedules,
+    capacityByBucket,
+    membershipUnavailable
+  );
+
+  return {
+    clubId,
+    schedules,
+    daySections,
+    filters: { location, program, group, weekday, status },
+    filterOptions,
+    capacityUnavailable: membershipUnavailable,
+    athletesUnavailable: membershipUnavailable,
+  };
 }
 
 export async function getClubScheduleById(
@@ -225,9 +623,61 @@ export async function getClubScheduleById(
     return null;
   }
 
+  const row = data as ScheduleJoinedRow;
+  const base = mapBaseFields(row);
+
+  const { data: activeAtLocationDay, error: activeError } = await supabase
+    .from("schedule")
+    .select(scheduleSelect)
+    .eq("club_id", clubId)
+    .eq("location_id", row.location_id)
+    .eq("weekday", row.weekday)
+    .eq("active", true);
+
+  if (activeError) {
+    throw new Error("Unable to load capacity for this schedule.");
+  }
+
+  const activeRows = (activeAtLocationDay ?? []) as ScheduleJoinedRow[];
+  const groupIds = Array.from(
+    new Set([row.group_id, ...activeRows.map((item) => item.group_id)])
+  );
+
+  const { groupMembers, unavailable } = await loadActiveGroupMembers(
+    supabase,
+    clubId,
+    groupIds
+  );
+
+  let capacity: CapacityComputationResult | null = null;
+
+  if (!unavailable) {
+    const locationEmbed = asSingle(row.locations);
+    capacity = computeLocationDayCapacity({
+      recommendedMax: locationEmbed?.recommended_max_athletes ?? null,
+      intervals: activeRows.map((item) => ({
+        scheduleId: item.id,
+        groupId: item.group_id,
+        startTime: formatScheduleTime(item.start_time),
+        endTime: formatScheduleTime(item.end_time),
+      })),
+      groupMembers,
+    });
+  }
+
+  const memberSet = groupMembers.get(row.group_id);
+
   return {
     clubId,
-    schedule: mapDetail(data as ScheduleJoinedRow),
+    schedule: {
+      ...base,
+      club_id: row.club_id,
+      coach_id: row.coach_id ?? null,
+      created_at: row.created_at ?? null,
+      active_athlete_count: unavailable ? null : memberSet ? memberSet.size : 0,
+      capacity,
+      capacityUnavailable: unavailable,
+    },
   };
 }
 
@@ -238,64 +688,61 @@ export async function getScheduleFormOptions(options?: {
   groups: ScheduleGroupOption[];
   locations: ScheduleLocationOption[];
 }> {
-  const { supabase, clubId } = await requireUserClubId();
+  const { options: filterOptions, clubId } = await getScheduleFilterOptions();
 
   if (!clubId) {
     return { clubId: null, groups: [], locations: [] };
   }
 
-  const [{ data: groups, error: groupsError }, { data: locations, error: locationsError }] =
-    await Promise.all([
-      supabase
-        .from("groups")
-        .select("id, name, programs(name)")
-        .eq("club_id", clubId)
-        .order("name", { ascending: true }),
-      supabase
-        .from("locations")
-        .select("id, name, active")
-        .eq("club_id", clubId)
-        .order("active", { ascending: false })
-        .order("name", { ascending: true }),
-    ]);
-
-  if (groupsError) {
-    throw new Error("Unable to load groups for schedule forms.");
-  }
-
-  if (locationsError) {
-    throw new Error("Unable to load locations for schedule forms.");
-  }
-
   const includeLocationId = options?.includeLocationId ?? null;
-
-  const groupOptions: ScheduleGroupOption[] = (groups ?? []).map((group) => {
-    const program = asSingle(
-      group.programs as { name: string } | { name: string }[] | null
-    );
-
-    return {
-      id: group.id,
-      name: group.name,
-      program_name: program?.name ?? null,
-    };
-  });
-
-  const locationOptions: ScheduleLocationOption[] = (locations ?? [])
-    .filter(
-      (location) =>
-        location.active ||
-        (includeLocationId != null && location.id === includeLocationId)
-    )
-    .map((location) => ({
-      id: location.id,
-      name: location.name,
-      active: location.active,
-    }));
 
   return {
     clubId,
-    groups: groupOptions,
-    locations: locationOptions,
+    groups: filterOptions.groups,
+    locations: filterOptions.locations.filter(
+      (location) =>
+        location.active ||
+        (includeLocationId != null && location.id === includeLocationId)
+    ),
   };
+}
+
+export function schedulesFiltersNeedRedirect(
+  requested: SchedulesListQuery,
+  resolved: SchedulesListResult["filters"]
+) {
+  const requestedLocation = requested.location?.trim() ?? "";
+  const requestedProgram = requested.program?.trim() ?? "";
+  const requestedGroup = requested.group?.trim() ?? "";
+  const requestedWeekday = requested.weekday?.trim() ?? "";
+  const requestedStatus = requested.status?.trim() ?? "";
+
+  const resolvedWeekday =
+    resolved.weekday == null ? "" : String(resolved.weekday);
+
+  if (
+    requestedLocation !== resolved.location ||
+    requestedProgram !== resolved.program ||
+    requestedGroup !== resolved.group ||
+    requestedWeekday !== resolvedWeekday
+  ) {
+    return true;
+  }
+
+  // Invalid weekday strings should be stripped.
+  if (requestedWeekday && parseScheduleWeekday(requestedWeekday) == null) {
+    return true;
+  }
+
+  // Invalid status values canonicalise to default active.
+  if (
+    requestedStatus &&
+    requestedStatus !== "active" &&
+    requestedStatus !== "all" &&
+    requestedStatus !== "inactive"
+  ) {
+    return true;
+  }
+
+  return false;
 }
