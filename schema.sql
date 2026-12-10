@@ -614,17 +614,18 @@ with check (
   (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and roster_prepared_at is null
   and exists (
     select 1
     from public.groups as g
     where g.id = group_id
-      and g.club_id = club_id
+      and g.club_id = training_sessions.club_id
   )
   and exists (
     select 1
     from public.locations as l
     where l.id = location_id
-      and l.club_id = club_id
+      and l.club_id = training_sessions.club_id
   )
   and (
     schedule_id is null
@@ -632,7 +633,7 @@ with check (
       select 1
       from public.schedule as s
       where s.id = schedule_id
-        and s.club_id = club_id
+        and s.club_id = training_sessions.club_id
     )
   )
 );
@@ -650,17 +651,22 @@ with check (
   (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and roster_prepared_at is not distinct from (
+    select prev.roster_prepared_at
+    from public.training_sessions as prev
+    where prev.id = training_sessions.id
+  )
   and exists (
     select 1
     from public.groups as g
     where g.id = group_id
-      and g.club_id = club_id
+      and g.club_id = training_sessions.club_id
   )
   and exists (
     select 1
     from public.locations as l
     where l.id = location_id
-      and l.club_id = club_id
+      and l.club_id = training_sessions.club_id
   )
   and (
     schedule_id is null
@@ -668,7 +674,7 @@ with check (
       select 1
       from public.schedule as s
       where s.id = schedule_id
-        and s.club_id = club_id
+        and s.club_id = training_sessions.club_id
     )
   )
 );
