@@ -335,6 +335,35 @@ export async function deleteGroupAction(
     };
   }
 
+  const {
+    count: sessionCount,
+    error: sessionDependencyError,
+  } = await supabase
+    .from("training_sessions")
+    .select("id", { count: "exact", head: true })
+    .eq("club_id", clubId)
+    .eq("group_id", parsedId.data);
+
+  if (sessionDependencyError) {
+    console.error("[delete-group] training session dependency check failed", {
+      clubId,
+      code: sessionDependencyError.code,
+    });
+    return {
+      ok: false,
+      message:
+        "Unable to verify whether this group is used by training sessions.",
+    };
+  }
+
+  if ((sessionCount ?? 0) > 0) {
+    return {
+      ok: false,
+      message:
+        "This group cannot be deleted because it is used by one or more training sessions.",
+    };
+  }
+
   const { error: deleteError } = await supabase
     .from("groups")
     .delete()

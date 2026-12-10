@@ -181,6 +181,29 @@ create table if not exists public.schedule_acceptance (
   created_at timestamp with time zone default now()
 );
 
+-- Dated historical occurrences snapped from recurring Schedule templates.
+create table if not exists public.training_sessions (
+  id uuid primary key default gen_random_uuid(),
+  club_id uuid not null references public.club(id) on delete restrict,
+  schedule_id uuid references public.schedule(id) on delete restrict,
+  group_id uuid not null references public.groups(id) on delete restrict,
+  location_id uuid not null references public.locations(id) on delete restrict,
+  session_date date not null,
+  start_time time without time zone not null,
+  end_time time without time zone not null,
+  status text not null default 'scheduled',
+  notes text,
+  created_at timestamp with time zone not null default now(),
+  updated_at timestamp with time zone not null default now(),
+  cancelled_at timestamp with time zone,
+  constraint training_sessions_end_after_start check (end_time > start_time),
+  constraint training_sessions_status_check check (status in ('scheduled', 'cancelled')),
+  constraint training_sessions_cancelled_at_consistency check (
+    (status = 'cancelled' and cancelled_at is not null)
+    or (status = 'scheduled' and cancelled_at is null)
+  )
+);
+
 create table if not exists public.attendance (
   id uuid primary key default gen_random_uuid(),
   schedule_id uuid not null references public.schedule(id) on delete cascade,
@@ -267,6 +290,13 @@ create unique index if not exists idx_schedule_active_exact_duplicate
   )
   where active = true;
 create unique index if not exists idx_schedule_acceptance_unique on public.schedule_acceptance(schedule_id, coach_id);
+create index if not exists idx_training_sessions_club_session_date
+  on public.training_sessions (club_id, session_date);
+create index if not exists idx_training_sessions_group_session_date
+  on public.training_sessions (group_id, session_date);
+create unique index if not exists idx_training_sessions_template_date_unique
+  on public.training_sessions (club_id, schedule_id, session_date)
+  where schedule_id is not null;
 
 create or replace function public.create_club(club_name text)
 returns uuid
@@ -427,6 +457,7 @@ alter table public.profiles enable row level security;
 alter table public.programs enable row level security;
 alter table public.schedule enable row level security;
 alter table public.schedule_acceptance enable row level security;
+alter table public.training_sessions enable row level security;
 
 create policy "authenticated read attendance" on public.attendance for select to authenticated using (true);
 create policy "authenticated write attendance" on public.attendance for all to authenticated using (true) with check (true);
@@ -532,6 +563,41 @@ create policy "authenticated read schedule" on public.schedule for select to aut
 create policy "authenticated write schedule" on public.schedule for all to authenticated using (true) with check (true);
 create policy "authenticated read schedule_acceptance" on public.schedule_acceptance for select to authenticated using (true);
 create policy "authenticated write schedule_acceptance" on public.schedule_acceptance for all to authenticated using (true) with check (true);
+
+-- Training Sessions: club-scoped read; manager write. No hard-delete policy.
+create policy "training_sessions_select_same_club"
+on public.training_sessions
+for select
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+);
+
+create policy "training_sessions_insert_managers"
+on public.training_sessions
+for insert
+to authenticated
+with check (
+  (select private.can_manage_member_photos())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+);
+
+create policy "training_sessions_update_managers"
+on public.training_sessions
+for update
+to authenticated
+using (
+  (select private.can_manage_member_photos())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+)
+with check (
+  (select private.can_manage_member_photos())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
+);
 
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;

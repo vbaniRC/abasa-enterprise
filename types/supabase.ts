@@ -860,6 +860,83 @@ export type Database = {
           },
         ]
       }
+      training_sessions: {
+        Row: {
+          cancelled_at: string | null
+          club_id: string
+          created_at: string
+          end_time: string
+          group_id: string
+          id: string
+          location_id: string
+          notes: string | null
+          schedule_id: string | null
+          session_date: string
+          start_time: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          cancelled_at?: string | null
+          club_id: string
+          created_at?: string
+          end_time: string
+          group_id: string
+          id?: string
+          location_id: string
+          notes?: string | null
+          schedule_id?: string | null
+          session_date: string
+          start_time: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          cancelled_at?: string | null
+          club_id?: string
+          created_at?: string
+          end_time?: string
+          group_id?: string
+          id?: string
+          location_id?: string
+          notes?: string | null
+          schedule_id?: string | null
+          session_date?: string
+          start_time?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "training_sessions_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_sessions_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_sessions_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_sessions_schedule_id_fkey"
+            columns: ["schedule_id"]
+            isOneToOne: false
+            referencedRelation: "schedule"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
