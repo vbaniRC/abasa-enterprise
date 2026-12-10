@@ -680,22 +680,6 @@ with check (
   )
 );
 
--- Authenticated may not rewrite Session identity or freeze marker.
-revoke update on table public.training_sessions from authenticated;
-grant update (
-  club_id,
-  schedule_id,
-  group_id,
-  location_id,
-  session_date,
-  start_time,
-  end_time,
-  status,
-  notes,
-  updated_at,
-  cancelled_at
-) on table public.training_sessions to authenticated;
-
 -- Session roster: same-club SELECT only. Mutable only via prepare RPC.
 create policy "training_session_members_select_same_club"
 on public.training_session_members
@@ -848,6 +832,22 @@ grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 grant all on all functions in schema public to anon, authenticated, service_role;
+
+-- After broad grants: authenticated may not rewrite Session identity or freeze marker.
+revoke update on table public.training_sessions from authenticated;
+grant update (
+  club_id,
+  schedule_id,
+  group_id,
+  location_id,
+  session_date,
+  start_time,
+  end_time,
+  status,
+  notes,
+  updated_at,
+  cancelled_at
+) on table public.training_sessions to authenticated;
 
 -- Roster rows are immutable through direct authenticated access.
 revoke insert, update, delete on table public.training_session_members from anon, authenticated;
