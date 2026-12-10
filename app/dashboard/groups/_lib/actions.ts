@@ -96,6 +96,48 @@ function revalidateGroupPaths(groupId?: string) {
   }
 }
 
+async function requireGroupsManager(): Promise<
+  | {
+      ok: true;
+      supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"];
+      clubId: string;
+    }
+  | { ok: false; message: string }
+> {
+  const { supabase, clubId, user } = await requireUserClubId();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("role, is_owner")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[groups] profile permission lookup failed", {
+      clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to verify permissions." };
+  }
+
+  const canManage =
+    Boolean(profile?.is_owner) ||
+    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
+
+  if (!canManage) {
+    return {
+      ok: false,
+      message: "You do not have permission to manage groups.",
+    };
+  }
+
+  return { ok: true, supabase, clubId };
+}
+
 export async function createGroupAction(
   _previousState: CreateGroupActionResult,
   formData: FormData
@@ -239,11 +281,13 @@ export async function deleteGroupAction(
     return { ok: false, message: "Invalid group." };
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const auth = await requireGroupsManager();
 
-  if (!clubId) {
-    return { ok: false, message: "Club not found." };
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
   }
+
+  const { supabase, clubId } = auth;
 
   const { data: existing, error: existingError } = await supabase
     .from("groups")
@@ -262,6 +306,33 @@ export async function deleteGroupAction(
 
   if (!existing) {
     return { ok: false, message: "Group not found." };
+  }
+
+  // Authoritative dependency check: do not delete memberships first, and do not
+  // rely only on catching a raw FK violation after a partial delete attempt.
+  const { count: scheduleCount, error: scheduleDependencyError } = await supabase
+    .from("schedule")
+    .select("id", { count: "exact", head: true })
+    .eq("club_id", clubId)
+    .eq("group_id", parsedId.data);
+
+  if (scheduleDependencyError) {
+    console.error("[delete-group] schedule dependency check failed", {
+      clubId,
+      code: scheduleDependencyError.code,
+    });
+    return {
+      ok: false,
+      message: "Unable to verify whether this group is used by schedules.",
+    };
+  }
+
+  if ((scheduleCount ?? 0) > 0) {
+    return {
+      ok: false,
+      message:
+        "This group cannot be deleted because it is used by one or more schedules. Deactivate or update the related schedules first.",
+    };
   }
 
   const { error: deleteError } = await supabase

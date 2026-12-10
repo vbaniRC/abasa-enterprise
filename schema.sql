@@ -155,9 +155,12 @@ create table if not exists public.groups_locations (
 create table if not exists public.schedule (
   id uuid primary key default gen_random_uuid(),
   club_id uuid not null references public.club(id) on delete restrict,
-  group_id uuid not null references public.groups(id) on delete cascade,
-  coach_id uuid references public.coaches(id) on delete cascade,
-  location_id uuid not null references public.locations(id) on delete cascade,
+  -- RESTRICT: Group hard-delete must not cascade-destroy Schedules / future history.
+  group_id uuid not null references public.groups(id) on delete restrict,
+  -- SET NULL: optional legacy coach; Schedule survives Coach removal.
+  coach_id uuid references public.coaches(id) on delete set null,
+  -- RESTRICT: Location hard-delete must not cascade-destroy Schedules / future history.
+  location_id uuid not null references public.locations(id) on delete restrict,
   weekday integer not null,
   start_time time without time zone not null,
   end_time time without time zone not null,
