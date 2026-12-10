@@ -73,12 +73,22 @@ export default async function ScheduleDetailsPage({
       backLabel="Back to schedules"
       action={
         schedule ? (
-          <Link
-            href={`/dashboard/schedules/${schedule.id}/edit`}
-            className={ui.btnPrimary}
-          >
-            Edit schedule
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            {schedule.active ? (
+              <Link
+                href={`/dashboard/training-sessions/add?schedule=${schedule.id}`}
+                className={ui.btnPrimary}
+              >
+                Create training session
+              </Link>
+            ) : null}
+            <Link
+              href={`/dashboard/schedules/${schedule.id}/edit`}
+              className={schedule.active ? ui.btnSecondary : ui.btnPrimary}
+            >
+              Edit schedule
+            </Link>
+          </div>
         ) : null
       }
     >

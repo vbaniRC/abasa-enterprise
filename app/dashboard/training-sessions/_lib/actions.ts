@@ -1,0 +1,527 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
+import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
+import { isWeekday, weekdayLabel } from "@/app/dashboard/schedules/_lib/weekday";
+import {
+  isoWeekdayFromDateString,
+  parseIsoDateParts,
+} from "@/app/dashboard/training-sessions/_lib/date";
+import type { TrainingSessionActionResult } from "@/app/dashboard/training-sessions/_lib/types";
+
+const sessionIdSchema = z.string().uuid("Invalid training session.");
+const scheduleIdSchema = z.string().uuid("Invalid schedule.");
+
+const notesSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || null);
+
+const sessionDateSchema = z
+  .string()
+  .trim()
+  .min(1, "Session date is required.")
+  .refine((value) => parseIsoDateParts(value) !== null, {
+    message: "Session date must use YYYY-MM-DD format.",
+  });
+
+function getString(formData: FormData, key: string) {
+  const value = formData.get(key);
+  return typeof value === "string" ? value : "";
+}
+
+function isUniqueViolation(error: { code?: string; message?: string } | null) {
+  if (!error) {
+    return false;
+  }
+
+  return (
+    error.code === "23505" ||
+    (error.message ?? "").toLowerCase().includes("duplicate key") ||
+    (error.message ?? "")
+      .toLowerCase()
+      .includes("idx_training_sessions_template_date_unique")
+  );
+}
+
+function revalidateTrainingSessionPaths(options?: {
+  sessionId?: string;
+  scheduleId?: string;
+}) {
+  revalidatePath("/dashboard/training-sessions");
+
+  if (options?.sessionId) {
+    revalidatePath(`/dashboard/training-sessions/${options.sessionId}`);
+  }
+
+  if (options?.scheduleId) {
+    revalidatePath(`/dashboard/schedules/${options.scheduleId}`);
+    revalidatePath("/dashboard/schedules");
+  }
+}
+
+async function requireTrainingSessionsManager(): Promise<
+  | {
+      ok: true;
+      supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"];
+      clubId: string;
+    }
+  | { ok: false; message: string }
+> {
+  const { supabase, clubId, user } = await requireUserClubId();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("role, is_owner")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[training-sessions] profile permission lookup failed", {
+      clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to verify permissions." };
+  }
+
+  const canManage =
+    Boolean(profile?.is_owner) ||
+    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
+
+  if (!canManage) {
+    return {
+      ok: false,
+      message: "You do not have permission to manage training sessions.",
+    };
+  }
+
+  return { ok: true, supabase, clubId };
+}
+
+export async function createTrainingSessionFromScheduleAction(
+  _previousState: TrainingSessionActionResult,
+  formData: FormData
+): Promise<TrainingSessionActionResult> {
+  const scheduleParsed = scheduleIdSchema.safeParse(
+    getString(formData, "schedule_id")
+  );
+  if (!scheduleParsed.success) {
+    return { ok: false, message: "Invalid schedule." };
+  }
+
+  const dateParsed = sessionDateSchema.safeParse(
+    getString(formData, "session_date")
+  );
+  if (!dateParsed.success) {
+    return {
+      ok: false,
+      message: dateParsed.error.issues[0]?.message ?? "Invalid session date.",
+    };
+  }
+
+  const notesParsed = notesSchema.safeParse(getString(formData, "notes"));
+  if (!notesParsed.success) {
+    return { ok: false, message: "Invalid notes." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+  const scheduleId = scheduleParsed.data;
+  const sessionDate = dateParsed.data;
+
+  const { data: schedule, error: scheduleError } = await supabase
+    .from("schedule")
+    .select(
+      `
+      id,
+      club_id,
+      group_id,
+      location_id,
+      weekday,
+      start_time,
+      end_time,
+      active
+    `
+    )
+    .eq("id", scheduleId)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (scheduleError) {
+    console.error("[training-sessions] schedule lookup failed", {
+      clubId,
+      code: scheduleError.code,
+    });
+    return { ok: false, message: "Unable to load this schedule." };
+  }
+
+  if (!schedule) {
+    return { ok: false, message: "Schedule not found for this club." };
+  }
+
+  if (!schedule.active) {
+    return {
+      ok: false,
+      message:
+        "New training sessions can only be created from active schedules.",
+    };
+  }
+
+  if (!isWeekday(schedule.weekday)) {
+    return { ok: false, message: "This schedule has an invalid weekday." };
+  }
+
+  const selectedWeekday = isoWeekdayFromDateString(sessionDate);
+  if (!selectedWeekday) {
+    return { ok: false, message: "Session date must use YYYY-MM-DD format." };
+  }
+
+  if (selectedWeekday !== schedule.weekday) {
+    return {
+      ok: false,
+      message: `Selected date must fall on ${weekdayLabel(
+        schedule.weekday
+      )} to match this schedule.`,
+    };
+  }
+
+  const { data: group, error: groupError } = await supabase
+    .from("groups")
+    .select("id")
+    .eq("id", schedule.group_id)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (groupError) {
+    console.error("[training-sessions] group validation failed", {
+      clubId,
+      code: groupError.code,
+    });
+    return { ok: false, message: "Unable to verify the schedule group." };
+  }
+
+  if (!group) {
+    return {
+      ok: false,
+      message: "Schedule group was not found for this club.",
+    };
+  }
+
+  const { data: location, error: locationError } = await supabase
+    .from("locations")
+    .select("id, active")
+    .eq("id", schedule.location_id)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (locationError) {
+    console.error("[training-sessions] location validation failed", {
+      clubId,
+      code: locationError.code,
+    });
+    return { ok: false, message: "Unable to verify the schedule location." };
+  }
+
+  if (!location) {
+    return {
+      ok: false,
+      message: "Schedule location was not found for this club.",
+    };
+  }
+
+  // Inactive locations remain allowed: Schedule is still active until deactivated.
+  void location.active;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id")
+    .eq("club_id", clubId)
+    .eq("schedule_id", scheduleId)
+    .eq("session_date", sessionDate)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] duplicate precheck failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return {
+      ok: false,
+      message: "Unable to verify whether this training session already exists.",
+    };
+  }
+
+  if (existing) {
+    return {
+      ok: false,
+      message: "A training session for this schedule and date already exists.",
+    };
+  }
+
+  const startTime = formatScheduleTime(schedule.start_time);
+  const endTime = formatScheduleTime(schedule.end_time);
+
+  if (!startTime || !endTime) {
+    return {
+      ok: false,
+      message: "This schedule has invalid start or end times.",
+    };
+  }
+
+  const { data: inserted, error: insertError } = await supabase
+    .from("training_sessions")
+    .insert({
+      club_id: clubId,
+      schedule_id: schedule.id,
+      group_id: schedule.group_id,
+      location_id: schedule.location_id,
+      session_date: sessionDate,
+      start_time: startTime,
+      end_time: endTime,
+      status: "scheduled",
+      notes: notesParsed.data,
+      cancelled_at: null,
+    })
+    .select("id")
+    .single();
+
+  if (insertError) {
+    if (isUniqueViolation(insertError)) {
+      return {
+        ok: false,
+        message:
+          "A training session for this schedule and date already exists.",
+      };
+    }
+
+    console.error("[training-sessions] create failed", {
+      clubId,
+      code: insertError.code,
+    });
+    return { ok: false, message: "Unable to create the training session." };
+  }
+
+  if (!inserted?.id) {
+    return { ok: false, message: "Unable to create the training session." };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: inserted.id,
+    scheduleId: schedule.id,
+  });
+  redirect(`/dashboard/training-sessions/${inserted.id}`);
+}
+
+export async function updateTrainingSessionNotesAction(
+  sessionId: string,
+  _previousState: TrainingSessionActionResult,
+  formData: FormData
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const notesParsed = notesSchema.safeParse(getString(formData, "notes"));
+  if (!notesParsed.success) {
+    return { ok: false, message: "Invalid notes." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id, schedule_id")
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] notes lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify the training session." };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Training session not found." };
+  }
+
+  const { error: updateError } = await supabase
+    .from("training_sessions")
+    .update({
+      notes: notesParsed.data,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId);
+
+  if (updateError) {
+    console.error("[training-sessions] notes update failed", {
+      clubId,
+      code: updateError.code,
+    });
+    return { ok: false, message: "Unable to update session notes." };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: parsedId.data,
+    scheduleId: existing.schedule_id ?? undefined,
+  });
+
+  return { ok: true, message: "Session notes updated." };
+}
+
+export async function cancelTrainingSessionAction(
+  sessionId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id, status, schedule_id")
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] cancel lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify the training session." };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Training session not found." };
+  }
+
+  if (existing.status === "cancelled") {
+    return { ok: true, message: "Training session is already cancelled." };
+  }
+
+  const now = new Date().toISOString();
+
+  const { error: updateError } = await supabase
+    .from("training_sessions")
+    .update({
+      status: "cancelled",
+      cancelled_at: now,
+      updated_at: now,
+    })
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId);
+
+  if (updateError) {
+    console.error("[training-sessions] cancel failed", {
+      clubId,
+      code: updateError.code,
+    });
+    return { ok: false, message: "Unable to cancel the training session." };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: parsedId.data,
+    scheduleId: existing.schedule_id ?? undefined,
+  });
+
+  return { ok: true, message: "Training session cancelled." };
+}
+
+export async function reactivateTrainingSessionAction(
+  sessionId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id, status, schedule_id")
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] reactivate lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify the training session." };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Training session not found." };
+  }
+
+  if (existing.status === "scheduled") {
+    return { ok: true, message: "Training session is already scheduled." };
+  }
+
+  const now = new Date().toISOString();
+
+  const { error: updateError } = await supabase
+    .from("training_sessions")
+    .update({
+      status: "scheduled",
+      cancelled_at: null,
+      updated_at: now,
+    })
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId);
+
+  if (updateError) {
+    console.error("[training-sessions] reactivate failed", {
+      clubId,
+      code: updateError.code,
+    });
+    return {
+      ok: false,
+      message: "Unable to reactivate the training session.",
+    };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: parsedId.data,
+    scheduleId: existing.schedule_id ?? undefined,
+  });
+
+  return { ok: true, message: "Training session reactivated." };
+}
