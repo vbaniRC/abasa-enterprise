@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
@@ -61,8 +62,19 @@ export function createMembersAdminClient() {
   );
 }
 
-export async function requireMembersUser(): Promise<User> {
-  const supabase = createMembersAuthClient();
+/**
+ * Request-local auth client. Dedupes cookie/client construction within one RSC/action.
+ * Never reuse across requests.
+ */
+export const getMembersAuthClient = cache(() => createMembersAuthClient());
+
+/**
+ * Request-local admin/DB client. Dedupes within one RSC/action only.
+ */
+export const getMembersAdminClient = cache(() => createMembersAdminClient());
+
+export const requireMembersUser = cache(async (): Promise<User> => {
+  const supabase = getMembersAuthClient();
   const {
     data: { user },
     error,
@@ -73,11 +85,11 @@ export async function requireMembersUser(): Promise<User> {
   }
 
   return user;
-}
+});
 
-export async function requireUserClubId() {
+export const requireUserClubId = cache(async () => {
   const user = await requireMembersUser();
-  const supabase = createMembersAdminClient();
+  const supabase = getMembersAdminClient();
   const { data: profile, error } = await supabase
     .from("profiles")
     .select("club_id")
@@ -93,4 +105,4 @@ export async function requireUserClubId() {
     supabase,
     clubId: profile?.club_id ?? null,
   };
-}
+});

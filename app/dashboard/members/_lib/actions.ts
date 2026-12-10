@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import {
-  createMembersAuthClient,
+  getMembersAuthClient,
   requireUserClubId,
 } from "@/app/dashboard/members/_lib/server";
 import {
@@ -120,7 +120,8 @@ async function resolveFilteredMemberIds(
   supabase: MembersAdminClient,
   clubId: string,
   programId: string | null,
-  groupId: string | null
+  groupId: string | null,
+  knownProgramGroups?: MembersGroupFilterOption[]
 ): Promise<number[] | null> {
   if (!programId && !groupId) {
     return null;
@@ -141,17 +142,23 @@ async function resolveFilteredMemberIds(
     );
   }
 
-  const { data: programGroups, error: programGroupsError } = await supabase
-    .from("groups")
-    .select("id")
-    .eq("club_id", clubId)
-    .eq("program_id", programId!);
+  // Prefer already-loaded Program Groups from the options query to avoid a
+  // second identical groups round-trip when filtering by Program only.
+  let groupIds = knownProgramGroups?.map((group) => group.id) ?? null;
 
-  if (programGroupsError) {
-    throw new Error(programGroupsError.message);
+  if (!groupIds) {
+    const { data: programGroups, error: programGroupsError } = await supabase
+      .from("groups")
+      .select("id")
+      .eq("club_id", clubId)
+      .eq("program_id", programId!);
+
+    if (programGroupsError) {
+      throw new Error(programGroupsError.message);
+    }
+
+    groupIds = (programGroups ?? []).map((group) => group.id);
   }
-
-  const groupIds = (programGroups ?? []).map((group) => group.id);
 
   if (groupIds.length === 0) {
     return [];
@@ -179,7 +186,7 @@ function toMemberRecord(member: {
   active: boolean;
   club_id: string;
   created_at: string | null;
-  date_of_birth: string | null;
+  date_of_birth?: string | null;
   email: string | null;
   first_name: string;
   id: number;
@@ -189,6 +196,7 @@ function toMemberRecord(member: {
 }): MemberRecord {
   return {
     ...member,
+    date_of_birth: member.date_of_birth ?? null,
     photo_path: member.photo_path ?? null,
     status: toMemberStatus(member.active),
   };
@@ -204,14 +212,23 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     return emptyMembersResult(parsed, false);
   }
 
-  const programs = await loadClubPrograms(supabase, clubId);
+  // Programs and full club Groups are independent after club_id is known.
+  // Selected Program then filters Groups in memory so option lists stay aligned.
+  const [programs, clubGroups] = await Promise.all([
+    loadClubPrograms(supabase, clubId),
+    loadClubGroups(supabase, clubId, null),
+  ]);
+
   const requestedProgramId = parseFilterId(parsed.program);
   const selectedProgramId =
     requestedProgramId && programs.some((program) => program.id === requestedProgramId)
       ? requestedProgramId
       : null;
 
-  const groups = await loadClubGroups(supabase, clubId, selectedProgramId);
+  const groups = selectedProgramId
+    ? clubGroups.filter((group) => group.programId === selectedProgramId)
+    : clubGroups;
+
   const requestedGroupId = parseFilterId(parsed.group);
   const selectedGroupId =
     requestedGroupId && groups.some((group) => group.id === requestedGroupId)
@@ -230,7 +247,8 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     supabase,
     clubId,
     selectedProgramId,
-    selectedGroupId
+    selectedGroupId,
+    selectedProgramId ? groups : undefined
   );
 
   if (filteredMemberIds && filteredMemberIds.length === 0) {
@@ -244,7 +262,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
   let membersQuery = supabase
     .from("members")
     .select(
-      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at, photo_path",
+      "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path",
       { count: "exact" }
     )
     .eq("club_id", clubId);
@@ -371,7 +389,7 @@ export async function deleteMember(
   // deletes (existing app behaviour) may leave an orphan until a manager cleans up.
   if (photoPath) {
     try {
-      await removeMemberPhotoObject(createMembersAuthClient(), photoPath);
+      await removeMemberPhotoObject(getMembersAuthClient(), photoPath);
     } catch {
       // Policy not applied yet, or caller lacks manager role; member deletion still succeeded.
     }
