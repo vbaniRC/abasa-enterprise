@@ -62,7 +62,16 @@ create table if not exists public.locations (
   address text,
   city text,
   description text,
-  created_at timestamp with time zone default now()
+  -- Soft-active: deactivate instead of hard-delete so Schedule FKs stay valid.
+  active boolean not null default true,
+  -- Advisory only. Future Schedules may warn on peak concurrent athletes; never blocks save.
+  recommended_max_athletes integer null,
+  created_at timestamp with time zone default now(),
+  constraint locations_recommended_max_athletes_positive
+    check (
+      recommended_max_athletes is null
+      or recommended_max_athletes > 0
+    )
 );
 
 create table if not exists public.coaches (

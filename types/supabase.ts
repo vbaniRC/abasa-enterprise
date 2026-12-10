@@ -390,6 +390,7 @@ export type Database = {
       }
       locations: {
         Row: {
+          active: boolean
           address: string | null
           city: string | null
           club_id: string
@@ -397,8 +398,10 @@ export type Database = {
           description: string | null
           id: string
           name: string
+          recommended_max_athletes: number | null
         }
         Insert: {
+          active?: boolean
           address?: string | null
           city?: string | null
           club_id: string
@@ -406,8 +409,10 @@ export type Database = {
           description?: string | null
           id?: string
           name: string
+          recommended_max_athletes?: number | null
         }
         Update: {
+          active?: boolean
           address?: string | null
           city?: string | null
           club_id?: string
@@ -415,6 +420,7 @@ export type Database = {
           description?: string | null
           id?: string
           name?: string
+          recommended_max_athletes?: number | null
         }
         Relationships: [
           {
