@@ -137,12 +137,16 @@ export default async function TrainingSessionDetailsPage({
               {session.cancelled_at ? (
                 <MetadataRow
                   label="Cancelled at"
-                  value={new Date(session.cancelled_at).toLocaleString("hr-HR")}
+                  value={new Date(session.cancelled_at).toLocaleString("hr-HR", {
+                    timeZone: "Europe/Zagreb",
+                  })}
                 />
               ) : null}
               <MetadataRow
                 label="Created"
-                value={new Date(session.created_at).toLocaleString("hr-HR")}
+                value={new Date(session.created_at).toLocaleString("hr-HR", {
+                  timeZone: "Europe/Zagreb",
+                })}
               />
             </div>
 
