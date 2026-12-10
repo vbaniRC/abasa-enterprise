@@ -1,9 +1,12 @@
 -- Fix Session Roster RLS gaps found by Bugbot on PR #31.
 -- 1) Qualify outer training_sessions.club_id in EXISTS checks (was self-comparing).
--- 2) Prevent authenticated clients from changing roster_prepared_at directly.
+-- 2) Prevent authenticated clients from changing roster_prepared_at or id.
 -- Prepare RPC remains SECURITY DEFINER (bypasses RLS) and can still set the timestamp.
 -- READ-REVIEW before applying in Supabase SQL Editor.
 -- Do NOT re-apply 20261210190000_session_roster_foundation_v1.sql.
+--
+-- If an earlier draft of this same-timestamp migration was already applied,
+-- re-running is safe: DROP POLICY IF EXISTS + CREATE POLICY + GRANT/REVOKE.
 
 begin;
 
@@ -55,12 +58,14 @@ with check (
   (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
-  -- Authenticated clients cannot clear or set roster_prepared_at.
-  -- SECURITY DEFINER prepare RPC / service-role still bypass RLS.
-  and roster_prepared_at is not distinct from (
-    select prev.roster_prepared_at
+  -- Require the NEW id to still identify the existing row, and keep
+  -- roster_prepared_at unchanged. Looking up by NEW id alone would miss when
+  -- id is rewritten; EXISTS fails unless both id and prepared timestamp match.
+  and exists (
+    select 1
     from public.training_sessions as prev
     where prev.id = training_sessions.id
+      and prev.roster_prepared_at is not distinct from training_sessions.roster_prepared_at
   )
   and exists (
     select 1
@@ -84,5 +89,22 @@ with check (
     )
   )
 );
+
+-- Column-level defence: authenticated cannot UPDATE id / roster_prepared_at / created_at.
+-- Table-level UPDATE was granted by the Training Sessions foundation migration.
+revoke update on table public.training_sessions from authenticated;
+grant update (
+  club_id,
+  schedule_id,
+  group_id,
+  location_id,
+  session_date,
+  start_time,
+  end_time,
+  status,
+  notes,
+  updated_at,
+  cancelled_at
+) on table public.training_sessions to authenticated;
 
 commit;

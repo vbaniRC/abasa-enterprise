@@ -651,10 +651,11 @@ with check (
   (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
-  and roster_prepared_at is not distinct from (
-    select prev.roster_prepared_at
+  and exists (
+    select 1
     from public.training_sessions as prev
     where prev.id = training_sessions.id
+      and prev.roster_prepared_at is not distinct from training_sessions.roster_prepared_at
   )
   and exists (
     select 1
@@ -678,6 +679,22 @@ with check (
     )
   )
 );
+
+-- Authenticated may not rewrite Session identity or freeze marker.
+revoke update on table public.training_sessions from authenticated;
+grant update (
+  club_id,
+  schedule_id,
+  group_id,
+  location_id,
+  session_date,
+  start_time,
+  end_time,
+  status,
+  notes,
+  updated_at,
+  cancelled_at
+) on table public.training_sessions to authenticated;
 
 -- Session roster: same-club SELECT only. Mutable only via prepare RPC.
 create policy "training_session_members_select_same_club"
