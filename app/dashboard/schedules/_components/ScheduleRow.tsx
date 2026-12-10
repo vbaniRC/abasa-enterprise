@@ -23,6 +23,14 @@ function StatusBadge({ active }: { active: boolean }) {
   );
 }
 
+function athleteLabel(count: number | null) {
+  if (count == null) {
+    return "Active athletes: unavailable";
+  }
+
+  return `Active athletes: ${count}`;
+}
+
 export function ScheduleRow({ schedule }: ScheduleRowProps) {
   const day = weekdayLabel(schedule.weekday);
   const timeRange = formatScheduleTimeRange(
@@ -52,7 +60,12 @@ export function ScheduleRow({ schedule }: ScheduleRowProps) {
 
         <p className="mt-2 text-xs text-content-subtle">
           {schedule.location_name}
+          {!schedule.location_active ? " (inactive)" : ""}
           {schedule.notes ? " · Notes" : ""}
+        </p>
+
+        <p className="mt-2 text-xs font-medium text-content-muted">
+          {athleteLabel(schedule.active_athlete_count)}
         </p>
       </Link>
 

@@ -7,6 +7,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { CapacityStatus } from "@/app/dashboard/schedules/_components/CapacityStatus";
 import {
   getClubScheduleById,
   isValidScheduleId,
@@ -128,6 +129,14 @@ export default async function ScheduleDetailsPage({
                   schedule.end_time
                 )}
               />
+              <MetadataRow
+                label="Active athletes"
+                value={
+                  schedule.active_athlete_count == null
+                    ? "unavailable"
+                    : String(schedule.active_athlete_count)
+                }
+              />
             </div>
 
             {schedule.notes ? (
@@ -143,6 +152,32 @@ export default async function ScheduleDetailsPage({
           </div>
         )}
       </ModuleCard>
+
+      {schedule ? (
+        <ModuleCard
+          title="Location capacity"
+          description={`${schedule.location_name} · ${weekdayLabel(
+            schedule.weekday
+          )}. Advisory only — never blocks Schedule save.`}
+        >
+          <div className="space-y-3">
+            {!schedule.active ? (
+              <p className="text-sm text-content-muted">
+                This schedule is inactive and is excluded from the active
+                occupancy peak. Peak capacity below is based on active schedules
+                only.
+              </p>
+            ) : null}
+
+            <CapacityStatus
+              capacity={schedule.capacity}
+              unavailable={schedule.capacityUnavailable}
+              showPeakInterval
+              showActiveOnlyNote
+            />
+          </div>
+        </ModuleCard>
+      ) : null}
     </ModuleShell>
   );
 }
