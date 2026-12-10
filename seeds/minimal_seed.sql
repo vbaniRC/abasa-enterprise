@@ -138,20 +138,26 @@ on conflict (group_id, location_id) do nothing;
 
 insert into public.schedule (
   id,
+  club_id,
   group_id,
   coach_id,
   location_id,
   weekday,
   start_time,
-  end_time
+  end_time,
+  active,
+  notes
 ) values (
   '00000000-0000-4000-8000-000000000501',
+  '00000000-0000-4000-8000-000000000001',
   '00000000-0000-4000-8000-000000000401',
   '00000000-0000-4000-8000-000000000301',
   '00000000-0000-4000-8000-000000000201',
   1,
   '17:00',
-  '18:00'
+  '18:00',
+  true,
+  null
 ) on conflict (id) do nothing;
 
 insert into public.schedule_acceptance (id, schedule_id, coach_id, status) values
