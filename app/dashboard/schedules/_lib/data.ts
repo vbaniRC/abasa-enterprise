@@ -162,6 +162,40 @@ function sortSchedules(items: ScheduleListItem[]) {
   });
 }
 
+/** PostgREST silently caps unpaged selects; page until a short page. */
+const QUERY_PAGE_SIZE = 1000;
+const IN_QUERY_CHUNK = 200;
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{
+    data: T[] | null;
+    error: { message?: string } | null;
+  }>
+): Promise<{ data: T[] | null; error: { message?: string } | null }> {
+  const rows: T[] = [];
+  let from = 0;
+
+  for (;;) {
+    const { data, error } = await fetchPage(from, from + QUERY_PAGE_SIZE - 1);
+
+    if (error) {
+      return { data: null, error };
+    }
+
+    const page = data ?? [];
+    rows.push(...page);
+
+    if (page.length < QUERY_PAGE_SIZE) {
+      return { data: rows, error: null };
+    }
+
+    from += QUERY_PAGE_SIZE;
+  }
+}
+
 async function loadActiveGroupMembers(
   supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"],
   clubId: string,
@@ -181,18 +215,31 @@ async function loadActiveGroupMembers(
     return { groupMembers, unavailable: false };
   }
 
-  const { data: memberships, error: membershipsError } = await supabase
-    .from("members_groups")
-    .select("member_id, group_id")
-    .in("group_id", uniqueGroupIds);
+  const membershipRows: { member_id: number | null; group_id: string | null }[] =
+    [];
 
-  if (membershipsError) {
-    return { groupMembers, unavailable: true };
+  for (let i = 0; i < uniqueGroupIds.length; i += IN_QUERY_CHUNK) {
+    const groupChunk = uniqueGroupIds.slice(i, i + IN_QUERY_CHUNK);
+    const { data: memberships, error: membershipsError } = await fetchAllPages<
+      { member_id: number | null; group_id: string | null }
+    >((from, to) =>
+      supabase
+        .from("members_groups")
+        .select("member_id, group_id")
+        .in("group_id", groupChunk)
+        .range(from, to)
+    );
+
+    if (membershipsError) {
+      return { groupMembers, unavailable: true };
+    }
+
+    membershipRows.push(...(memberships ?? []));
   }
 
   const memberIds = Array.from(
     new Set(
-      (memberships ?? [])
+      membershipRows
         .map((row) => row.member_id)
         .filter((id): id is number => typeof id === "number")
     )
@@ -202,20 +249,32 @@ async function loadActiveGroupMembers(
     return { groupMembers, unavailable: false };
   }
 
-  const { data: members, error: membersError } = await supabase
-    .from("members")
-    .select("id, active, club_id")
-    .in("id", memberIds)
-    .eq("club_id", clubId)
-    .eq("active", true);
+  const activeMemberIds = new Set<number>();
 
-  if (membersError) {
-    return { groupMembers, unavailable: true };
+  for (let i = 0; i < memberIds.length; i += IN_QUERY_CHUNK) {
+    const memberChunk = memberIds.slice(i, i + IN_QUERY_CHUNK);
+    const { data: members, error: membersError } = await fetchAllPages<{
+      id: number;
+    }>((from, to) =>
+      supabase
+        .from("members")
+        .select("id")
+        .in("id", memberChunk)
+        .eq("club_id", clubId)
+        .eq("active", true)
+        .range(from, to)
+    );
+
+    if (membersError) {
+      return { groupMembers, unavailable: true };
+    }
+
+    for (const member of members ?? []) {
+      activeMemberIds.add(member.id);
+    }
   }
 
-  const activeMemberIds = new Set((members ?? []).map((member) => member.id));
-
-  for (const row of memberships ?? []) {
+  for (const row of membershipRows) {
     if (
       typeof row.member_id !== "number" ||
       !activeMemberIds.has(row.member_id) ||
@@ -450,47 +509,54 @@ export async function getClubSchedules(
   }
 
   // Full active club schedules for truthful Location/day capacity (rule A).
-  const { data: allActiveRows, error: allActiveError } = await supabase
-    .from("schedule")
-    .select(scheduleSelect)
-    .eq("club_id", clubId)
-    .eq("active", true);
+  // Capacity-path failures must not hide the filtered Schedule list.
+  const { data: allActiveRows, error: allActiveError } =
+    await fetchAllPages<ScheduleJoinedRow>((from, to) =>
+      supabase
+        .from("schedule")
+        .select(scheduleSelect)
+        .eq("club_id", clubId)
+        .eq("active", true)
+        .range(from, to)
+    );
 
-  if (allActiveError) {
-    throw new Error("Unable to load schedules for this club.");
-  }
+  const capacityLoadFailed = Boolean(allActiveError);
+  const activeRows = capacityLoadFailed
+    ? []
+    : ((allActiveRows ?? []) as ScheduleJoinedRow[]);
 
-  const activeRows = (allActiveRows ?? []) as ScheduleJoinedRow[];
+  const { data: listRows, error: listError } =
+    await fetchAllPages<ScheduleJoinedRow>((from, to) => {
+      let listQuery = supabase
+        .from("schedule")
+        .select(scheduleSelect)
+        .eq("club_id", clubId)
+        .order("active", { ascending: false })
+        .order("weekday", { ascending: true })
+        .order("start_time", { ascending: true });
 
-  let listQuery = supabase
-    .from("schedule")
-    .select(scheduleSelect)
-    .eq("club_id", clubId)
-    .order("active", { ascending: false })
-    .order("weekday", { ascending: true })
-    .order("start_time", { ascending: true });
+      if (status === "active") {
+        listQuery = listQuery.eq("active", true);
+      } else if (status === "inactive") {
+        listQuery = listQuery.eq("active", false);
+      }
 
-  if (status === "active") {
-    listQuery = listQuery.eq("active", true);
-  } else if (status === "inactive") {
-    listQuery = listQuery.eq("active", false);
-  }
+      if (location) {
+        listQuery = listQuery.eq("location_id", location);
+      }
 
-  if (location) {
-    listQuery = listQuery.eq("location_id", location);
-  }
+      if (weekday != null) {
+        listQuery = listQuery.eq("weekday", weekday);
+      }
 
-  if (weekday != null) {
-    listQuery = listQuery.eq("weekday", weekday);
-  }
+      if (group) {
+        listQuery = listQuery.eq("group_id", group);
+      } else if (programGroupIds) {
+        listQuery = listQuery.in("group_id", programGroupIds);
+      }
 
-  if (group) {
-    listQuery = listQuery.eq("group_id", group);
-  } else if (programGroupIds) {
-    listQuery = listQuery.in("group_id", programGroupIds);
-  }
-
-  const { data: listRows, error: listError } = await listQuery;
+      return listQuery.range(from, to);
+    });
 
   if (listError) {
     throw new Error("Unable to load schedules for this club.");
@@ -509,9 +575,10 @@ export async function getClubSchedules(
   const { groupMembers, unavailable: membershipUnavailable } =
     await loadActiveGroupMembers(supabase, clubId, membershipGroupIds);
 
+  const capacityUnavailable = capacityLoadFailed || membershipUnavailable;
   const capacityByBucket = new Map<string, LocationDayCapacitySummary>();
 
-  if (!membershipUnavailable) {
+  if (!capacityUnavailable) {
     const buckets = new Map<
       string,
       {
@@ -579,7 +646,7 @@ export async function getClubSchedules(
   const daySections = buildDaySections(
     schedules,
     capacityByBucket,
-    membershipUnavailable
+    capacityUnavailable
   );
 
   return {
@@ -588,7 +655,7 @@ export async function getClubSchedules(
     daySections,
     filters: { location, program, group, weekday, status },
     filterOptions,
-    capacityUnavailable: membershipUnavailable,
+    capacityUnavailable,
     athletesUnavailable: membershipUnavailable,
   };
 }
@@ -626,32 +693,34 @@ export async function getClubScheduleById(
   const row = data as ScheduleJoinedRow;
   const base = mapBaseFields(row);
 
-  const { data: activeAtLocationDay, error: activeError } = await supabase
-    .from("schedule")
-    .select(scheduleSelect)
-    .eq("club_id", clubId)
-    .eq("location_id", row.location_id)
-    .eq("weekday", row.weekday)
-    .eq("active", true);
+  // Capacity follow-up must not block Details/Edit when the schedule row loaded.
+  const { data: activeAtLocationDay, error: activeError } =
+    await fetchAllPages<ScheduleJoinedRow>((from, to) =>
+      supabase
+        .from("schedule")
+        .select(scheduleSelect)
+        .eq("club_id", clubId)
+        .eq("location_id", row.location_id)
+        .eq("weekday", row.weekday)
+        .eq("active", true)
+        .range(from, to)
+    );
 
-  if (activeError) {
-    throw new Error("Unable to load capacity for this schedule.");
-  }
-
-  const activeRows = (activeAtLocationDay ?? []) as ScheduleJoinedRow[];
+  const capacityLoadFailed = Boolean(activeError);
+  const activeRows = capacityLoadFailed
+    ? []
+    : ((activeAtLocationDay ?? []) as ScheduleJoinedRow[]);
   const groupIds = Array.from(
     new Set([row.group_id, ...activeRows.map((item) => item.group_id)])
   );
 
-  const { groupMembers, unavailable } = await loadActiveGroupMembers(
-    supabase,
-    clubId,
-    groupIds
-  );
+  const { groupMembers, unavailable: membershipUnavailable } =
+    await loadActiveGroupMembers(supabase, clubId, groupIds);
 
+  const capacityUnavailable = capacityLoadFailed || membershipUnavailable;
   let capacity: CapacityComputationResult | null = null;
 
-  if (!unavailable) {
+  if (!capacityUnavailable) {
     const locationEmbed = asSingle(row.locations);
     capacity = computeLocationDayCapacity({
       recommendedMax: locationEmbed?.recommended_max_athletes ?? null,
@@ -674,9 +743,13 @@ export async function getClubScheduleById(
       club_id: row.club_id,
       coach_id: row.coach_id ?? null,
       created_at: row.created_at ?? null,
-      active_athlete_count: unavailable ? null : memberSet ? memberSet.size : 0,
+      active_athlete_count: membershipUnavailable
+        ? null
+        : memberSet
+          ? memberSet.size
+          : 0,
       capacity,
-      capacityUnavailable: unavailable,
+      capacityUnavailable,
     },
   };
 }
