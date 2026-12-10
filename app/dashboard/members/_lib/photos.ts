@@ -5,6 +5,8 @@ import type { User } from "@supabase/supabase-js";
 import {
   createMembersAuthClient,
   createMembersAdminClient,
+  getMembersAdminClient,
+  getMembersAuthClient,
   requireMembersUser,
 } from "@/app/dashboard/members/_lib/server";
 
@@ -44,8 +46,8 @@ export function canManageMemberPhotos(profile: MemberPhotoProfile) {
 
 export async function getMemberPhotoAuthContext(): Promise<MemberPhotoAuthContext> {
   const user = await requireMembersUser();
-  const db = createMembersAdminClient();
-  const storage = createMembersAuthClient();
+  const db = getMembersAdminClient();
+  const storage = getMembersAuthClient();
 
   const { data: profile, error } = await db
     .from("profiles")
