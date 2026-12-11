@@ -196,6 +196,7 @@ export default async function TrainingSessionDetailsPage({
           description="Marks for the frozen session roster. Unmarked means no attendance row."
         >
           <SessionAttendancePanel
+            key={session.id}
             sessionId={session.id}
             attendance={attendance}
             canManage={canManage}

@@ -25,6 +25,16 @@ type SessionAttendancePanelProps = {
   canManage: boolean;
 };
 
+type AttendanceDraft = {
+  signature: string;
+  values: Record<number, AttendanceMarkValue>;
+};
+
+type AttendanceSavedBaseline = {
+  signature: string;
+  sources: { member_id: number; status: AttendanceMarkValue }[];
+};
+
 const STATUS_OPTIONS: {
   value: AttendanceMarkValue;
   label: string;
@@ -45,18 +55,46 @@ function initialPending(
   return pending;
 }
 
+function attendanceSignature(
+  sessionId: string,
+  attendance: TrainingSessionAttendanceState
+): string {
+  const marks = attendance.members
+    .map((member) => `${member.id}:${member.status}`)
+    .join("|");
+  return `${sessionId}|${attendance.session_status}|${attendance.prepared}|${marks}`;
+}
+
 export function SessionAttendancePanel({
   sessionId,
   attendance,
   canManage,
 }: SessionAttendancePanelProps) {
-  const [pending, setPending] = useState(() => initialPending(attendance));
+  const serverPending = useMemo(
+    () => initialPending(attendance),
+    [attendance]
+  );
+  const serverSignature = useMemo(
+    () => attendanceSignature(sessionId, attendance),
+    [sessionId, attendance]
+  );
+  // Draft / post-save baseline are valid only while they match the current
+  // server snapshot. Session remount (key=sessionId), refresh, or post-save
+  // revalidation changes the signature and automatically discards stale marks.
+  const [draft, setDraft] = useState<AttendanceDraft | null>(null);
+  const [savedBaseline, setSavedBaseline] =
+    useState<AttendanceSavedBaseline | null>(null);
   const [feedback, setFeedback] = useState<TrainingSessionActionResult | null>(
     null
   );
   const [isPending, startTransition] = useTransition();
 
-  const savedSources = useMemo(
+  const pending =
+    draft && draft.signature === serverSignature
+      ? draft.values
+      : serverPending;
+
+  const serverSavedSources = useMemo(
     () =>
       attendance.members
         .filter((member) => member.status !== "unmarked")
@@ -66,6 +104,11 @@ export function SessionAttendancePanel({
         })),
     [attendance.members]
   );
+
+  const savedSources =
+    savedBaseline && savedBaseline.signature === serverSignature
+      ? savedBaseline.sources
+      : serverSavedSources;
 
   const dirtyPayload = useMemo(
     () =>
@@ -88,7 +131,16 @@ export function SessionAttendancePanel({
       return;
     }
     setFeedback(null);
-    setPending((current) => ({ ...current, [memberId]: status }));
+    setDraft((current) => {
+      const base =
+        current && current.signature === serverSignature
+          ? current.values
+          : serverPending;
+      return {
+        signature: serverSignature,
+        values: { ...base, [memberId]: status },
+      };
+    });
   }
 
   function handleSave() {
@@ -103,16 +155,17 @@ export function SessionAttendancePanel({
       );
       setFeedback(result);
       if (result.ok) {
-        // Server revalidation will refresh RSC props; keep local pending
-        // aligned with what we just submitted until the refresh lands.
-        setPending((current) => {
-          const next = { ...current };
-          for (const mark of dirtyPayload) {
-            next[mark.member_id] =
-              mark.status === "clear" ? "unmarked" : mark.status;
-          }
-          return next;
-        });
+        // Keep optimistic UI against the pre-revalidation signature.
+        // When RSC props refresh, the signature changes and server state wins.
+        const values = { ...pending };
+        const sources = Object.entries(values)
+          .filter(([, status]) => status !== "unmarked")
+          .map(([memberId, status]) => ({
+            member_id: Number(memberId),
+            status,
+          }));
+        setDraft({ signature: serverSignature, values });
+        setSavedBaseline({ signature: serverSignature, sources });
       }
     });
   }

@@ -29,6 +29,40 @@ import type {
 const sessionIdSchema = z.string().uuid();
 const scheduleIdSchema = z.string().uuid();
 
+/** PostgREST silently caps unpaged selects; page until a short page. */
+const QUERY_PAGE_SIZE = 1000;
+const IN_QUERY_CHUNK = 200;
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{
+    data: T[] | null;
+    error: { message?: string } | null;
+  }>
+): Promise<{ data: T[] | null; error: { message?: string } | null }> {
+  const rows: T[] = [];
+  let from = 0;
+
+  for (;;) {
+    const { data, error } = await fetchPage(from, from + QUERY_PAGE_SIZE - 1);
+
+    if (error) {
+      return { data: null, error };
+    }
+
+    const page = data ?? [];
+    rows.push(...page);
+
+    if (page.length < QUERY_PAGE_SIZE) {
+      return { data: rows, error: null };
+    }
+
+    from += QUERY_PAGE_SIZE;
+  }
+}
+
 type GroupEmbed = {
   id: string;
   name: string;
@@ -488,59 +522,76 @@ export async function listAttendanceSessions(): Promise<
     return [];
   }
 
-  const { data, error } = await supabase
-    .from("training_sessions")
-    .select(sessionSelect)
-    .eq("club_id", clubId)
-    .not("roster_prepared_at", "is", null)
-    .order("session_date", { ascending: false })
-    .order("start_time", { ascending: true });
+  const { data, error } = await fetchAllPages<SessionJoinedRow>((from, to) =>
+    supabase
+      .from("training_sessions")
+      .select(sessionSelect)
+      .eq("club_id", clubId)
+      .not("roster_prepared_at", "is", null)
+      .order("session_date", { ascending: false })
+      .order("start_time", { ascending: true })
+      .range(from, to)
+  );
 
   if (error) {
     throw new Error("Unable to load attendance sessions.");
   }
 
-  const sessions = (data ?? []) as SessionJoinedRow[];
+  const sessions = data ?? [];
   if (sessions.length === 0) {
     return [];
   }
 
   const sessionIds = sessions.map((row) => row.id);
-
-  const { data: rosterRows, error: rosterError } = await supabase
-    .from("training_session_members")
-    .select("session_id")
-    .eq("club_id", clubId)
-    .in("session_id", sessionIds);
-
-  if (rosterError) {
-    throw new Error("Unable to load attendance sessions.");
-  }
-
-  const { data: markRows, error: markError } = await supabase
-    .from("training_session_attendance")
-    .select("session_id")
-    .eq("club_id", clubId)
-    .in("session_id", sessionIds);
-
-  if (markError) {
-    throw new Error("Unable to load attendance sessions.");
-  }
-
   const rosterCountBySession = new Map<string, number>();
-  for (const row of rosterRows ?? []) {
-    rosterCountBySession.set(
-      row.session_id,
-      (rosterCountBySession.get(row.session_id) ?? 0) + 1
-    );
-  }
-
   const markedCountBySession = new Map<string, number>();
-  for (const row of markRows ?? []) {
-    markedCountBySession.set(
-      row.session_id,
-      (markedCountBySession.get(row.session_id) ?? 0) + 1
+
+  for (let i = 0; i < sessionIds.length; i += IN_QUERY_CHUNK) {
+    const sessionChunk = sessionIds.slice(i, i + IN_QUERY_CHUNK);
+
+    const { data: rosterRows, error: rosterError } = await fetchAllPages<{
+      session_id: string;
+    }>((from, to) =>
+      supabase
+        .from("training_session_members")
+        .select("session_id")
+        .eq("club_id", clubId)
+        .in("session_id", sessionChunk)
+        .range(from, to)
     );
+
+    if (rosterError) {
+      throw new Error("Unable to load attendance sessions.");
+    }
+
+    for (const row of rosterRows ?? []) {
+      rosterCountBySession.set(
+        row.session_id,
+        (rosterCountBySession.get(row.session_id) ?? 0) + 1
+      );
+    }
+
+    const { data: markRows, error: markError } = await fetchAllPages<{
+      session_id: string;
+    }>((from, to) =>
+      supabase
+        .from("training_session_attendance")
+        .select("session_id")
+        .eq("club_id", clubId)
+        .in("session_id", sessionChunk)
+        .range(from, to)
+    );
+
+    if (markError) {
+      throw new Error("Unable to load attendance sessions.");
+    }
+
+    for (const row of markRows ?? []) {
+      markedCountBySession.set(
+        row.session_id,
+        (markedCountBySession.get(row.session_id) ?? 0) + 1
+      );
+    }
   }
 
   return sessions.map((row) => {
