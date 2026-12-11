@@ -11,9 +11,15 @@ import {
 } from "@/app/dashboard/members/_lib/server";
 import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
 import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
+import {
+  computeAttendanceCounts,
+  statusForMember,
+} from "@/app/dashboard/training-sessions/_lib/attendance";
 import { isoWeekdayFromDateString } from "@/app/dashboard/training-sessions/_lib/date";
 import type {
+  AttendanceSessionListItem,
   ScheduleSessionSource,
+  TrainingSessionAttendanceState,
   TrainingSessionDetail,
   TrainingSessionListItem,
   TrainingSessionRosterState,
@@ -349,6 +355,203 @@ export async function getTrainingSessionRoster(
     count: members.length,
     members,
   };
+}
+
+export async function getTrainingSessionAttendance(
+  sessionId: string
+): Promise<TrainingSessionAttendanceState | null> {
+  const parsed = sessionIdSchema.safeParse(sessionId);
+  if (!parsed.success) {
+    return null;
+  }
+
+  const { supabase, clubId } = await requireUserClubId();
+  if (!clubId) {
+    return null;
+  }
+
+  const { data: session, error: sessionError } = await supabase
+    .from("training_sessions")
+    .select("id, status, roster_prepared_at")
+    .eq("id", parsed.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (sessionError) {
+    throw new Error("Unable to load this training session attendance.");
+  }
+
+  if (!session) {
+    return null;
+  }
+
+  const sessionStatus =
+    session.status === "cancelled" ? "cancelled" : "scheduled";
+  const preparedAt = session.roster_prepared_at ?? null;
+
+  if (!preparedAt) {
+    return {
+      prepared: false,
+      prepared_at: null,
+      session_status: sessionStatus,
+      members: [],
+      counts: {
+        present: 0,
+        absent: 0,
+        justified: 0,
+        unmarked: 0,
+        roster_count: 0,
+      },
+    };
+  }
+
+  const { data: rosterRows, error: rosterError } = await supabase
+    .from("training_session_members")
+    .select(
+      `
+      member_id,
+      members (
+        id,
+        first_name,
+        last_name,
+        photo_path
+      )
+    `
+    )
+    .eq("session_id", parsed.data)
+    .eq("club_id", clubId)
+    .order("member_id", { ascending: true });
+
+  if (rosterError) {
+    throw new Error("Unable to load this training session attendance.");
+  }
+
+  const { data: attendanceRows, error: attendanceError } = await supabase
+    .from("training_session_attendance")
+    .select("member_id, status")
+    .eq("session_id", parsed.data)
+    .eq("club_id", clubId);
+
+  if (attendanceError) {
+    throw new Error("Unable to load this training session attendance.");
+  }
+
+  const attendanceSources = (attendanceRows ?? []).map((row) => ({
+    member_id: row.member_id,
+    status: row.status,
+  }));
+
+  const membersRaw = ((rosterRows ?? []) as RosterJoinedRow[]).map((row) => {
+    const member = asSingle(row.members);
+    const id = member?.id ?? row.member_id;
+    return {
+      id,
+      first_name: member?.first_name ?? "",
+      last_name: member?.last_name ?? "",
+      photo_path: member?.photo_path ?? null,
+      status: statusForMember(id, attendanceSources),
+    };
+  });
+
+  const storage = getMembersAuthClient();
+  const urlByPath = await createMemberPhotoSignedUrls(
+    storage,
+    membersRaw.map((member) => member.photo_path)
+  );
+
+  const members = membersRaw.map((member) => ({
+    ...member,
+    photoUrl: member.photo_path
+      ? urlByPath.get(member.photo_path) ?? null
+      : null,
+  }));
+
+  const counts = computeAttendanceCounts(
+    members.map((member) => member.id),
+    attendanceSources
+  );
+
+  return {
+    prepared: true,
+    prepared_at: preparedAt,
+    session_status: sessionStatus,
+    members,
+    counts,
+  };
+}
+
+export async function listAttendanceSessions(): Promise<
+  AttendanceSessionListItem[]
+> {
+  const { supabase, clubId } = await requireUserClubId();
+  if (!clubId) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from("training_sessions")
+    .select(sessionSelect)
+    .eq("club_id", clubId)
+    .not("roster_prepared_at", "is", null)
+    .order("session_date", { ascending: false })
+    .order("start_time", { ascending: true });
+
+  if (error) {
+    throw new Error("Unable to load attendance sessions.");
+  }
+
+  const sessions = (data ?? []) as SessionJoinedRow[];
+  if (sessions.length === 0) {
+    return [];
+  }
+
+  const sessionIds = sessions.map((row) => row.id);
+
+  const { data: rosterRows, error: rosterError } = await supabase
+    .from("training_session_members")
+    .select("session_id")
+    .eq("club_id", clubId)
+    .in("session_id", sessionIds);
+
+  if (rosterError) {
+    throw new Error("Unable to load attendance sessions.");
+  }
+
+  const { data: markRows, error: markError } = await supabase
+    .from("training_session_attendance")
+    .select("session_id")
+    .eq("club_id", clubId)
+    .in("session_id", sessionIds);
+
+  if (markError) {
+    throw new Error("Unable to load attendance sessions.");
+  }
+
+  const rosterCountBySession = new Map<string, number>();
+  for (const row of rosterRows ?? []) {
+    rosterCountBySession.set(
+      row.session_id,
+      (rosterCountBySession.get(row.session_id) ?? 0) + 1
+    );
+  }
+
+  const markedCountBySession = new Map<string, number>();
+  for (const row of markRows ?? []) {
+    markedCountBySession.set(
+      row.session_id,
+      (markedCountBySession.get(row.session_id) ?? 0) + 1
+    );
+  }
+
+  return sessions.map((row) => {
+    const mapped = mapSessionRow(row);
+    return {
+      ...mapped,
+      roster_prepared_at: row.roster_prepared_at ?? null,
+      roster_count: rosterCountBySession.get(row.id) ?? 0,
+      marked_count: markedCountBySession.get(row.id) ?? 0,
+    };
+  });
 }
 
 export async function getScheduleSessionSource(

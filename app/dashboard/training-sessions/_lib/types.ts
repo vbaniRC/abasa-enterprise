@@ -46,6 +46,34 @@ export type TrainingSessionRosterState = {
   members: TrainingSessionRosterMember[];
 };
 
+export type AttendancePersistedStatus = "present" | "absent" | "justified";
+
+export type TrainingSessionAttendanceMember = TrainingSessionRosterMember & {
+  status: AttendancePersistedStatus | "unmarked";
+};
+
+export type TrainingSessionAttendanceCounts = {
+  present: number;
+  absent: number;
+  justified: number;
+  unmarked: number;
+  roster_count: number;
+};
+
+export type TrainingSessionAttendanceState = {
+  prepared: boolean;
+  prepared_at: string | null;
+  session_status: TrainingSessionStatus;
+  members: TrainingSessionAttendanceMember[];
+  counts: TrainingSessionAttendanceCounts;
+};
+
+export type AttendanceSessionListItem = TrainingSessionListItem & {
+  roster_prepared_at: string | null;
+  roster_count: number;
+  marked_count: number;
+};
+
 export type ScheduleSessionSource = {
   id: string;
   active: boolean;

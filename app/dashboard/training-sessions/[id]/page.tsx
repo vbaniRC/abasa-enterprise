@@ -7,6 +7,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { SessionAttendancePanel } from "@/app/dashboard/training-sessions/_components/SessionAttendancePanel";
 import { SessionNotesForm } from "@/app/dashboard/training-sessions/_components/SessionNotesForm";
 import { SessionRosterPanel } from "@/app/dashboard/training-sessions/_components/SessionRosterPanel";
 import { SessionStatusActions } from "@/app/dashboard/training-sessions/_components/SessionStatusActions";
@@ -14,10 +15,12 @@ import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/dat
 import {
   canManageTrainingSessions,
   getClubTrainingSessionById,
+  getTrainingSessionAttendance,
   getTrainingSessionRoster,
   isValidTrainingSessionId,
 } from "@/app/dashboard/training-sessions/_lib/data";
 import type {
+  TrainingSessionAttendanceState,
   TrainingSessionDetail,
   TrainingSessionRosterState,
 } from "@/app/dashboard/training-sessions/_lib/types";
@@ -53,6 +56,7 @@ export default async function TrainingSessionDetailsPage({
 
   let session: TrainingSessionDetail | null = null;
   let roster: TrainingSessionRosterState | null = null;
+  let attendance: TrainingSessionAttendanceState | null = null;
   let canManage = false;
   let loadError: string | null = null;
 
@@ -60,11 +64,13 @@ export default async function TrainingSessionDetailsPage({
     const result = await getClubTrainingSessionById(params.id);
     session = result?.session ?? null;
     if (session) {
-      const [rosterResult, manageResult] = await Promise.all([
+      const [rosterResult, attendanceResult, manageResult] = await Promise.all([
         getTrainingSessionRoster(params.id),
+        getTrainingSessionAttendance(params.id),
         canManageTrainingSessions(),
       ]);
       roster = rosterResult;
+      attendance = attendanceResult;
       canManage = manageResult;
     }
   } catch {
@@ -166,10 +172,6 @@ export default async function TrainingSessionDetailsPage({
               />
             </div>
 
-            <ModuleAlert>
-              Attendance is not available on this foundation yet. Attendance
-              controls will arrive in a later layer.
-            </ModuleAlert>
           </div>
         )}
       </ModuleCard>
@@ -183,6 +185,19 @@ export default async function TrainingSessionDetailsPage({
             sessionId={session.id}
             status={session.status}
             roster={roster}
+            canManage={canManage}
+          />
+        </ModuleCard>
+      ) : null}
+
+      {session && attendance ? (
+        <ModuleCard
+          title="Attendance"
+          description="Marks for the frozen session roster. Unmarked means no attendance row."
+        >
+          <SessionAttendancePanel
+            sessionId={session.id}
+            attendance={attendance}
             canManage={canManage}
           />
         </ModuleCard>

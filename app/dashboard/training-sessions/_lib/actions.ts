@@ -14,6 +14,10 @@ import {
   isoWeekdayFromDateString,
   parseIsoDateParts,
 } from "@/app/dashboard/training-sessions/_lib/date";
+import {
+  mapSaveAttendanceRpcResult,
+  validateAttendancePayload,
+} from "@/app/dashboard/training-sessions/_lib/attendance";
 import { mapPrepareRosterRpcResult } from "@/app/dashboard/training-sessions/_lib/roster";
 import type { TrainingSessionActionResult } from "@/app/dashboard/training-sessions/_lib/types";
 
@@ -617,6 +621,118 @@ export async function prepareTrainingSessionRosterAction(
     sessionId: parsedId.data,
     scheduleId: existing.schedule_id ?? undefined,
   });
+
+  return { ok: true, message: mapped.message };
+}
+
+export async function saveTrainingSessionAttendanceAction(
+  sessionId: string,
+  marks: unknown
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const { supabase, clubId } = auth;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("training_sessions")
+    .select("id, schedule_id, status, roster_prepared_at")
+    .eq("id", parsedId.data)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("[training-sessions] attendance save lookup failed", {
+      clubId,
+      code: existingError.code,
+    });
+    return { ok: false, message: "Unable to verify the training session." };
+  }
+
+  if (!existing) {
+    return { ok: false, message: "Training session not found." };
+  }
+
+  if (existing.status === "cancelled") {
+    return {
+      ok: false,
+      message: "Attendance cannot be changed for a cancelled training session.",
+    };
+  }
+
+  if (!existing.roster_prepared_at) {
+    return {
+      ok: false,
+      message:
+        "Prepare the training session roster before recording Attendance.",
+    };
+  }
+
+  const { data: rosterRows, error: rosterError } = await supabase
+    .from("training_session_members")
+    .select("member_id")
+    .eq("session_id", parsedId.data)
+    .eq("club_id", clubId);
+
+  if (rosterError) {
+    console.error("[training-sessions] attendance roster lookup failed", {
+      clubId,
+      code: rosterError.code,
+    });
+    return { ok: false, message: "Unable to verify the frozen session roster." };
+  }
+
+  const rosterMemberIds = (rosterRows ?? []).map((row) => row.member_id);
+  const validated = validateAttendancePayload(marks, rosterMemberIds);
+  if (validated.ok === false) {
+    return { ok: false, message: validated.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "save_training_session_attendance",
+    {
+      p_session_id: parsedId.data,
+      p_marks: validated.marks,
+    } as never
+  );
+
+  const mapped = mapSaveAttendanceRpcResult({
+    data: (data as {
+      ok?: boolean;
+      code?: string;
+      message?: string;
+      roster_count?: number;
+      present?: number;
+      absent?: number;
+      justified?: number;
+      unmarked?: number;
+    } | null) ?? null,
+    error,
+  });
+
+  if (!mapped.ok) {
+    if (mapped.message === "Unable to save attendance." && error) {
+      console.error("[training-sessions] attendance save rpc failed", {
+        clubId,
+        code: error.code,
+      });
+    }
+    return { ok: false, message: mapped.message };
+  }
+
+  revalidateTrainingSessionPaths({
+    sessionId: parsedId.data,
+    scheduleId: existing.schedule_id ?? undefined,
+  });
+  revalidatePath("/dashboard/attendance");
 
   return { ok: true, message: mapped.message };
 }
