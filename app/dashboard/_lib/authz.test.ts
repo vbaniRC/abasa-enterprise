@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+
+import {
+  isClubManagerProfile,
+  navKeysForAccess,
+} from "@/app/dashboard/_lib/authz-shared";
+
+function pass(label: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${label}`);
+}
+
+pass("owner is club manager", () => {
+  assert.equal(isClubManagerProfile({ role: "parent", is_owner: true }), true);
+});
+
+pass("admin/superadmin/owner roles are managers", () => {
+  assert.equal(isClubManagerProfile({ role: "admin", is_owner: false }), true);
+  assert.equal(
+    isClubManagerProfile({ role: "superadmin", is_owner: false }),
+    true
+  );
+  assert.equal(isClubManagerProfile({ role: "owner", is_owner: false }), true);
+});
+
+pass("coach/parent/member are not managers", () => {
+  assert.equal(isClubManagerProfile({ role: "coach", is_owner: false }), false);
+  assert.equal(isClubManagerProfile({ role: "parent", is_owner: false }), false);
+  assert.equal(isClubManagerProfile({ role: "member", is_owner: false }), false);
+});
+
+pass("manager nav includes coaches and attendance", () => {
+  const keys = navKeysForAccess({ canManageClub: true, role: "admin" });
+  assert.ok(keys.includes("coaches"));
+  assert.ok(keys.includes("attendance"));
+  assert.ok(keys.includes("training-sessions"));
+  assert.ok(keys.includes("payments"));
+  assert.ok(keys.includes("settings"));
+  assert.ok(!keys.includes("access"));
+});
+
+pass("coach nav is access + logout only", () => {
+  const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
+  assert.deepEqual(keys, ["access", "logout"]);
+});
+
+pass("parent/member nav excludes manager modules", () => {
+  for (const role of ["parent", "member"]) {
+    const keys = navKeysForAccess({ canManageClub: false, role });
+    assert.ok(!keys.includes("coaches"));
+    assert.ok(!keys.includes("payments"));
+    assert.ok(!keys.includes("members"));
+    assert.ok(!keys.includes("training-sessions"));
+    assert.ok(keys.includes("access"));
+    assert.ok(keys.includes("logout"));
+  }
+});
+
+pass("helpers do not encode coach assignment or attendance write access", () => {
+  const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
+  assert.ok(!keys.includes("my-training-sessions" as never));
+  assert.ok(!keys.includes("attendance"));
+});
+
+console.log("Coach security authz helper tests complete.");

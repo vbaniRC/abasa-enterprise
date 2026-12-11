@@ -1,29 +1,53 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/utils/supabase/client";
 import { useRouter } from "next/navigation";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
 
 export default function EditCoachPage({ params }) {
   const router = useRouter();
   const { id } = params;
+  const supabase = useMemo(() => createClient(), []);
 
   const [form, setForm] = useState(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadCoach();
-  }, []);
+    let cancelled = false;
 
-  const loadCoach = async () => {
-    const { data } = await supabase
-      .from("coaches")
-      .select("*")
-      .eq("id", id)
-      .single();
+    async function loadCoach() {
+      setLoadError(null);
+      const { data, error } = await supabase
+        .from("coaches")
+        .select("*")
+        .eq("id", id)
+        .single();
 
-    setForm(data);
-  };
+      if (cancelled) {
+        return;
+      }
+
+      if (error || !data) {
+        setForm(null);
+        setLoadError("Unable to load this coach.");
+        return;
+      }
+
+      setForm(data);
+    }
+
+    void loadCoach();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, supabase]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -39,7 +63,10 @@ export default function EditCoachPage({ params }) {
         : null,
     };
 
-    await supabase.from("coaches").update(payload).eq("id", id);
+    await supabase
+      .from("coaches")
+      .update(payload as never)
+      .eq("id", id);
 
     router.push("/coaches");
   };
@@ -48,6 +75,21 @@ export default function EditCoachPage({ params }) {
     await supabase.from("coaches").delete().eq("id", id);
     router.push("/coaches");
   };
+
+  if (loadError) {
+    return (
+      <ModuleShell
+        eyebrow="Coaches"
+        title="Edit Coach"
+        description="Update coach profile and billing details."
+        backHref="/dashboard/coaches"
+      >
+        <ModuleCard>
+          <ModuleAlert tone="danger">{loadError}</ModuleAlert>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
 
   if (!form) {
     return (

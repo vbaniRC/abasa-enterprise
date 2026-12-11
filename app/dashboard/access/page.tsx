@@ -1,0 +1,77 @@
+import Link from "next/link";
+
+import {
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export default async function DashboardAccessPage() {
+  const access = await getDashboardAccess();
+
+  if (access.canManageClub) {
+    return (
+      <ModuleShell
+        eyebrow="Access"
+        title="Manager workspace"
+        description="You have club management access."
+      >
+        <ModuleCard>
+          <p className="text-sm text-content-muted">
+            Open the dashboard modules from the sidebar to continue.
+          </p>
+          <Link href="/dashboard" className={`${ui.btnPrimary} mt-4 inline-flex`}>
+            Go to dashboard
+          </Link>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
+
+  if (access.role === "coach") {
+    return (
+      <ModuleShell
+        eyebrow="Coach"
+        title="Coach access pending"
+        description="Session assignment and Coach Attendance are not enabled yet."
+      >
+        <ModuleCard className="space-y-3">
+          <p className="text-sm text-content-muted">
+            Your account is signed in as a Coach. Administrative Club modules,
+            Coach HR/payroll records, and Attendance writes are not available
+            from this role.
+          </p>
+          <p className="text-sm text-content-subtle">
+            Assigned Training Sessions will appear here after the next Coach
+            Session Assignment release.
+          </p>
+          <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+            Sign out
+          </Link>
+        </ModuleCard>
+      </ModuleShell>
+    );
+  }
+
+  return (
+    <ModuleShell
+      eyebrow="Access"
+      title="Restricted area"
+      description="This workspace section is for club managers."
+    >
+      <ModuleCard className="space-y-3">
+        <p className="text-sm text-content-muted">
+          Your account does not have permission to open administrative Club
+          modules.
+        </p>
+        <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+          Sign out
+        </Link>
+      </ModuleCard>
+    </ModuleShell>
+  );
+}
