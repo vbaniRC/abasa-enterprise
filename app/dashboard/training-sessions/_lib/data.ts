@@ -530,6 +530,8 @@ export async function listAttendanceSessions(): Promise<
       .not("roster_prepared_at", "is", null)
       .order("session_date", { ascending: false })
       .order("start_time", { ascending: true })
+      // Unique tie-breaker so range pages cannot skip/repeat sessions.
+      .order("id", { ascending: true })
       .range(from, to)
   );
 
@@ -557,6 +559,8 @@ export async function listAttendanceSessions(): Promise<
         .select("session_id")
         .eq("club_id", clubId)
         .in("session_id", sessionChunk)
+        .order("session_id", { ascending: true })
+        .order("member_id", { ascending: true })
         .range(from, to)
     );
 
@@ -579,6 +583,8 @@ export async function listAttendanceSessions(): Promise<
         .select("session_id")
         .eq("club_id", clubId)
         .in("session_id", sessionChunk)
+        .order("session_id", { ascending: true })
+        .order("member_id", { ascending: true })
         .range(from, to)
     );
 
