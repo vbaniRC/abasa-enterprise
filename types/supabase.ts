@@ -903,6 +903,58 @@ export type Database = {
           },
         ]
       }
+      training_session_attendance: {
+        Row: {
+          club_id: string
+          member_id: number
+          recorded_at: string
+          recorded_by_profile_id: string | null
+          session_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          club_id: string
+          member_id: number
+          recorded_at?: string
+          recorded_by_profile_id?: string | null
+          session_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          club_id?: string
+          member_id?: number
+          recorded_at?: string
+          recorded_by_profile_id?: string | null
+          session_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "training_session_attendance_club_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_attendance_recorded_by_fkey"
+            columns: ["recorded_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_attendance_roster_club_fkey"
+            columns: ["session_id", "member_id", "club_id"]
+            isOneToOne: false
+            referencedRelation: "training_session_members"
+            referencedColumns: ["session_id", "member_id", "club_id"]
+          },
+        ]
+      }
       training_sessions: {
         Row: {
           cancelled_at: string | null
@@ -998,6 +1050,10 @@ export type Database = {
           roster_count?: number
           prepared_at?: string
         }
+      }
+      save_training_session_attendance: {
+        Args: { p_session_id: string; p_marks: Json }
+        Returns: Json
       }
     }
     Enums: {
