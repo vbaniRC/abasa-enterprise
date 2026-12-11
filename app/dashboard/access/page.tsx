@@ -14,6 +14,26 @@ export default async function DashboardAccessPage() {
   const access = await getDashboardAccess();
 
   if (access.canManageClub) {
+    if (!access.clubId) {
+      return (
+        <ModuleShell
+          eyebrow="Access"
+          title="Club not assigned"
+          description="Your manager profile is not linked to a club yet."
+        >
+          <ModuleCard className="space-y-3">
+            <p className="text-sm text-content-muted">
+              Dashboard metrics and Club modules cannot load until your profile
+              has a club assignment.
+            </p>
+            <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+              Sign out
+            </Link>
+          </ModuleCard>
+        </ModuleShell>
+      );
+    }
+
     return (
       <ModuleShell
         eyebrow="Access"

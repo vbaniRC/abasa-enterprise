@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  allowsClubManagerAccess,
   isClubManagerProfile,
   navKeysForAccess,
 } from "@/app/dashboard/_lib/authz-shared";
@@ -60,6 +61,30 @@ pass("helpers do not encode coach assignment or attendance write access", () => 
   const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
   assert.ok(!keys.includes("my-training-sessions" as never));
   assert.ok(!keys.includes("attendance"));
+});
+
+pass("manager without club is still allowed by role gate", () => {
+  assert.equal(
+    allowsClubManagerAccess({
+      profile: { id: "p1", role: "admin", is_owner: false, club_id: null },
+      canManageClub: true,
+    }),
+    true
+  );
+});
+
+pass("non-manager and missing profile are denied by role gate", () => {
+  assert.equal(
+    allowsClubManagerAccess({ profile: null, canManageClub: false }),
+    false
+  );
+  assert.equal(
+    allowsClubManagerAccess({
+      profile: { id: "p2", role: "coach", is_owner: false, club_id: "c1" },
+      canManageClub: false,
+    }),
+    false
+  );
 });
 
 console.log("Coach security authz helper tests complete.");

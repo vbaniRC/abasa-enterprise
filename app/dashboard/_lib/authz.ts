@@ -4,7 +4,10 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 
-import { isClubManagerProfile } from "@/app/dashboard/_lib/authz-shared";
+import {
+  allowsClubManagerAccess,
+  isClubManagerProfile,
+} from "@/app/dashboard/_lib/authz-shared";
 import {
   getMembersAdminClient,
   requireMembersUser,
@@ -12,6 +15,7 @@ import {
 
 export {
   MANAGER_ROLES,
+  allowsClubManagerAccess,
   isClubManagerProfile,
   navKeysForAccess,
   type ManagerRole,
@@ -68,20 +72,24 @@ export const getDashboardAccess = cache(async (): Promise<DashboardAccess> => {
   };
 });
 
+/**
+ * Manager role gate only. Missing club_id must NOT redirect — dashboard home
+ * renders EmptyClubDashboard, and module loaders already handle null clubId.
+ * Requiring club_id here caused a redirect loop with /dashboard/access.
+ */
 export async function requireClubManager(options?: {
   /** Where non-managers are sent. Defaults to the safe access page. */
   redirectTo?: string;
-}): Promise<DashboardAccess & { clubId: string; profile: DashboardProfile }> {
+}): Promise<DashboardAccess & { profile: DashboardProfile }> {
   const access = await getDashboardAccess();
   const redirectTo = options?.redirectTo ?? "/dashboard/access";
 
-  if (!access.profile || !access.clubId || !access.canManageClub) {
+  if (!allowsClubManagerAccess(access)) {
     redirect(redirectTo);
   }
 
   return {
     ...access,
-    clubId: access.clubId,
     profile: access.profile,
   };
 }

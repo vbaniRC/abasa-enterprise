@@ -35,6 +35,18 @@ export function isClubManagerProfile(profile: {
 }
 
 /**
+ * Role gate for manager-only routes. Missing club_id is allowed through so
+ * callers can render EmptyClubDashboard / empty module states instead of
+ * redirecting into a loop with /dashboard/access.
+ */
+export function allowsClubManagerAccess(access: {
+  profile: unknown;
+  canManageClub: boolean;
+}): boolean {
+  return Boolean(access.profile) && access.canManageClub;
+}
+
+/**
  * Role-aware navigation keys. Coach product routes are deferred to PR2b.
  */
 export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
