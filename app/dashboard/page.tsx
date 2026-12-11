@@ -12,11 +12,11 @@ import {
   XCircleIcon,
 } from "@heroicons/react/24/outline";
 
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
   getClubForUser,
   getMemberStats,
   getRecentActivity,
-  requireDashboardUser,
   type DashboardClub,
   type MemberStats,
   type RecentActivity,
@@ -283,8 +283,8 @@ function buildStats(stats: MemberStats) {
 }
 
 export default async function DashboardPage() {
-  const user = await requireDashboardUser();
-  const club = await getClubForUser(user.id);
+  const access = await requireClubManager();
+  const club = await getClubForUser(access.user.id);
 
   if (!club) {
     return <EmptyClubDashboard />;

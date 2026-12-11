@@ -22,38 +22,53 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type SidebarLink = {
+import type { NavLinkKey } from "@/app/dashboard/_lib/authz-shared";
+
+export type SidebarLink = {
+  key: NavLinkKey;
   name: string;
   href: string;
   icon: LucideIcon;
 };
 
-type SidebarItemProps = SidebarLink & {
+type SidebarItemProps = Omit<SidebarLink, "key"> & {
   isActive: boolean;
   isCollapsed: boolean;
   onNavigate: () => void;
 };
 
-const sidebarLinks: SidebarLink[] = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Members", href: "/dashboard/members", icon: Users },
-  { name: "Parents", href: "/dashboard/parents", icon: UserRound },
-  { name: "Groups", href: "/dashboard/groups", icon: Layers },
-  { name: "Programs", href: "/dashboard/programs", icon: BookOpen },
-  { name: "Locations", href: "/dashboard/locations", icon: MapPin },
-  { name: "Schedules", href: "/dashboard/schedules", icon: CalendarDays },
+export const ALL_SIDEBAR_LINKS: SidebarLink[] = [
+  { key: "dashboard", name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { key: "members", name: "Members", href: "/dashboard/members", icon: Users },
+  { key: "parents", name: "Parents", href: "/dashboard/parents", icon: UserRound },
+  { key: "groups", name: "Groups", href: "/dashboard/groups", icon: Layers },
+  { key: "programs", name: "Programs", href: "/dashboard/programs", icon: BookOpen },
+  { key: "locations", name: "Locations", href: "/dashboard/locations", icon: MapPin },
+  { key: "schedules", name: "Schedules", href: "/dashboard/schedules", icon: CalendarDays },
   {
+    key: "training-sessions",
     name: "Training Sessions",
     href: "/dashboard/training-sessions",
     icon: CalendarClock,
   },
-  { name: "Coaches", href: "/dashboard/coaches", icon: BadgeCheck },
-  { name: "Attendance", href: "/dashboard/attendance", icon: CalendarCheck },
-  { name: "Payments", href: "/dashboard/payments", icon: CreditCard },
-  { name: "Club Settings", href: "/dashboard/settings", icon: Settings },
-  { name: "Profile", href: "/dashboard/profile", icon: User },
-  { name: "Logout", href: "/auth/logout", icon: LogOut },
+  { key: "coaches", name: "Coaches", href: "/dashboard/coaches", icon: BadgeCheck },
+  { key: "attendance", name: "Attendance", href: "/dashboard/attendance", icon: CalendarCheck },
+  { key: "payments", name: "Payments", href: "/dashboard/payments", icon: CreditCard },
+  { key: "settings", name: "Club Settings", href: "/dashboard/settings", icon: Settings },
+  { key: "access", name: "Access", href: "/dashboard/access", icon: User },
+  { key: "logout", name: "Logout", href: "/auth/logout", icon: LogOut },
 ];
+
+const LINK_BY_KEY: Partial<Record<NavLinkKey, SidebarLink>> = Object.fromEntries(
+  ALL_SIDEBAR_LINKS.map((link) => [link.key, link])
+);
+
+function linksForNavKeys(navKeys: NavLinkKey[]): SidebarLink[] {
+  return navKeys.flatMap((key) => {
+    const link = LINK_BY_KEY[key];
+    return link ? [link] : [];
+  });
+}
 
 function isRouteActive(pathname: string, href: string) {
   if (href === "/dashboard") {
@@ -111,8 +126,9 @@ export function SidebarItem({
   );
 }
 
-export default function Sidebar() {
+export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
   const pathname = usePathname();
+  const links = linksForNavKeys(navKeys);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -231,10 +247,12 @@ export default function Sidebar() {
             isCollapsed ? "px-3" : "px-4"
           )}
         >
-          {sidebarLinks.map((item) => (
+          {links.map((item) => (
             <SidebarItem
-              key={item.href}
-              {...item}
+              key={item.key}
+              name={item.name}
+              href={item.href}
+              icon={item.icon}
               isActive={isRouteActive(pathname, item.href)}
               isCollapsed={isCollapsed}
               onNavigate={handleNavigate}

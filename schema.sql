@@ -571,10 +571,147 @@ create policy "authenticated read attendance" on public.attendance for select to
 create policy "authenticated write attendance" on public.attendance for all to authenticated using (true) with check (true);
 create policy "authenticated read club" on public.club for select to authenticated using (true);
 create policy "authenticated write club" on public.club for all to authenticated using (true) with check (true);
-create policy "authenticated read coaches" on public.coaches for select to authenticated using (true);
-create policy "authenticated write coaches" on public.coaches for all to authenticated using (true) with check (true);
-create policy "authenticated read coaches_locations" on public.coaches_locations for select to authenticated using (true);
-create policy "authenticated write coaches_locations" on public.coaches_locations for all to authenticated using (true) with check (true);
+-- Coach HR: manager same-Club only (PR2a). Replaces permissive USING(true).
+create policy "coaches_select_managers_same_club"
+on public.coaches
+for select
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
+);
+
+create policy "coaches_insert_managers_same_club"
+on public.coaches
+for insert
+to authenticated
+with check (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
+);
+
+create policy "coaches_update_managers_same_club"
+on public.coaches
+for update
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
+)
+with check (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
+);
+
+create policy "coaches_delete_managers_same_club"
+on public.coaches
+for delete
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
+);
+
+-- Require Coach.club_id = Location.club_id = current manager Club (all non-null).
+create policy "coaches_locations_select_managers_same_club"
+on public.coaches_locations
+for select
+to authenticated
+using (
+  (select private.can_manage_club())
+  and exists (
+    select 1
+    from public.coaches as c
+    inner join public.locations as l
+      on l.id = coaches_locations.location_id
+    where c.id = coaches_locations.coach_id
+      and c.club_id is not null
+      and l.club_id is not null
+      and c.club_id = (select private.current_profile_club_id())
+      and l.club_id = (select private.current_profile_club_id())
+      and c.club_id = l.club_id
+  )
+);
+
+create policy "coaches_locations_insert_managers_same_club"
+on public.coaches_locations
+for insert
+to authenticated
+with check (
+  (select private.can_manage_club())
+  and exists (
+    select 1
+    from public.coaches as c
+    inner join public.locations as l
+      on l.id = coaches_locations.location_id
+    where c.id = coaches_locations.coach_id
+      and c.club_id is not null
+      and l.club_id is not null
+      and c.club_id = (select private.current_profile_club_id())
+      and l.club_id = (select private.current_profile_club_id())
+      and c.club_id = l.club_id
+  )
+);
+
+create policy "coaches_locations_update_managers_same_club"
+on public.coaches_locations
+for update
+to authenticated
+using (
+  (select private.can_manage_club())
+  and exists (
+    select 1
+    from public.coaches as c
+    inner join public.locations as l
+      on l.id = coaches_locations.location_id
+    where c.id = coaches_locations.coach_id
+      and c.club_id is not null
+      and l.club_id is not null
+      and c.club_id = (select private.current_profile_club_id())
+      and l.club_id = (select private.current_profile_club_id())
+      and c.club_id = l.club_id
+  )
+)
+with check (
+  (select private.can_manage_club())
+  and exists (
+    select 1
+    from public.coaches as c
+    inner join public.locations as l
+      on l.id = coaches_locations.location_id
+    where c.id = coaches_locations.coach_id
+      and c.club_id is not null
+      and l.club_id is not null
+      and c.club_id = (select private.current_profile_club_id())
+      and l.club_id = (select private.current_profile_club_id())
+      and c.club_id = l.club_id
+  )
+);
+
+create policy "coaches_locations_delete_managers_same_club"
+on public.coaches_locations
+for delete
+to authenticated
+using (
+  (select private.can_manage_club())
+  and exists (
+    select 1
+    from public.coaches as c
+    inner join public.locations as l
+      on l.id = coaches_locations.location_id
+    where c.id = coaches_locations.coach_id
+      and c.club_id is not null
+      and l.club_id is not null
+      and c.club_id = (select private.current_profile_club_id())
+      and l.club_id = (select private.current_profile_club_id())
+      and c.club_id = l.club_id
+  )
+);
 create policy "authenticated read competitions" on public.competitions for select to authenticated using (true);
 create policy "authenticated write competitions" on public.competitions for all to authenticated using (true) with check (true);
 create policy "authenticated read email_verification_codes" on public.email_verification_codes for select to authenticated using (true);
@@ -591,8 +728,89 @@ create policy "authenticated read members_groups" on public.members_groups for s
 create policy "authenticated write members_groups" on public.members_groups for all to authenticated using (true) with check (true);
 create policy "authenticated read members_parents" on public.members_parents for select to authenticated using (true);
 create policy "authenticated write members_parents" on public.members_parents for all to authenticated using (true) with check (true);
-create policy "authenticated read notifications" on public.notifications for select to authenticated using (true);
-create policy "authenticated write notifications" on public.notifications for all to authenticated using (true) with check (true);
+-- Notifications: manager same-Club via Group / Member / Coach targets (no club_id).
+-- Unscoped rows (all targets null) denied. Direct UPDATE/DELETE not granted.
+create policy "notifications_select_managers_same_club"
+on public.notifications
+for select
+to authenticated
+using (
+  (select private.can_manage_club())
+  and (select private.current_profile_club_id()) is not null
+  and (
+    notifications.group_id is not null
+    or notifications.member_id is not null
+    or notifications.coach_id is not null
+  )
+  and (
+    notifications.group_id is null
+    or exists (
+      select 1
+      from public.groups as g
+      where g.id = notifications.group_id
+        and g.club_id is not null
+        and g.club_id = (select private.current_profile_club_id())
+    )
+  )
+  and (
+    notifications.member_id is null
+    or coalesce(
+      (select private.member_belongs_to_current_club(notifications.member_id)),
+      false
+    )
+  )
+  and (
+    notifications.coach_id is null
+    or exists (
+      select 1
+      from public.coaches as c
+      where c.id = notifications.coach_id
+        and c.club_id is not null
+        and c.club_id = (select private.current_profile_club_id())
+    )
+  )
+);
+
+create policy "notifications_insert_managers_same_club"
+on public.notifications
+for insert
+to authenticated
+with check (
+  (select private.can_manage_club())
+  and (select private.current_profile_club_id()) is not null
+  and (
+    notifications.group_id is not null
+    or notifications.member_id is not null
+    or notifications.coach_id is not null
+  )
+  and (
+    notifications.group_id is null
+    or exists (
+      select 1
+      from public.groups as g
+      where g.id = notifications.group_id
+        and g.club_id is not null
+        and g.club_id = (select private.current_profile_club_id())
+    )
+  )
+  and (
+    notifications.member_id is null
+    or coalesce(
+      (select private.member_belongs_to_current_club(notifications.member_id)),
+      false
+    )
+  )
+  and (
+    notifications.coach_id is null
+    or exists (
+      select 1
+      from public.coaches as c
+      where c.id = notifications.coach_id
+        and c.club_id is not null
+        and c.club_id = (select private.current_profile_club_id())
+    )
+  )
+);
 create policy "authenticated read parents" on public.parents for select to authenticated using (true);
 create policy "authenticated write parents" on public.parents for all to authenticated using (true) with check (true);
 create policy "authenticated read payments" on public.payments for select to authenticated using (true);
@@ -672,15 +890,16 @@ create policy "authenticated write schedule" on public.schedule for all to authe
 create policy "authenticated read schedule_acceptance" on public.schedule_acceptance for select to authenticated using (true);
 create policy "authenticated write schedule_acceptance" on public.schedule_acceptance for all to authenticated using (true) with check (true);
 
--- Training Sessions: club-scoped read; manager write with same-club FK defence.
--- No hard-delete policy.
-create policy "training_sessions_select_same_club"
+-- Training Sessions: manager same-Club read (PR2a interim until assigned Coach reads).
+-- Manager write with same-club FK defence. No hard-delete policy.
+create policy "training_sessions_select_managers"
 on public.training_sessions
 for select
 to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
 );
 
 create policy "training_sessions_insert_managers"
@@ -757,24 +976,26 @@ with check (
   )
 );
 
--- Session roster: same-club SELECT only. Mutable only via prepare RPC.
-create policy "training_session_members_select_same_club"
+-- Session roster: manager same-Club SELECT (PR2a). Mutable only via prepare RPC.
+create policy "training_session_members_select_managers"
 on public.training_session_members
 for select
 to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
 );
 
--- Attendance: same-club SELECT only. Mutable only via save RPC.
-create policy "training_session_attendance_select_same_club"
+-- Attendance: manager same-Club SELECT (PR2a). Mutable only via save RPC.
+create policy "training_session_attendance_select_managers"
 on public.training_session_attendance
 for select
 to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and (select private.can_manage_club())
 );
 
 create or replace function public.prepare_training_session_roster(p_session_id uuid)
@@ -1229,11 +1450,30 @@ revoke insert, update, delete on table public.training_session_members from anon
 grant select on table public.training_session_members to authenticated;
 grant all on table public.training_session_members to service_role;
 
--- Attendance rows: same-club SELECT; mutations via RPC only.
+-- Attendance rows: manager SELECT (RLS); mutations via RPC only.
 revoke all on table public.training_session_attendance from anon;
 revoke insert, update, delete, truncate on table public.training_session_attendance from authenticated;
 grant select on table public.training_session_attendance to authenticated;
 grant all on table public.training_session_attendance to service_role;
+
+-- Coach HR: no anon; authenticated CRUD retained for manager browser client + RLS.
+revoke all on table public.coaches from anon;
+revoke all on table public.coaches from authenticated;
+grant select, insert, update, delete on table public.coaches to authenticated;
+grant all on table public.coaches to service_role;
+
+revoke all on table public.coaches_locations from anon;
+revoke all on table public.coaches_locations from authenticated;
+grant select, insert, update, delete on table public.coaches_locations to authenticated;
+grant all on table public.coaches_locations to service_role;
+
+revoke all on table public.training_sessions from anon;
+
+-- Notifications: manager browser list/send only (SELECT + INSERT); no direct UPDATE/DELETE.
+revoke all on table public.notifications from anon;
+revoke all on table public.notifications from authenticated;
+grant select, insert on table public.notifications to authenticated;
+grant all on table public.notifications to service_role;
 
 -- Member Photos Storage policies (storage.objects / bucket member-photos):
 -- Defined in supabase/migrations/20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql

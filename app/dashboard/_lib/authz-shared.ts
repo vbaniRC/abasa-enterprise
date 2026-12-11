@@ -1,0 +1,76 @@
+export const MANAGER_ROLES = ["owner", "admin", "superadmin"] as const;
+
+export type ManagerRole = (typeof MANAGER_ROLES)[number];
+
+export type NavLinkKey =
+  | "dashboard"
+  | "members"
+  | "parents"
+  | "groups"
+  | "programs"
+  | "locations"
+  | "schedules"
+  | "training-sessions"
+  | "coaches"
+  | "attendance"
+  | "payments"
+  | "settings"
+  | "profile"
+  | "access"
+  | "logout";
+
+export type DashboardAccessLike = {
+  canManageClub: boolean;
+  role: string | null;
+};
+
+export function isClubManagerProfile(profile: {
+  role: string | null | undefined;
+  is_owner: boolean | null | undefined;
+}): boolean {
+  return (
+    Boolean(profile.is_owner) ||
+    MANAGER_ROLES.includes((profile.role ?? "") as ManagerRole)
+  );
+}
+
+/**
+ * Role gate for manager-only routes. Missing club_id is allowed through so
+ * callers can render EmptyClubDashboard / empty module states instead of
+ * redirecting into a loop with /dashboard/access.
+ */
+export function allowsClubManagerAccess(access: {
+  profile: unknown;
+  canManageClub: boolean;
+}): boolean {
+  return Boolean(access.profile) && access.canManageClub;
+}
+
+/**
+ * Role-aware navigation keys. Coach product routes are deferred to PR2b.
+ */
+export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
+  if (access.canManageClub) {
+    return [
+      "dashboard",
+      "members",
+      "parents",
+      "groups",
+      "programs",
+      "locations",
+      "schedules",
+      "training-sessions",
+      "coaches",
+      "attendance",
+      "payments",
+      "settings",
+      "logout",
+    ];
+  }
+
+  if (access.role === "coach") {
+    return ["access", "logout"];
+  }
+
+  return ["access", "logout"];
+}

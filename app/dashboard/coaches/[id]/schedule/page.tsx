@@ -1,59 +1,101 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/utils/supabase/client";
 import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
+type ScheduleRow = {
+  id: string;
+  group_id: string | null;
+  location_id: string | null;
+  weekday: number;
+  start_time: string;
+  end_time: string;
+  groupName: string;
+  locationName: string;
+  status: string;
+  acceptanceId?: string;
+};
+
 export default function CoachSchedulePage({ params }) {
   const { id: coachId } = params;
+  const supabase = useMemo(() => createClient(), []);
 
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<ScheduleRow[]>([]);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let cancelled = false;
 
-  const loadData = async () => {
-    const { data: schedule } = await supabase
-      .from("schedule")
-      .select("*")
-      .eq("coach_id", coachId)
-      .order("weekday", { ascending: true })
-      .order("start_time", { ascending: true });
+    async function loadData() {
+      const { data: schedule } = await supabase
+        .from("schedule")
+        .select("*")
+        .eq("coach_id", coachId)
+        .order("weekday", { ascending: true })
+        .order("start_time", { ascending: true });
 
-    const { data: groups } = await supabase
-      .from("groups")
-      .select("id, name");
+      const { data: groups } = await supabase.from("groups").select("id, name");
 
-    const { data: locations } = await supabase
-      .from("locations")
-      .select("id, name");
+      const { data: locations } = await supabase
+        .from("locations")
+        .select("id, name");
 
-    const { data: acceptance } = await supabase
-      .from("schedule_acceptance")
-      .select("*")
-      .eq("coach_id", coachId);
+      const { data: acceptance } = await supabase
+        .from("schedule_acceptance")
+        .select("*")
+        .eq("coach_id", coachId);
 
-    const items = (schedule || []).map((s) => {
-      const group = groups?.find((g) => g.id === s.group_id);
-      const location = locations?.find((l) => l.id === s.location_id);
-      const acc = acceptance?.find((a) => a.schedule_id === s.id);
+      if (cancelled) {
+        return;
+      }
 
-      return {
-        ...s,
-        groupName: group?.name || "—",
-        locationName: location?.name || "—",
-        status: acc?.status || "pending",
-        acceptanceId: acc?.id,
-      };
-    });
+      const groupRows = (groups ?? []) as Array<{ id: string; name: string }>;
+      const locationRows = (locations ?? []) as Array<{ id: string; name: string }>;
+      const acceptanceRows = (acceptance ?? []) as Array<{
+        id: string;
+        schedule_id: string;
+        status: string;
+      }>;
+      const scheduleRows = (schedule ?? []) as Array<{
+        id: string;
+        group_id: string | null;
+        location_id: string | null;
+        weekday: number;
+        start_time: string;
+        end_time: string;
+      }>;
 
-    setItems(items);
-  };
+      setItems(
+        scheduleRows.map((s) => {
+          const group = groupRows.find((g) => g.id === s.group_id);
+          const location = locationRows.find((l) => l.id === s.location_id);
+          const acc = acceptanceRows.find((a) => a.schedule_id === s.id);
 
-  const updateStatus = async (scheduleId: string, status: "accepted" | "rejected") => {
+          return {
+            ...s,
+            groupName: group?.name || "—",
+            locationName: location?.name || "—",
+            status: acc?.status || "pending",
+            acceptanceId: acc?.id,
+          };
+        })
+      );
+    }
+
+    void loadData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [coachId, supabase, reloadToken]);
+
+  const updateStatus = async (
+    scheduleId: string,
+    status: "accepted" | "rejected"
+  ) => {
     const { data: existing } = await supabase
       .from("schedule_acceptance")
       .select("*")
@@ -67,8 +109,8 @@ export default function CoachSchedulePage({ params }) {
         .update({
           status,
           responded_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id);
+        } as never)
+        .eq("id", (existing as { id: string }).id);
     } else {
       await supabase.from("schedule_acceptance").insert([
         {
@@ -76,11 +118,11 @@ export default function CoachSchedulePage({ params }) {
           coach_id: coachId,
           status,
           responded_at: new Date().toISOString(),
-        },
+        } as never,
       ]);
     }
 
-    loadData();
+    setReloadToken((token) => token + 1);
   };
 
   const statusClass = (status: string) => {

@@ -6,9 +6,22 @@ import {
   createMemberPhotoSignedUrls,
 } from "@/app/dashboard/members/_lib/photos";
 import {
+  getDashboardAccess,
+  requireClubManager,
+} from "@/app/dashboard/_lib/authz";
+import {
   getMembersAuthClient,
-  requireUserClubId,
+  getMembersAdminClient,
 } from "@/app/dashboard/members/_lib/server";
+
+async function requireTrainingSessionsManagerClub() {
+  const access = await requireClubManager();
+  return {
+    supabase: getMembersAdminClient(),
+    clubId: access.clubId,
+    user: access.user,
+  };
+}
 import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
 import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
 import {
@@ -210,7 +223,7 @@ export async function getClubTrainingSessions(): Promise<{
   clubId: string | null;
   sessions: TrainingSessionListItem[];
 }> {
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
 
   if (!clubId) {
     return { clubId: null, sessions: [] };
@@ -241,7 +254,7 @@ export async function getClubTrainingSessionById(
     return null;
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
   if (!clubId) {
     return null;
   }
@@ -278,26 +291,8 @@ export async function getClubTrainingSessionById(
 }
 
 export async function canManageTrainingSessions(): Promise<boolean> {
-  const { supabase, clubId, user } = await requireUserClubId();
-
-  if (!clubId) {
-    return false;
-  }
-
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select("role, is_owner")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (error || !profile) {
-    return false;
-  }
-
-  return (
-    Boolean(profile.is_owner) ||
-    ["owner", "admin", "superadmin"].includes(profile.role ?? "")
-  );
+  const access = await getDashboardAccess();
+  return Boolean(access.canManageClub && access.clubId);
 }
 
 export async function getTrainingSessionRoster(
@@ -308,7 +303,7 @@ export async function getTrainingSessionRoster(
     return null;
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
   if (!clubId) {
     return null;
   }
@@ -399,7 +394,7 @@ export async function getTrainingSessionAttendance(
     return null;
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
   if (!clubId) {
     return null;
   }
@@ -517,7 +512,7 @@ export async function getTrainingSessionAttendance(
 export async function listAttendanceSessions(): Promise<
   AttendanceSessionListItem[]
 > {
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
   if (!clubId) {
     return [];
   }
@@ -619,7 +614,7 @@ export async function getScheduleSessionSource(
     return null;
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
   if (!clubId) {
     return null;
   }
