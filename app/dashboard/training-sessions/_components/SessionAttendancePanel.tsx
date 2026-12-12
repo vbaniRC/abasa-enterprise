@@ -291,7 +291,7 @@ export function SessionAttendancePanel({
         </div>
       ) : (
         <p className="text-sm text-content-subtle">
-          Only club managers can save attendance.
+          Attendance is read-only for this session.
         </p>
       )}
     </div>
