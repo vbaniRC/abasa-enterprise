@@ -298,6 +298,69 @@ pass("schema.sql mirrors PR2b assignment objects", () => {
   assert.match(schema, /get_assigned_session_roster_attendance/);
 });
 
+pass("training_sessions UPDATE policy has no recursive self-SELECT", () => {
+  const updatePolicy = schema.match(
+    /create policy "training_sessions_update_managers"[\s\S]*?;/
+  );
+  assert.ok(updatePolicy, "update policy present in schema.sql");
+  assert.doesNotMatch(
+    updatePolicy[0],
+    /from public\.training_sessions as prev/i
+  );
+  assert.doesNotMatch(
+    updatePolicy[0],
+    /from public\.training_sessions[\s\S]*roster_prepared_at/i
+  );
+  assert.match(updatePolicy[0], /private\.can_manage_club/);
+  assert.match(updatePolicy[0], /private\.current_profile_club_id/);
+
+  assert.match(
+    schema,
+    /enforce_training_session_roster_prepared_at_immutable/
+  );
+  assert.match(
+    schema,
+    /trg_training_sessions_roster_prepared_at_immutable/
+  );
+  assert.match(
+    schema,
+    /old\.roster_prepared_at is not distinct from new\.roster_prepared_at/
+  );
+  assert.match(
+    schema,
+    /old\.roster_prepared_at is null and new\.roster_prepared_at is not null/
+  );
+});
+
+pass("incremental 42P17 fix migration removes UPDATE self-SELECT", () => {
+  const fixMigration = readFileSync(
+    resolve(
+      "supabase/migrations/20261212200000_fix_training_sessions_update_rls_recursion.sql"
+    ),
+    "utf8"
+  );
+  assert.match(
+    fixMigration,
+    /enforce_training_session_roster_prepared_at_immutable/
+  );
+  assert.match(
+    fixMigration,
+    /trg_training_sessions_roster_prepared_at_immutable/
+  );
+  const updatedPolicy = fixMigration.match(
+    /create policy "training_sessions_update_managers"[\s\S]*?;/
+  );
+  assert.ok(updatedPolicy, "fix migration recreates update policy");
+  assert.doesNotMatch(
+    updatedPolicy[0],
+    /from public\.training_sessions as prev/i
+  );
+  assert.match(
+    fixMigration,
+    /grant update \(\s*club_id,[\s\S]*cancelled_at\s*\) on table public\.training_sessions to authenticated/
+  );
+});
+
 pass("schema and migration revoke anon EXECUTE after broad function grants", () => {
   const protectedFns = [
     "public\\.save_training_session_attendance\\(uuid, jsonb\\)",

@@ -1052,6 +1052,45 @@ with check (
   )
 );
 
+-- roster_prepared_at immutability is enforced by BEFORE UPDATE trigger (OLD/NEW),
+-- not by a WITH CHECK self-SELECT on training_sessions (that caused 42P17 recursion
+-- when combined with training_sessions SELECT policies).
+create or replace function private.enforce_training_session_roster_prepared_at_immutable()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- Unchanged freeze marker: allow (cancel / notes / status updates).
+  if old.roster_prepared_at is not distinct from new.roster_prepared_at then
+    return new;
+  end if;
+
+  -- First freeze only (NULL → timestamptz): allow prepare_training_session_roster.
+  if old.roster_prepared_at is null and new.roster_prepared_at is not null then
+    return new;
+  end if;
+
+  raise exception 'roster_prepared_at is immutable once set'
+    using errcode = '42501',
+          hint = 'Training session roster freeze marker cannot be cleared or rewritten.';
+end;
+$$;
+
+drop trigger if exists trg_training_sessions_roster_prepared_at_immutable
+  on public.training_sessions;
+
+create trigger trg_training_sessions_roster_prepared_at_immutable
+before update on public.training_sessions
+for each row
+execute function private.enforce_training_session_roster_prepared_at_immutable();
+
+revoke all on function private.enforce_training_session_roster_prepared_at_immutable() from public;
+
+comment on function private.enforce_training_session_roster_prepared_at_immutable() is
+  'BEFORE UPDATE: allow unchanged roster_prepared_at or first NULL→set freeze; reject clear/rewrite. Avoids RLS 42P17 from UPDATE WITH CHECK self-SELECT on training_sessions.';
+
 create policy "training_sessions_update_managers"
 on public.training_sessions
 for update
@@ -1065,12 +1104,6 @@ with check (
   (select private.can_manage_club())
   and club_id is not null
   and club_id = (select private.current_profile_club_id())
-  and exists (
-    select 1
-    from public.training_sessions as prev
-    where prev.id = training_sessions.id
-      and prev.roster_prepared_at is not distinct from training_sessions.roster_prepared_at
-  )
   and exists (
     select 1
     from public.groups as g
