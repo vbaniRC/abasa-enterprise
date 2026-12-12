@@ -1269,4 +1269,17 @@ revoke all on table public.training_session_coaches from authenticated;
 grant select on table public.training_session_coaches to authenticated;
 grant all on table public.training_session_coaches to service_role;
 
+-- Session/Attendance/Coach RPCs: strip anon EXECUTE restored by greenfield
+-- GRANT ALL ON ALL FUNCTIONS … TO anon; keep authenticated EXECUTE.
+revoke execute on function public.save_training_session_attendance(uuid, jsonb) from anon;
+revoke execute on function public.assign_training_session_coach(uuid, uuid) from anon;
+revoke execute on function public.revoke_training_session_coach(uuid) from anon;
+revoke execute on function public.link_hr_coach_profile(uuid, uuid) from anon;
+revoke execute on function public.get_assigned_session_roster_attendance(uuid) from anon;
+grant execute on function public.save_training_session_attendance(uuid, jsonb) to authenticated;
+grant execute on function public.assign_training_session_coach(uuid, uuid) to authenticated;
+grant execute on function public.revoke_training_session_coach(uuid) to authenticated;
+grant execute on function public.link_hr_coach_profile(uuid, uuid) to authenticated;
+grant execute on function public.get_assigned_session_roster_attendance(uuid) to authenticated;
+
 commit;

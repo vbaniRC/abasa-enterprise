@@ -1968,6 +1968,19 @@ grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 grant all on all functions in schema public to anon, authenticated, service_role;
 
+-- After broad grants: Session/Attendance/Coach RPCs stay authenticated-only (no anon EXECUTE).
+-- Narrow REVOKE/GRANT above is otherwise undone by GRANT ALL ON ALL FUNCTIONS … TO anon.
+revoke execute on function public.save_training_session_attendance(uuid, jsonb) from anon;
+revoke execute on function public.assign_training_session_coach(uuid, uuid) from anon;
+revoke execute on function public.revoke_training_session_coach(uuid) from anon;
+revoke execute on function public.link_hr_coach_profile(uuid, uuid) from anon;
+revoke execute on function public.get_assigned_session_roster_attendance(uuid) from anon;
+grant execute on function public.save_training_session_attendance(uuid, jsonb) to authenticated;
+grant execute on function public.assign_training_session_coach(uuid, uuid) to authenticated;
+grant execute on function public.revoke_training_session_coach(uuid) to authenticated;
+grant execute on function public.link_hr_coach_profile(uuid, uuid) to authenticated;
+grant execute on function public.get_assigned_session_roster_attendance(uuid) to authenticated;
+
 -- After broad grants: authenticated may not rewrite Session identity or freeze marker.
 revoke update on table public.training_sessions from authenticated;
 grant update (

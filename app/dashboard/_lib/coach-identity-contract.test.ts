@@ -298,4 +298,41 @@ pass("schema.sql mirrors PR2b assignment objects", () => {
   assert.match(schema, /get_assigned_session_roster_attendance/);
 });
 
+pass("schema and migration revoke anon EXECUTE after broad function grants", () => {
+  const protectedFns = [
+    "public\\.save_training_session_attendance\\(uuid, jsonb\\)",
+    "public\\.assign_training_session_coach\\(uuid, uuid\\)",
+    "public\\.revoke_training_session_coach\\(uuid\\)",
+    "public\\.link_hr_coach_profile\\(uuid, uuid\\)",
+    "public\\.get_assigned_session_roster_attendance\\(uuid\\)",
+  ];
+
+  const broadGrant = /grant all on all functions in schema public to anon/;
+  const schemaBroad = schema.search(broadGrant);
+  assert.ok(schemaBroad >= 0, "schema has broad function grant including anon");
+  const schemaTail = schema.slice(schemaBroad);
+  for (const fn of protectedFns) {
+    assert.match(
+      schemaTail,
+      new RegExp(`revoke execute on function ${fn} from anon;`, "i")
+    );
+    assert.match(
+      schemaTail,
+      new RegExp(`grant execute on function ${fn} to authenticated;`, "i")
+    );
+  }
+
+  // Migration hardens greenfield dumps that already applied GRANT ALL … TO anon.
+  for (const fn of protectedFns) {
+    assert.match(
+      migration,
+      new RegExp(`revoke execute on function ${fn} from anon;`, "i")
+    );
+    assert.match(
+      migration,
+      new RegExp(`grant execute on function ${fn} to authenticated;`, "i")
+    );
+  }
+});
+
 console.log("Coach identity session assignment contract tests complete.");
