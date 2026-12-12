@@ -11,6 +11,7 @@ export type NavLinkKey =
   | "locations"
   | "schedules"
   | "training-sessions"
+  | "my-training-sessions"
   | "coaches"
   | "attendance"
   | "payments"
@@ -47,7 +48,7 @@ export function allowsClubManagerAccess(access: {
 }
 
 /**
- * Role-aware navigation keys. Coach product routes are deferred to PR2b.
+ * Role-aware navigation keys. Coaches get My Training Sessions only.
  */
 export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
   if (access.canManageClub) {
@@ -69,8 +70,12 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
   }
 
   if (access.role === "coach") {
-    return ["access", "logout"];
+    return ["my-training-sessions", "access", "logout"];
   }
 
   return ["access", "logout"];
+}
+
+export function isCoachProfile(access: DashboardAccessLike): boolean {
+  return access.role === "coach" && !access.canManageClub;
 }

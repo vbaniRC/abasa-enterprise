@@ -22,6 +22,105 @@ async function requireTrainingSessionsManagerClub() {
     user: access.user,
   };
 }
+
+export type SessionCoachAssignmentRow = {
+  id: string;
+  profile_id: string | null;
+  assigned_at: string;
+  revoked_at: string | null;
+  full_name: string | null;
+  email: string | null;
+};
+
+export type SessionCoachCandidate = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+};
+
+export async function getSessionCoachAssignments(
+  sessionId: string
+): Promise<{
+  assignments: SessionCoachAssignmentRow[];
+  candidates: SessionCoachCandidate[];
+} | null> {
+  const parsed = sessionIdSchema.safeParse(sessionId);
+  if (!parsed.success) {
+    return null;
+  }
+
+  const { supabase, clubId } = await requireTrainingSessionsManagerClub();
+  if (!clubId) {
+    return null;
+  }
+
+  const [{ data: assignments, error: assignError }, { data: coaches, error: coachError }] =
+    await Promise.all([
+      supabase
+        .from("training_session_coaches")
+        .select(
+          `
+          id,
+          profile_id,
+          assigned_at,
+          revoked_at,
+          profiles:profile_id (
+            full_name,
+            email
+          )
+        `
+        )
+        .eq("session_id", parsed.data)
+        .eq("club_id", clubId)
+        .order("assigned_at", { ascending: false }),
+      supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .eq("club_id", clubId)
+        .eq("role", "coach")
+        .order("full_name", { ascending: true }),
+    ]);
+
+  if (assignError || coachError) {
+    throw new Error("Unable to load session coach assignments.");
+  }
+
+  const mappedAssignments: SessionCoachAssignmentRow[] = (
+    (assignments ?? []) as Array<{
+      id: string;
+      profile_id: string | null;
+      assigned_at: string;
+      revoked_at: string | null;
+      profiles:
+        | { full_name: string | null; email: string | null }
+        | { full_name: string | null; email: string | null }[]
+        | null;
+    }>
+  ).map((row) => {
+    const profile = Array.isArray(row.profiles)
+      ? row.profiles[0] ?? null
+      : row.profiles;
+    return {
+      id: row.id,
+      profile_id: row.profile_id,
+      assigned_at: row.assigned_at,
+      revoked_at: row.revoked_at,
+      full_name: profile?.full_name ?? null,
+      email: profile?.email ?? null,
+    };
+  });
+
+  const activeProfileIds = new Set(
+    mappedAssignments
+      .filter((row) => !row.revoked_at && row.profile_id)
+      .map((row) => row.profile_id as string)
+  );
+
+  const candidates: SessionCoachCandidate[] = ((coaches ?? []) as SessionCoachCandidate[])
+    .filter((coach) => !activeProfileIds.has(coach.id));
+
+  return { assignments: mappedAssignments, candidates };
+}
 import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
 import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
 import {

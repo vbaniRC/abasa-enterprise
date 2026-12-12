@@ -85,7 +85,9 @@ create table if not exists public.coaches (
   created_at timestamp with time zone default now(),
   oib text,
   iban text,
-  cijena_po_satu numeric
+  cijena_po_satu numeric,
+  -- Optional HR ↔ authenticated profile bridge (PR2b). Not login identity.
+  profile_id uuid references public.profiles(id) on delete set null
 );
 
 create table if not exists public.groups (
@@ -229,6 +231,20 @@ create table if not exists public.training_session_attendance (
     check (status in ('present', 'absent', 'justified'))
 );
 
+-- Historical Training Session Coach assignments (PR2b). Append-only history.
+create table if not exists public.training_session_coaches (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.training_sessions(id) on delete restrict,
+  profile_id uuid references public.profiles(id) on delete set null,
+  club_id uuid not null references public.club(id) on delete restrict,
+  assigned_by_profile_id uuid references public.profiles(id) on delete set null,
+  assigned_at timestamptz not null default now(),
+  revoked_at timestamptz null,
+  constraint training_session_coaches_revoked_after_assigned check (
+    revoked_at is null or revoked_at >= assigned_at
+  )
+);
+
 create table if not exists public.attendance (
   id uuid primary key default gen_random_uuid(),
   schedule_id uuid not null references public.schedule(id) on delete cascade,
@@ -322,6 +338,11 @@ create index if not exists idx_training_sessions_group_session_date
 create unique index if not exists idx_training_sessions_template_date_unique
   on public.training_sessions (club_id, schedule_id, session_date)
   where schedule_id is not null;
+create unique index if not exists idx_training_sessions_id_club_unique
+  on public.training_sessions (id, club_id);
+create unique index if not exists idx_coaches_profile_id_unique
+  on public.coaches (profile_id)
+  where profile_id is not null;
 create index if not exists idx_training_session_members_member_id
   on public.training_session_members (member_id);
 create index if not exists idx_training_session_members_club_session
@@ -332,11 +353,25 @@ create index if not exists idx_training_session_attendance_club_session
   on public.training_session_attendance (club_id, session_id);
 create index if not exists idx_training_session_attendance_member_id
   on public.training_session_attendance (member_id);
+create unique index if not exists idx_training_session_coaches_active_unique
+  on public.training_session_coaches (session_id, profile_id)
+  where revoked_at is null and profile_id is not null;
+create index if not exists idx_training_session_coaches_profile_active
+  on public.training_session_coaches (profile_id, revoked_at)
+  where profile_id is not null;
+create index if not exists idx_training_session_coaches_session_club
+  on public.training_session_coaches (session_id, club_id);
 
 alter table public.training_session_attendance
   add constraint training_session_attendance_roster_club_fkey
   foreign key (session_id, member_id, club_id)
   references public.training_session_members (session_id, member_id, club_id)
+  on delete restrict;
+
+alter table public.training_session_coaches
+  add constraint training_session_coaches_session_club_fkey
+  foreign key (session_id, club_id)
+  references public.training_sessions (id, club_id)
   on delete restrict;
 
 create or replace function public.create_club(club_name text)
@@ -458,7 +493,80 @@ as $$
   );
 $$;
 
--- V1: manager of Session Club only. PR2 may OR-in active assigned Coach.
+create or replace function private.has_active_session_coach_assignment(
+  p_session_id uuid
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_role text;
+  v_session_club_id uuid;
+  v_linked_hr_active boolean;
+begin
+  if v_uid is null or p_session_id is null then
+    return false;
+  end if;
+
+  v_club_id := (select private.current_profile_club_id());
+  v_role := (select private.current_profile_role());
+
+  if v_club_id is null or v_role is distinct from 'coach' then
+    return false;
+  end if;
+
+  select ts.club_id
+  into v_session_club_id
+  from public.training_sessions as ts
+  where ts.id = p_session_id;
+
+  if v_session_club_id is null
+     or v_session_club_id is distinct from v_club_id then
+    return false;
+  end if;
+
+  if not exists (
+    select 1
+    from public.training_session_coaches as tsc
+    where tsc.session_id = p_session_id
+      and tsc.club_id = v_session_club_id
+      and tsc.profile_id = v_uid
+      and tsc.revoked_at is null
+  ) then
+    return false;
+  end if;
+
+  -- Cross-Club HR linkage is a security error: never ignore it.
+  if exists (
+    select 1
+    from public.coaches as c
+    where c.profile_id = v_uid
+      and c.club_id is distinct from v_club_id
+  ) then
+    return false;
+  end if;
+
+  -- If an HR Coach is linked to this profile in the same Club, it must be active.
+  select bool_and(c.active)
+  into v_linked_hr_active
+  from public.coaches as c
+  where c.profile_id = v_uid
+    and c.club_id = v_club_id;
+
+  if v_linked_hr_active is not null and v_linked_hr_active is not true then
+    return false;
+  end if;
+
+  return true;
+end;
+$$;
+
+-- Manager same-Club OR active assigned Coach same-Club (PR2b).
 create or replace function private.can_record_attendance(p_session_id uuid)
 returns boolean
 language plpgsql
@@ -483,10 +591,6 @@ begin
     return false;
   end if;
 
-  if not coalesce((select private.can_manage_club()), false) then
-    return false;
-  end if;
-
   select ts.club_id
   into v_session_club_id
   from public.training_sessions as ts
@@ -500,7 +604,14 @@ begin
     return false;
   end if;
 
-  return true;
+  if coalesce((select private.can_manage_club()), false) then
+    return true;
+  end if;
+
+  return coalesce(
+    (select private.has_active_session_coach_assignment(p_session_id)),
+    false
+  );
 end;
 $$;
 
@@ -528,6 +639,7 @@ revoke all on function private.is_superadmin() from public;
 revoke all on function private.is_club_admin() from public;
 revoke all on function private.can_manage_member_photos() from public;
 revoke all on function private.can_manage_club() from public;
+revoke all on function private.has_active_session_coach_assignment(uuid) from public;
 revoke all on function private.can_record_attendance(uuid) from public;
 revoke all on function private.member_belongs_to_current_club(bigint) from public;
 
@@ -540,6 +652,8 @@ grant execute on function private.is_superadmin() to authenticated;
 grant execute on function private.is_club_admin() to authenticated;
 grant execute on function private.can_manage_member_photos() to authenticated;
 grant execute on function private.can_manage_club() to authenticated;
+grant execute on function private.has_active_session_coach_assignment(uuid) to authenticated;
+grant execute on function private.has_active_session_coach_assignment(uuid) to service_role;
 grant execute on function private.can_record_attendance(uuid) to authenticated;
 grant execute on function private.can_record_attendance(uuid) to service_role;
 grant execute on function private.member_belongs_to_current_club(bigint) to authenticated;
@@ -566,6 +680,7 @@ alter table public.schedule_acceptance enable row level security;
 alter table public.training_sessions enable row level security;
 alter table public.training_session_members enable row level security;
 alter table public.training_session_attendance enable row level security;
+alter table public.training_session_coaches enable row level security;
 
 create policy "authenticated read attendance" on public.attendance for select to authenticated using (true);
 create policy "authenticated write attendance" on public.attendance for all to authenticated using (true) with check (true);
@@ -890,16 +1005,19 @@ create policy "authenticated write schedule" on public.schedule for all to authe
 create policy "authenticated read schedule_acceptance" on public.schedule_acceptance for select to authenticated using (true);
 create policy "authenticated write schedule_acceptance" on public.schedule_acceptance for all to authenticated using (true) with check (true);
 
--- Training Sessions: manager same-Club read (PR2a interim until assigned Coach reads).
+-- Training Sessions: manager same-Club OR active assigned Coach (PR2b).
 -- Manager write with same-club FK defence. No hard-delete policy.
-create policy "training_sessions_select_managers"
+create policy "training_sessions_select_managers_or_assigned_coaches"
 on public.training_sessions
 for select
 to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
-  and (select private.can_manage_club())
+  and (
+    (select private.can_manage_club())
+    or (select private.has_active_session_coach_assignment(id))
+  )
 );
 
 create policy "training_sessions_insert_managers"
@@ -987,15 +1105,40 @@ using (
   and (select private.can_manage_club())
 );
 
--- Attendance: manager same-Club SELECT (PR2a). Mutable only via save RPC.
-create policy "training_session_attendance_select_managers"
+-- Attendance: manager same-Club OR active assigned Coach (PR2b). Mutable via save RPC.
+create policy "training_session_attendance_select_managers_or_assigned_coaches"
 on public.training_session_attendance
 for select
 to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
+  and (
+    (select private.can_manage_club())
+    or (select private.has_active_session_coach_assignment(session_id))
+  )
+);
+
+-- Session Coach assignments: manager same-Club or own rows. Mutations via RPC only.
+create policy "training_session_coaches_select_managers"
+on public.training_session_coaches
+for select
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
   and (select private.can_manage_club())
+);
+
+create policy "training_session_coaches_select_own"
+on public.training_session_coaches
+for select
+to authenticated
+using (
+  profile_id is not null
+  and profile_id = (select private.current_profile_id())
+  and club_id is not null
+  and club_id = (select private.current_profile_club_id())
 );
 
 create or replace function public.prepare_training_session_roster(p_session_id uuid)
@@ -1166,6 +1309,10 @@ declare
   v_absent int;
   v_justified int;
   v_marked int;
+  v_profile_id uuid;
+  v_locked_club_id uuid;
+  v_hr_id uuid;
+  v_hr_club_id uuid;
 begin
   if v_uid is null then
     return jsonb_build_object(
@@ -1199,14 +1346,7 @@ begin
     );
   end if;
 
-  if not coalesce((select private.can_record_attendance(p_session_id)), false) then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'forbidden',
-      'message', 'You do not have permission to record attendance for this training session.'
-    );
-  end if;
-
+  -- Provisional Club for Session lock targeting only (not final authority).
   v_club_id := (select private.current_profile_club_id());
   if v_club_id is null then
     return jsonb_build_object(
@@ -1216,6 +1356,7 @@ begin
     );
   end if;
 
+  -- Lock order: Session → Profile → linked HR Coach → fresh authorisation.
   select
     ts.id,
     ts.club_id,
@@ -1236,6 +1377,66 @@ begin
       'ok', false,
       'code', 'not_found',
       'message', 'Training session not found.'
+    );
+  end if;
+
+  -- Lock caller Profile (blocks role / club_id / is_owner races).
+  select
+    p.id,
+    p.club_id
+  into
+    v_profile_id,
+    v_locked_club_id
+  from public.profiles as p
+  where p.id = v_uid
+  for no key update;
+
+  if v_profile_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'profile_missing',
+      'message', 'Profile not found.'
+    );
+  end if;
+
+  if v_locked_club_id is null
+     or v_locked_club_id is distinct from v_session_club_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'club_mismatch',
+      'message', 'Club membership no longer matches this training session.'
+    );
+  end if;
+
+  -- Authoritative Club after Profile lock.
+  v_club_id := v_locked_club_id;
+
+  -- Lock linked HR Coach by profile_id (no client Coach ID). Cross-Club link is deny.
+  select
+    c.id,
+    c.club_id
+  into
+    v_hr_id,
+    v_hr_club_id
+  from public.coaches as c
+  where c.profile_id = v_uid
+  for no key update;
+
+  if v_hr_id is not null
+     and v_hr_club_id is distinct from v_club_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'inconsistent_hr_link',
+      'message', 'Coach HR link is inconsistent with the current club.'
+    );
+  end if;
+
+  -- Fresh authorisation under Session + Profile (+ HR) locks.
+  if not coalesce((select private.can_record_attendance(v_session_id)), false) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'forbidden',
+      'message', 'You do not have permission to record attendance for this training session.'
     );
   end if;
 
@@ -1424,6 +1625,344 @@ $$;
 revoke all on function public.save_training_session_attendance(uuid, jsonb) from public;
 grant execute on function public.save_training_session_attendance(uuid, jsonb) to authenticated;
 
+-- Profile deletion: revoke active Session Coach assignments before SET NULL.
+create or replace function private.revoke_active_session_coach_assignments_for_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.training_session_coaches as tsc
+  set revoked_at = now()
+  where tsc.profile_id = old.id
+    and tsc.revoked_at is null;
+  return old;
+end;
+$$;
+
+drop trigger if exists trg_profiles_revoke_session_coach_assignments on public.profiles;
+create trigger trg_profiles_revoke_session_coach_assignments
+before delete on public.profiles
+for each row
+execute function private.revoke_active_session_coach_assignments_for_profile();
+
+revoke all on function private.revoke_active_session_coach_assignments_for_profile() from public;
+
+-- Inactive HR unlink/delete: revoke active Session assignments (PR2b Option B).
+-- No Session locks here — avoids inverting Save's Session → Profile → HR order.
+create or replace function private.revoke_assignments_on_inactive_hr_unlink()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_profile_id uuid;
+begin
+  if old.profile_id is null or old.active is true then
+    if tg_op = 'DELETE' then
+      return old;
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.profile_id is not distinct from old.profile_id then
+      return new;
+    end if;
+    v_profile_id := old.profile_id;
+  else
+    v_profile_id := old.profile_id;
+  end if;
+
+  update public.training_session_coaches as tsc
+  set revoked_at = now()
+  where tsc.profile_id = v_profile_id
+    and tsc.revoked_at is null;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_coaches_revoke_on_inactive_hr_unlink
+  on public.coaches;
+drop trigger if exists trg_coaches_revoke_on_inactive_hr_delete
+  on public.coaches;
+
+create trigger trg_coaches_revoke_on_inactive_hr_unlink
+before update of profile_id on public.coaches
+for each row
+execute function private.revoke_assignments_on_inactive_hr_unlink();
+
+create trigger trg_coaches_revoke_on_inactive_hr_delete
+before delete on public.coaches
+for each row
+execute function private.revoke_assignments_on_inactive_hr_unlink();
+
+revoke all on function private.revoke_assignments_on_inactive_hr_unlink() from public;
+
+comment on function private.revoke_assignments_on_inactive_hr_unlink() is
+  'When an inactive linked HR Coach is unlinked or deleted, revoke active Session Coach assignments for that profile. Preserves history. Does not fire on unrelated HR field edits or active-HR unlink.';
+
+create or replace function public.assign_training_session_coach(
+  p_session_id uuid,
+  p_profile_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_session_id uuid;
+  v_session_club_id uuid;
+  v_target_role text;
+  v_target_club_id uuid;
+  v_assignment_id uuid;
+  v_now timestamptz := now();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'You must be signed in.');
+  end if;
+  if p_session_id is null or p_profile_id is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_input', 'message', 'Session and coach profile are required.');
+  end if;
+  v_club_id := (select private.current_profile_club_id());
+  if v_club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'no_club', 'message', 'Club not found.');
+  end if;
+  if not coalesce((select private.can_manage_club()), false) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Only club managers can assign coaches.');
+  end if;
+  if p_profile_id = v_uid then
+    return jsonb_build_object('ok', false, 'code', 'self_assignment', 'message', 'Managers cannot self-assign as session coaches.');
+  end if;
+  select ts.id, ts.club_id into v_session_id, v_session_club_id
+  from public.training_sessions as ts
+  where ts.id = p_session_id and ts.club_id = v_club_id
+  for update;
+  if v_session_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Training session not found.');
+  end if;
+  select p.role, p.club_id into v_target_role, v_target_club_id
+  from public.profiles as p where p.id = p_profile_id;
+  if v_target_role is null then
+    return jsonb_build_object('ok', false, 'code', 'profile_not_found', 'message', 'Coach profile not found.');
+  end if;
+  if v_target_role is distinct from 'coach' or v_target_club_id is distinct from v_session_club_id then
+    return jsonb_build_object('ok', false, 'code', 'invalid_coach', 'message', 'Target must be a coach profile in the same club.');
+  end if;
+  if exists (
+    select 1 from public.training_session_coaches as tsc
+    where tsc.session_id = v_session_id and tsc.profile_id = p_profile_id and tsc.revoked_at is null
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'duplicate_active', 'message', 'This coach is already actively assigned to the session.');
+  end if;
+  insert into public.training_session_coaches (
+    session_id, profile_id, club_id, assigned_by_profile_id, assigned_at
+  ) values (
+    v_session_id, p_profile_id, v_session_club_id, v_uid, v_now
+  ) returning id into v_assignment_id;
+  return jsonb_build_object('ok', true, 'assignment_id', v_assignment_id, 'assigned_at', v_now);
+end;
+$$;
+
+create or replace function public.revoke_training_session_coach(p_assignment_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_session_id uuid;
+  v_assignment_club_id uuid;
+  v_revoked_at timestamptz;
+  v_now timestamptz := now();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'You must be signed in.');
+  end if;
+  if p_assignment_id is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_input', 'message', 'Assignment id is required.');
+  end if;
+  v_club_id := (select private.current_profile_club_id());
+  if v_club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'no_club', 'message', 'Club not found.');
+  end if;
+  if not coalesce((select private.can_manage_club()), false) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Only club managers can revoke coach assignments.');
+  end if;
+  select tsc.session_id, tsc.club_id, tsc.revoked_at
+  into v_session_id, v_assignment_club_id, v_revoked_at
+  from public.training_session_coaches as tsc
+  where tsc.id = p_assignment_id;
+  if v_session_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Assignment not found.');
+  end if;
+  if v_assignment_club_id is distinct from v_club_id then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Assignment is outside your club.');
+  end if;
+  perform 1 from public.training_sessions as ts
+  where ts.id = v_session_id and ts.club_id = v_club_id
+  for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Training session not found.');
+  end if;
+  if v_revoked_at is not null then
+    return jsonb_build_object('ok', false, 'code', 'already_revoked', 'message', 'Assignment is already revoked.');
+  end if;
+  update public.training_session_coaches as tsc
+  set revoked_at = v_now
+  where tsc.id = p_assignment_id and tsc.club_id = v_club_id and tsc.revoked_at is null;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'already_revoked', 'message', 'Assignment is already revoked.');
+  end if;
+  return jsonb_build_object('ok', true, 'assignment_id', p_assignment_id, 'revoked_at', v_now);
+end;
+$$;
+
+create or replace function public.link_hr_coach_profile(
+  p_coach_id uuid,
+  p_profile_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_coach_club_id uuid;
+  v_existing_profile_id uuid;
+  v_target_role text;
+  v_target_club_id uuid;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'You must be signed in.');
+  end if;
+  if p_coach_id is null or p_profile_id is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_input', 'message', 'Coach and profile are required.');
+  end if;
+  v_club_id := (select private.current_profile_club_id());
+  if v_club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'no_club', 'message', 'Club not found.');
+  end if;
+  if not coalesce((select private.can_manage_club()), false) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Only club managers can link HR coaches.');
+  end if;
+  select c.club_id, c.profile_id into v_coach_club_id, v_existing_profile_id
+  from public.coaches as c where c.id = p_coach_id for update;
+  if v_coach_club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'HR coach not found.');
+  end if;
+  if v_coach_club_id is distinct from v_club_id then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'HR coach is outside your club.');
+  end if;
+  if v_existing_profile_id is not null and v_existing_profile_id is distinct from p_profile_id then
+    return jsonb_build_object('ok', false, 'code', 'already_linked', 'message', 'HR coach is already linked to another profile.');
+  end if;
+  select p.role, p.club_id into v_target_role, v_target_club_id
+  from public.profiles as p where p.id = p_profile_id;
+  if v_target_role is null then
+    return jsonb_build_object('ok', false, 'code', 'profile_not_found', 'message', 'Profile not found.');
+  end if;
+  if v_target_role is distinct from 'coach' or v_target_club_id is distinct from v_club_id then
+    return jsonb_build_object('ok', false, 'code', 'invalid_coach', 'message', 'Target must be a coach profile in the same club.');
+  end if;
+  if exists (
+    select 1 from public.coaches as c
+    where c.profile_id = p_profile_id and c.id is distinct from p_coach_id
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'duplicate_link', 'message', 'Profile is already linked to another HR coach.');
+  end if;
+  update public.coaches as c
+  set profile_id = p_profile_id
+  where c.id = p_coach_id and c.club_id = v_club_id;
+  return jsonb_build_object('ok', true, 'coach_id', p_coach_id, 'profile_id', p_profile_id);
+end;
+$$;
+
+create or replace function public.get_assigned_session_roster_attendance(p_session_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_session_id uuid;
+  v_status text;
+  v_prepared_at timestamptz;
+  v_members jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'You must be signed in.');
+  end if;
+  if p_session_id is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_session', 'message', 'Invalid training session.');
+  end if;
+  v_club_id := (select private.current_profile_club_id());
+  if v_club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'no_club', 'message', 'Club not found.');
+  end if;
+  if not coalesce(
+    (select private.can_manage_club())
+    or (select private.has_active_session_coach_assignment(p_session_id)),
+    false
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'You do not have access to this training session roster.');
+  end if;
+  select ts.id, ts.status, ts.roster_prepared_at
+  into v_session_id, v_status, v_prepared_at
+  from public.training_sessions as ts
+  where ts.id = p_session_id and ts.club_id = v_club_id;
+  if v_session_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Training session not found.');
+  end if;
+  if v_prepared_at is null then
+    return jsonb_build_object(
+      'ok', true, 'session_id', v_session_id, 'session_status', v_status,
+      'prepared', false, 'prepared_at', null, 'members', '[]'::jsonb
+    );
+  end if;
+  select coalesce(jsonb_agg(row_to_json(x)::jsonb order by x.member_id), '[]'::jsonb)
+  into v_members
+  from (
+    select tsm.member_id, m.first_name, m.last_name, m.photo_path, tsa.status as attendance_status
+    from public.training_session_members as tsm
+    inner join public.members as m on m.id = tsm.member_id and m.club_id = tsm.club_id
+    left join public.training_session_attendance as tsa
+      on tsa.session_id = tsm.session_id and tsa.member_id = tsm.member_id and tsa.club_id = tsm.club_id
+    where tsm.session_id = v_session_id and tsm.club_id = v_club_id
+  ) as x;
+  return jsonb_build_object(
+    'ok', true, 'session_id', v_session_id, 'session_status', v_status,
+    'prepared', true, 'prepared_at', v_prepared_at, 'members', v_members
+  );
+end;
+$$;
+
+revoke all on function public.assign_training_session_coach(uuid, uuid) from public;
+revoke all on function public.revoke_training_session_coach(uuid) from public;
+revoke all on function public.link_hr_coach_profile(uuid, uuid) from public;
+revoke all on function public.get_assigned_session_roster_attendance(uuid) from public;
+grant execute on function public.assign_training_session_coach(uuid, uuid) to authenticated;
+grant execute on function public.revoke_training_session_coach(uuid) to authenticated;
+grant execute on function public.link_hr_coach_profile(uuid, uuid) to authenticated;
+grant execute on function public.get_assigned_session_roster_attendance(uuid) to authenticated;
+
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
@@ -1474,6 +2013,12 @@ revoke all on table public.notifications from anon;
 revoke all on table public.notifications from authenticated;
 grant select, insert on table public.notifications to authenticated;
 grant all on table public.notifications to service_role;
+
+-- Session Coach assignments: SELECT only for authenticated; mutations via RPC.
+revoke all on table public.training_session_coaches from anon;
+revoke all on table public.training_session_coaches from authenticated;
+grant select on table public.training_session_coaches to authenticated;
+grant all on table public.training_session_coaches to service_role;
 
 -- Member Photos Storage policies (storage.objects / bucket member-photos):
 -- Defined in supabase/migrations/20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql
