@@ -160,7 +160,15 @@ pass("matching expired grant ends local session; mismatched clears cookie only",
     /Forged or other-session grant: drop cookie only/
   );
   assert.match(recoveryServer, /endRecoverySessionWithContainment/);
-  assert.match(recoveryServer, /RECOVERY_CONTAINMENT_MARKER|containment/);
+  assert.match(recoveryServer, /clearSupabaseAuthCookies/);
+  assert.match(
+    recoveryServer,
+    /Do not leave a short-lived containment marker/
+  );
+  assert.match(
+    recoveryServer,
+    /Cookie present but claims\/session_id unavailable/
+  );
 });
 
 pass("bootstrap cache clears after settle", () => {

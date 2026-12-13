@@ -19,9 +19,6 @@ import {
   verifyRecoveryGrant,
 } from "@/app/auth/reset/_lib/recovery-grant";
 
-/** Non-signed marker kept only when local sign-out fails after a recovery attempt. */
-const RECOVERY_CONTAINMENT_MARKER = "containment";
-
 function getRequiredEnv(name: string) {
   const value = process.env[name];
   if (!value) {
@@ -98,8 +95,7 @@ function readRecoveryAuthCookie() {
 }
 
 /**
- * Local-scope sign-out only. Returns false when Supabase reports an error so
- * callers can keep middleware containment (recovery cookie) if needed.
+ * Local-scope sign-out only. Returns false when Supabase reports an error.
  * Never uses global scope (avoids revoking unrelated sessions).
  */
 async function signOutLocal(
@@ -114,18 +110,46 @@ async function signOutLocal(
 }
 
 /**
- * End the local session, then clear the grant. If sign-out fails, set a
- * containment cookie so middleware still confines the browser to /auth/reset.
+ * Best-effort removal of Supabase SSR auth cookies when signOut fails, so a
+ * recovery attempt cannot remain a normal login after the grant is cleared.
+ */
+function clearSupabaseAuthCookies() {
+  const cookieStore = cookies();
+  for (const cookie of cookieStore.getAll()) {
+    if (
+      /^sb-.*-auth-token(\.\d+)?$/.test(cookie.name) ||
+      cookie.name.includes("-auth-token.")
+    ) {
+      try {
+        cookieStore.set({
+          name: cookie.name,
+          value: "",
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 0,
+        });
+      } catch {
+        // Best-effort cookie purge.
+      }
+    }
+  }
+}
+
+/**
+ * End the local recovery session and clear the grant cookie.
+ * If signOut fails, force-clear Supabase auth cookies, then clear the grant.
+ * Do not leave a short-lived containment marker that can expire before the session.
  */
 async function endRecoverySessionWithContainment(
   supabase: ReturnType<typeof createAuthServerClient>
 ): Promise<void> {
   const signedOut = await signOutLocal(supabase);
-  if (signedOut) {
-    clearRecoveryAuthCookie();
-    return;
+  if (!signedOut) {
+    clearSupabaseAuthCookies();
   }
-  setRecoveryAuthCookie(RECOVERY_CONTAINMENT_MARKER);
+  clearRecoveryAuthCookie();
 }
 
 /**
@@ -278,18 +302,14 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
   const identity = await getVerifiedUserAndSessionId(supabase);
   if (identity.ok === false) {
     if (cookieValue) {
-      // No authenticated identity to protect — clear grant only.
-      clearRecoveryAuthCookie();
+      // Cookie present but claims/session_id unavailable — end local session
+      // so clearing the grant cannot leave a usable recovery login behind.
+      await endRecoverySessionWithContainment(supabase);
     }
     return { authorized: false, message: identity.message };
   }
 
   if (!cookieValue) {
-    return { authorized: false, message: unauthorizedMessage };
-  }
-
-  if (cookieValue === RECOVERY_CONTAINMENT_MARKER) {
-    await endRecoverySessionWithContainment(supabase);
     return { authorized: false, message: unauthorizedMessage };
   }
 
