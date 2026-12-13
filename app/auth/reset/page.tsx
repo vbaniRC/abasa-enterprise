@@ -8,6 +8,7 @@ import { updatePasswordWithRecovery } from "@/app/auth/reset/actions";
 import {
   bootstrapResetPasswordPage,
   cancelResetBootstrap,
+  clearResetBootstrapCache,
 } from "@/app/auth/reset/_lib/reset-bootstrap";
 import {
   getPasswordRequirements,
@@ -90,6 +91,7 @@ export default function ResetPasswordPage() {
         return;
       }
 
+      clearResetBootstrapCache();
       setStatus("success");
     } catch {
       submittedRef.current = false;

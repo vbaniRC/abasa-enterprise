@@ -5,6 +5,8 @@ import {
   RECOVERY_GRANT_PURPOSE,
   RECOVERY_SIGNING_SECRET_MIN_LENGTH,
   createRecoveryGrant,
+  grantMatchesCurrentSession,
+  inspectSignedRecoveryGrant,
   resolveRecoverySigningSecret,
   verifyRecoveryGrant,
 } from "./recovery-grant";
@@ -300,6 +302,43 @@ pass("malformed and missing tokens are rejected", () => {
     }).ok,
     false
   );
+});
+
+pass("inspectSignedRecoveryGrant returns payload for expired matching grants", () => {
+  const now = 1_700_000_000;
+  const token = createRecoveryGrant({
+    userId: "user-1",
+    sessionId: "session-1",
+    secret: STRONG_SECRET,
+    nowSeconds: now,
+    ttlSeconds: 60,
+  });
+  const inspected = inspectSignedRecoveryGrant({
+    token,
+    secret: STRONG_SECRET,
+  });
+  assert.equal(inspected.ok, true);
+  if (inspected.ok) {
+    assert.equal(
+      grantMatchesCurrentSession(inspected.payload, "user-1", "session-1"),
+      true
+    );
+    assert.equal(
+      grantMatchesCurrentSession(inspected.payload, "user-1", "other"),
+      false
+    );
+  }
+  const verified = verifyRecoveryGrant({
+    token,
+    secret: STRONG_SECRET,
+    userId: "user-1",
+    sessionId: "session-1",
+    nowSeconds: now + 120,
+  });
+  assert.equal(verified.ok, false);
+  if (!verified.ok) {
+    assert.equal(verified.reason, "expired");
+  }
 });
 
 pass("grant reuse across different session is rejected (no false single-use claim)", () => {

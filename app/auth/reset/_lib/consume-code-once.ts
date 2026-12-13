@@ -5,7 +5,8 @@ type ConsumeResult = Awaited<ReturnType<typeof consumeAuthCode>>;
 let inFlight: { code: string; promise: Promise<ConsumeResult> } | null = null;
 
 /**
- * Deduplicate PKCE code exchange across React Strict Mode remounts.
+ * Deduplicate an in-flight PKCE code exchange across React Strict Mode remounts.
+ * Completed exchanges are not cached.
  */
 export function consumeAuthCodeOnce(code: string): Promise<ConsumeResult> {
   if (inFlight && inFlight.code === code) {
@@ -13,5 +14,10 @@ export function consumeAuthCodeOnce(code: string): Promise<ConsumeResult> {
   }
   const promise = consumeAuthCode(code);
   inFlight = { code, promise };
+  void promise.finally(() => {
+    if (inFlight?.promise === promise) {
+      inFlight = null;
+    }
+  });
   return promise;
 }

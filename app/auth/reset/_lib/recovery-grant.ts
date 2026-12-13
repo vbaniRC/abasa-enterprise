@@ -102,15 +102,15 @@ export function createRecoveryGrant(input: {
 }
 
 /**
- * Verify a signed recovery grant against the expected user and session.
+ * Decode a signature-valid recovery grant without enforcing expiry/user/session.
+ * Used to decide whether an invalid grant still belongs to the current session.
  */
-export function verifyRecoveryGrant(input: {
+export function inspectSignedRecoveryGrant(input: {
   token: string | null | undefined;
   secret: string | undefined | null;
-  userId: string;
-  sessionId: string;
-  nowSeconds?: number;
-}): RecoveryGrantVerifyOk | RecoveryGrantVerifyFail {
+}):
+  | { ok: true; payload: RecoveryGrantPayload }
+  | RecoveryGrantVerifyFail {
   const resolved = resolveRecoverySigningSecret(input.secret);
   if (resolved.ok === false) {
     return { ok: false, reason: resolved.reason };
@@ -157,6 +157,28 @@ export function verifyRecoveryGrant(input: {
     return { ok: false, reason: "wrong_purpose" };
   }
 
+  return { ok: true, payload };
+}
+
+/**
+ * Verify a signed recovery grant against the expected user and session.
+ */
+export function verifyRecoveryGrant(input: {
+  token: string | null | undefined;
+  secret: string | undefined | null;
+  userId: string;
+  sessionId: string;
+  nowSeconds?: number;
+}): RecoveryGrantVerifyOk | RecoveryGrantVerifyFail {
+  const inspected = inspectSignedRecoveryGrant({
+    token: input.token,
+    secret: input.secret,
+  });
+  if (inspected.ok === false) {
+    return inspected;
+  }
+
+  const payload = inspected.payload;
   const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
   if (payload.exp < now || payload.iat > now + 60) {
     return { ok: false, reason: "expired" };
@@ -171,4 +193,13 @@ export function verifyRecoveryGrant(input: {
   }
 
   return { ok: true, payload };
+}
+
+/** True when a signature-valid grant belongs to this user+session (even if expired). */
+export function grantMatchesCurrentSession(
+  payload: RecoveryGrantPayload,
+  userId: string,
+  sessionId: string
+): boolean {
+  return payload.uid === userId && payload.sid === sessionId;
 }

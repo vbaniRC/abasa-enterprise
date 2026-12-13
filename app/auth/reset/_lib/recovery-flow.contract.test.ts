@@ -101,7 +101,7 @@ pass("successful password update clears grant and signs out", () => {
     "clearRecoveryAuthCookie();",
     successIdx
   );
-  const signOutIdx = updateFn.lastIndexOf("safeSignOut", successIdx);
+  const signOutIdx = updateFn.lastIndexOf("signOutLocal", successIdx);
   assert.ok(clearIdx >= 0 && signOutIdx > clearIdx && successIdx > signOutIdx);
 });
 
@@ -144,18 +144,32 @@ pass("missing signing secret fails closed only for recovery grants", () => {
 });
 
 pass("successful update does not fail when signOut throws", () => {
-  assert.match(recoveryServer, /safeSignOut/);
+  assert.match(recoveryServer, /signOutLocal/);
+  assert.match(recoveryServer, /scope:\s*["']local["']/);
   assert.match(
     recoveryServer,
     /never surface sign-out failures as update failure/
   );
 });
 
-pass("invalid recovery grant signs out leftover session", () => {
+pass("matching expired grant ends local session; mismatched clears cookie only", () => {
+  assert.match(recoveryServer, /grantMatchesCurrentSession/);
+  assert.match(recoveryServer, /inspectSignedRecoveryGrant/);
   assert.match(
     recoveryServer,
-    /End leftover recovery session when the grant is no longer valid/
+    /Forged or other-session grant: drop cookie only/
   );
+  assert.match(recoveryServer, /endRecoverySessionWithContainment/);
+  assert.match(recoveryServer, /RECOVERY_CONTAINMENT_MARKER|containment/);
+});
+
+pass("bootstrap cache clears after settle", () => {
+  const bootstrap = readFileSync(
+    resolve("app/auth/reset/_lib/reset-bootstrap.ts"),
+    "utf8"
+  );
+  assert.match(bootstrap, /promise\.finally/);
+  assert.match(bootstrap, /inFlight = null/);
 });
 
 pass("middleware contains recovery sessions to reset flow", () => {

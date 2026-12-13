@@ -36,8 +36,9 @@ function clearRecoveryQueryParams() {
 }
 
 /**
- * Single-flight bootstrap so React Strict Mode remounts share one PKCE
- * exchange and still apply the final UI state from the shared promise.
+ * Single-flight bootstrap so React Strict Mode remounts share one in-flight
+ * PKCE exchange. Completed results are not cached — later remounts re-check
+ * server status (e.g. browser Back after a successful reset).
  */
 export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
   const { code, error, errorDescription } = readUrlAuthParams();
@@ -109,10 +110,19 @@ export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
   })();
 
   inFlight = { key, promise };
+  void promise.finally(() => {
+    if (inFlight?.promise === promise) {
+      inFlight = null;
+    }
+  });
   return promise;
 }
 
-export async function cancelResetBootstrap() {
+export function clearResetBootstrapCache() {
   inFlight = null;
+}
+
+export async function cancelResetBootstrap() {
+  clearResetBootstrapCache();
   await cancelPasswordRecovery();
 }

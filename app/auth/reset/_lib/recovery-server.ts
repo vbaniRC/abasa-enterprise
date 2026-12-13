@@ -13,9 +13,14 @@ import {
 } from "@/app/auth/reset/_lib/password";
 import {
   createRecoveryGrant,
+  grantMatchesCurrentSession,
+  inspectSignedRecoveryGrant,
   resolveRecoverySigningSecret,
   verifyRecoveryGrant,
 } from "@/app/auth/reset/_lib/recovery-grant";
+
+/** Non-signed marker kept only when local sign-out fails after a recovery attempt. */
+const RECOVERY_CONTAINMENT_MARKER = "containment";
 
 function getRequiredEnv(name: string) {
   const value = process.env[name];
@@ -92,14 +97,35 @@ function readRecoveryAuthCookie() {
   return cookies().get(RECOVERY_AUTH_COOKIE)?.value ?? null;
 }
 
-async function safeSignOut(
+/**
+ * Local-scope sign-out only. Returns false when Supabase reports an error so
+ * callers can keep middleware containment (recovery cookie) if needed.
+ * Never uses global scope (avoids revoking unrelated sessions).
+ */
+async function signOutLocal(
   supabase: ReturnType<typeof createAuthServerClient>
-) {
+): Promise<boolean> {
   try {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    return !error;
   } catch {
-    // Best-effort session cleanup.
+    return false;
   }
+}
+
+/**
+ * End the local session, then clear the grant. If sign-out fails, set a
+ * containment cookie so middleware still confines the browser to /auth/reset.
+ */
+async function endRecoverySessionWithContainment(
+  supabase: ReturnType<typeof createAuthServerClient>
+): Promise<void> {
+  const signedOut = await signOutLocal(supabase);
+  if (signedOut) {
+    clearRecoveryAuthCookie();
+    return;
+  }
+  setRecoveryAuthCookie(RECOVERY_CONTAINMENT_MARKER);
 }
 
 /**
@@ -184,16 +210,14 @@ export async function consumeAuthCode(
 
   const identity = await getVerifiedUserAndSessionId(supabase);
   if (identity.ok === false) {
-    clearRecoveryAuthCookie();
-    await safeSignOut(supabase);
+    await endRecoverySessionWithContainment(supabase);
     return { ok: false, message: identity.message };
   }
 
   if (isRecoveryRedirectType(redirectType)) {
     const signingSecret = getRecoverySigningSecretOrNull();
     if (!signingSecret) {
-      clearRecoveryAuthCookie();
-      await safeSignOut(supabase);
+      await endRecoverySessionWithContainment(supabase);
       return {
         ok: false,
         message:
@@ -224,23 +248,25 @@ export type RecoveryStatusResult =
  * current authenticated user and verified session_id.
  *
  * Failed password updates intentionally keep a still-valid grant so the user
- * can retry within the grant TTL without requesting a new email. Success,
- * cancel, logout, login, expiry, and validation failure clear the cookie.
+ * can retry within the grant TTL without requesting a new email.
  *
- * When a recovery cookie is present but no longer valid, the Supabase session
- * is signed out so an abandoned recovery link does not remain a full login.
+ * Invalid grants:
+ * - Matching expired/abandoned recovery for this session → local sign-out,
+ *   then clear cookie (keep cookie if sign-out fails for middleware containment).
+ * - Mismatched / forged grant → clear cookie only (do not revoke current session).
  *
  * Signing + expiry + session binding are not single-use replay protection.
  */
 export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult> {
   const cookieValue = readRecoveryAuthCookie();
   const signingSecret = getRecoverySigningSecretOrNull();
+  const unauthorizedMessage =
+    "This password recovery link is invalid or has expired. Request a new reset email from the login page.";
 
   if (!signingSecret) {
-    clearRecoveryAuthCookie();
     if (cookieValue) {
       const supabase = createAuthServerClient();
-      await safeSignOut(supabase);
+      await endRecoverySessionWithContainment(supabase);
     }
     return {
       authorized: false,
@@ -251,19 +277,20 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
   const supabase = createAuthServerClient();
   const identity = await getVerifiedUserAndSessionId(supabase);
   if (identity.ok === false) {
-    clearRecoveryAuthCookie();
     if (cookieValue) {
-      await safeSignOut(supabase);
+      // No authenticated identity to protect — clear grant only.
+      clearRecoveryAuthCookie();
     }
     return { authorized: false, message: identity.message };
   }
 
   if (!cookieValue) {
-    return {
-      authorized: false,
-      message:
-        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
-    };
+    return { authorized: false, message: unauthorizedMessage };
+  }
+
+  if (cookieValue === RECOVERY_CONTAINMENT_MARKER) {
+    await endRecoverySessionWithContainment(supabase);
+    return { authorized: false, message: unauthorizedMessage };
   }
 
   const verified = verifyRecoveryGrant({
@@ -273,18 +300,31 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
     sessionId: identity.sessionId,
   });
 
-  if (verified.ok === false) {
-    clearRecoveryAuthCookie();
-    // End leftover recovery session when the grant is no longer valid.
-    await safeSignOut(supabase);
-    return {
-      authorized: false,
-      message:
-        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
-    };
+  if (verified.ok === true) {
+    return { authorized: true, userId: identity.userId };
   }
 
-  return { authorized: true, userId: identity.userId };
+  const inspected = inspectSignedRecoveryGrant({
+    token: cookieValue,
+    secret: signingSecret,
+  });
+
+  if (
+    inspected.ok === true &&
+    grantMatchesCurrentSession(
+      inspected.payload,
+      identity.userId,
+      identity.sessionId
+    )
+  ) {
+    // Expired/abandoned grant for this recovery session — end local session.
+    await endRecoverySessionWithContainment(supabase);
+    return { authorized: false, message: unauthorizedMessage };
+  }
+
+  // Forged or other-session grant: drop cookie only; do not sign out.
+  clearRecoveryAuthCookie();
+  return { authorized: false, message: unauthorizedMessage };
 }
 
 /**
@@ -292,9 +332,8 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
  * so an unintended login is not left behind.
  */
 export async function rejectNonRecoverySession(): Promise<void> {
-  clearRecoveryAuthCookie();
   const supabase = createAuthServerClient();
-  await safeSignOut(supabase);
+  await endRecoverySessionWithContainment(supabase);
 }
 
 export type UpdatePasswordResult =
@@ -336,12 +375,11 @@ export async function updatePasswordWithRecovery(input: {
 
   clearRecoveryAuthCookie();
   // Password already changed — never surface sign-out failures as update failure.
-  await safeSignOut(supabase);
+  await signOutLocal(supabase);
   return { ok: true };
 }
 
 export async function cancelPasswordRecovery(): Promise<void> {
-  clearRecoveryAuthCookie();
   const supabase = createAuthServerClient();
-  await safeSignOut(supabase);
+  await endRecoverySessionWithContainment(supabase);
 }
