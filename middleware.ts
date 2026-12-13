@@ -41,6 +41,7 @@ export const config = {
     "/auth/login",
     "/auth/register",
     "/auth/confirm",
-    "/auth/callback"
+    "/auth/callback",
+    "/auth/reset",
   ],
 };
