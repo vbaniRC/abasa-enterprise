@@ -92,18 +92,16 @@ pass("failed password update keeps grant for retry within TTL", () => {
 });
 
 pass("successful password update clears grant and signs out", () => {
-  assert.match(recoveryServer, /clearRecoveryAuthCookie\(\);/);
-  assert.match(recoveryServer, /return \{ ok: true \};/);
   const updateStart = recoveryServer.indexOf(
     "export async function updatePasswordWithRecovery"
   );
   const updateFn = recoveryServer.slice(updateStart);
-  const successIdx = updateFn.lastIndexOf("return { ok: true };");
+  const successIdx = updateFn.indexOf("return { ok: true };");
   const clearIdx = updateFn.lastIndexOf(
     "clearRecoveryAuthCookie();",
     successIdx
   );
-  const signOutIdx = updateFn.lastIndexOf("signOut()", successIdx);
+  const signOutIdx = updateFn.lastIndexOf("safeSignOut", successIdx);
   assert.ok(clearIdx >= 0 && signOutIdx > clearIdx && successIdx > signOutIdx);
 });
 
@@ -128,40 +126,83 @@ pass("failed exchange clears recovery cookie", () => {
   );
 });
 
-pass("missing signing secret fails closed", () => {
+pass("missing signing secret fails closed only for recovery grants", () => {
   assert.match(recoveryServer, /getRecoverySigningSecretOrNull/);
   assert.match(
     recoveryServer,
     /Password recovery is temporarily unavailable/
   );
+  // Non-recovery exchanges must redeem the code before any secret check.
+  const consumeStart = recoveryServer.indexOf(
+    "export async function consumeAuthCode"
+  );
+  const consumeFn = recoveryServer.slice(consumeStart);
+  const exchangeIdx = consumeFn.indexOf("exchangeCodeForSession");
+  const secretIdx = consumeFn.indexOf("getRecoverySigningSecretOrNull");
+  assert.ok(exchangeIdx >= 0);
+  assert.ok(secretIdx > exchangeIdx);
+});
+
+pass("successful update does not fail when signOut throws", () => {
+  assert.match(recoveryServer, /safeSignOut/);
+  assert.match(
+    recoveryServer,
+    /never surface sign-out failures as update failure/
+  );
+});
+
+pass("invalid recovery grant signs out leftover session", () => {
+  assert.match(
+    recoveryServer,
+    /End leftover recovery session when the grant is no longer valid/
+  );
+});
+
+pass("middleware contains recovery sessions to reset flow", () => {
+  assert.match(middleware, /RECOVERY_AUTH_COOKIE/);
+  assert.match(middleware, /\/auth\/reset/);
+});
+
+pass("reset bootstrap uses single-flight helper", () => {
+  assert.match(resetPage, /bootstrapResetPasswordPage/);
+  const bootstrap = readFileSync(
+    resolve("app/auth/reset/_lib/reset-bootstrap.ts"),
+    "utf8"
+  );
+  assert.match(bootstrap, /inFlight/);
+});
+
+pass("callback uses single-flight code exchange", () => {
+  assert.match(callback, /consumeAuthCodeOnce/);
 });
 
 pass("non-recovery exchange on reset rejects leftover session", () => {
-  assert.match(resetPage, /rejectNonRecoverySession/);
+  const bootstrap = readFileSync(
+    resolve("app/auth/reset/_lib/reset-bootstrap.ts"),
+    "utf8"
+  );
+  assert.match(bootstrap, /rejectNonRecoverySession/);
   assert.match(recoveryServer, /rejectNonRecoverySession/);
 });
 
-pass("reset page uses server consumeAuthCode once", () => {
-  assert.match(resetPage, /consumeAuthCode/);
-  assert.match(resetPage, /bootstrappedRef/);
+pass("cancel clears recovery authorization", () => {
+  assert.match(resetPage, /cancelResetBootstrap/);
+  assert.match(recoveryServer, /cancelPasswordRecovery/);
+});
+
+pass("reset page uses server update path and submittedRef", () => {
   assert.match(resetPage, /submittedRef/);
   assert.match(resetPage, /updatePasswordWithRecovery/);
   assert.doesNotMatch(resetPage, /sessionStorage/);
 });
 
 pass("callback exchanges via server and routes recovery to reset", () => {
-  assert.match(callback, /consumeAuthCode/);
   assert.match(callback, /type === "recovery"/);
   assert.match(callback, /\/auth\/reset/);
 });
 
 pass("middleware includes /auth/reset", () => {
   assert.match(middleware, /\/auth\/reset/);
-});
-
-pass("cancel clears recovery authorization", () => {
-  assert.match(resetPage, /cancelPasswordRecovery/);
-  assert.match(recoveryServer, /cancelPasswordRecovery/);
 });
 
 pass("env example documents recovery signing secret only", () => {

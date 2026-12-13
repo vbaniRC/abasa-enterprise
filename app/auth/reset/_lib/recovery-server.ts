@@ -92,6 +92,16 @@ function readRecoveryAuthCookie() {
   return cookies().get(RECOVERY_AUTH_COOKIE)?.value ?? null;
 }
 
+async function safeSignOut(
+  supabase: ReturnType<typeof createAuthServerClient>
+) {
+  try {
+    await supabase.auth.signOut();
+  } catch {
+    // Best-effort session cleanup.
+  }
+}
+
 /**
  * Resolve authenticated user id + verified JWT session_id.
  * Uses getUser() then getClaims() (SDK validates JWT / falls back to getUser).
@@ -142,21 +152,15 @@ export type ConsumeAuthCodeResult =
 /**
  * Server-side PKCE exchange. Sets an httpOnly HMAC-signed recovery grant only
  * when redirectType === "recovery" and a verified session_id is available.
+ *
+ * Non-recovery exchanges (e.g. OAuth callback) do not require the recovery
+ * signing secret and must still redeem the auth code.
  */
 export async function consumeAuthCode(
   code: string
 ): Promise<ConsumeAuthCodeResult> {
   if (!code || typeof code !== "string") {
     return { ok: false, message: "Missing recovery code." };
-  }
-
-  const signingSecret = getRecoverySigningSecretOrNull();
-  if (!signingSecret) {
-    clearRecoveryAuthCookie();
-    return {
-      ok: false,
-      message: "Password recovery is temporarily unavailable. Contact support.",
-    };
   }
 
   const supabase = createAuthServerClient();
@@ -181,11 +185,22 @@ export async function consumeAuthCode(
   const identity = await getVerifiedUserAndSessionId(supabase);
   if (identity.ok === false) {
     clearRecoveryAuthCookie();
-    await supabase.auth.signOut();
+    await safeSignOut(supabase);
     return { ok: false, message: identity.message };
   }
 
   if (isRecoveryRedirectType(redirectType)) {
+    const signingSecret = getRecoverySigningSecretOrNull();
+    if (!signingSecret) {
+      clearRecoveryAuthCookie();
+      await safeSignOut(supabase);
+      return {
+        ok: false,
+        message:
+          "Password recovery is temporarily unavailable. Contact support.",
+      };
+    }
+
     const grant = createRecoveryGrant({
       userId: identity.userId,
       sessionId: identity.sessionId,
@@ -212,14 +227,21 @@ export type RecoveryStatusResult =
  * can retry within the grant TTL without requesting a new email. Success,
  * cancel, logout, login, expiry, and validation failure clear the cookie.
  *
+ * When a recovery cookie is present but no longer valid, the Supabase session
+ * is signed out so an abandoned recovery link does not remain a full login.
+ *
  * Signing + expiry + session binding are not single-use replay protection.
- * After a successful update the session is signed out and the cookie cleared;
- * a copied grant cannot authorize a different session_id.
  */
 export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult> {
+  const cookieValue = readRecoveryAuthCookie();
   const signingSecret = getRecoverySigningSecretOrNull();
+
   if (!signingSecret) {
     clearRecoveryAuthCookie();
+    if (cookieValue) {
+      const supabase = createAuthServerClient();
+      await safeSignOut(supabase);
+    }
     return {
       authorized: false,
       message: "Password recovery is temporarily unavailable. Contact support.",
@@ -230,10 +252,20 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
   const identity = await getVerifiedUserAndSessionId(supabase);
   if (identity.ok === false) {
     clearRecoveryAuthCookie();
+    if (cookieValue) {
+      await safeSignOut(supabase);
+    }
     return { authorized: false, message: identity.message };
   }
 
-  const cookieValue = readRecoveryAuthCookie();
+  if (!cookieValue) {
+    return {
+      authorized: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
   const verified = verifyRecoveryGrant({
     token: cookieValue,
     secret: signingSecret,
@@ -243,6 +275,8 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
 
   if (verified.ok === false) {
     clearRecoveryAuthCookie();
+    // End leftover recovery session when the grant is no longer valid.
+    await safeSignOut(supabase);
     return {
       authorized: false,
       message:
@@ -260,7 +294,7 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
 export async function rejectNonRecoverySession(): Promise<void> {
   clearRecoveryAuthCookie();
   const supabase = createAuthServerClient();
-  await supabase.auth.signOut();
+  await safeSignOut(supabase);
 }
 
 export type UpdatePasswordResult =
@@ -301,12 +335,13 @@ export async function updatePasswordWithRecovery(input: {
   }
 
   clearRecoveryAuthCookie();
-  await supabase.auth.signOut();
+  // Password already changed — never surface sign-out failures as update failure.
+  await safeSignOut(supabase);
   return { ok: true };
 }
 
 export async function cancelPasswordRecovery(): Promise<void> {
   clearRecoveryAuthCookie();
   const supabase = createAuthServerClient();
-  await supabase.auth.signOut();
+  await safeSignOut(supabase);
 }

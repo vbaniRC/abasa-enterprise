@@ -4,38 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 
+import { updatePasswordWithRecovery } from "@/app/auth/reset/actions";
 import {
-  cancelPasswordRecovery,
-  consumeAuthCode,
-  getPasswordRecoveryStatus,
-  rejectNonRecoverySession,
-  updatePasswordWithRecovery,
-} from "@/app/auth/reset/actions";
+  bootstrapResetPasswordPage,
+  cancelResetBootstrap,
+} from "@/app/auth/reset/_lib/reset-bootstrap";
 import {
-  evaluateRecoveryGate,
   getPasswordRequirements,
   isPasswordStrongEnough,
   passwordsMatch,
 } from "@/app/auth/reset/_lib/password";
 
 type PageStatus = "loading" | "ready" | "invalid" | "success";
-
-function readUrlAuthParams() {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    code: params.get("code"),
-    error: params.get("error"),
-    errorDescription: params.get("error_description"),
-  };
-}
-
-function clearRecoveryQueryParams() {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("code");
-  url.searchParams.delete("error");
-  url.searchParams.delete("error_description");
-  window.history.replaceState({}, document.title, url.pathname);
-}
 
 export default function ResetPasswordPage() {
   const [status, setStatus] = useState<PageStatus>("loading");
@@ -48,7 +28,6 @@ export default function ResetPasswordPage() {
   const [capsLock, setCapsLock] = useState(false);
 
   const submittedRef = useRef(false);
-  const bootstrappedRef = useRef(false);
 
   const requirements = useMemo(
     () => getPasswordRequirements(password),
@@ -56,77 +35,15 @@ export default function ResetPasswordPage() {
   );
 
   useEffect(() => {
-    if (bootstrappedRef.current) {
-      return;
-    }
-    bootstrappedRef.current = true;
-
     let cancelled = false;
 
     async function bootstrap() {
-      try {
-        const { code, error, errorDescription } = readUrlAuthParams();
-        let exchangeErrorMessage: string | null = null;
-        let serverRecoveryAuthorized = false;
-
-        if (code) {
-          const result = await consumeAuthCode(code);
-          clearRecoveryQueryParams();
-
-          if (result.ok === false) {
-            exchangeErrorMessage = result.message;
-          } else if (result.type === "recovery") {
-            serverRecoveryAuthorized = true;
-          } else {
-            await rejectNonRecoverySession();
-            exchangeErrorMessage =
-              "This link is not a valid password recovery link.";
-          }
-        } else {
-          const statusResult = await getPasswordRecoveryStatus();
-          serverRecoveryAuthorized = statusResult.authorized;
-          if (statusResult.authorized === false) {
-            exchangeErrorMessage = statusResult.message;
-          }
-        }
-
-        if (cancelled) {
-          return;
-        }
-
-        const gate = evaluateRecoveryGate({
-          urlError: error,
-          urlErrorDescription: errorDescription,
-          hasRecoveryCode: Boolean(code) && !exchangeErrorMessage && !serverRecoveryAuthorized,
-          serverRecoveryAuthorized,
-          exchangeErrorMessage:
-            serverRecoveryAuthorized ? null : exchangeErrorMessage,
-        });
-
-        if (gate.status === "authorized") {
-          setStatus("ready");
-          setGateMessage("");
-          return;
-        }
-
-        if (gate.status === "pending") {
-          setStatus("invalid");
-          setGateMessage(
-            "Unable to complete password recovery. Request a new reset email."
-          );
-          return;
-        }
-
-        setStatus("invalid");
-        setGateMessage(gate.message);
-      } catch {
-        if (!cancelled) {
-          setStatus("invalid");
-          setGateMessage(
-            "Unable to start password recovery. Request a new reset email from the login page."
-          );
-        }
+      const result = await bootstrapResetPasswordPage();
+      if (cancelled) {
+        return;
       }
+      setStatus(result.status);
+      setGateMessage(result.gateMessage);
     }
 
     void bootstrap();
@@ -184,7 +101,7 @@ export default function ResetPasswordPage() {
 
   async function handleCancel() {
     try {
-      await cancelPasswordRecovery();
+      await cancelResetBootstrap();
     } catch {
       // Best-effort cleanup.
     }

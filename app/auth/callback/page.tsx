@@ -1,28 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { consumeAuthCode } from "@/app/auth/reset/actions";
+import { consumeAuthCodeOnce } from "@/app/auth/reset/_lib/consume-code-once";
 
 /**
  * Minimal auth callback for PKCE redirects.
- * Exchanges the code once on the server. Recovery hops continue to /auth/reset
- * with an httpOnly recovery cookie; other sessions go to the dashboard.
+ * Exchanges the code once on the server (single-flight). Recovery hops continue
+ * to /auth/reset with an httpOnly recovery cookie; other sessions go to the
+ * dashboard.
  */
 export default function CallbackPage() {
   const router = useRouter();
   const [message, setMessage] = useState("Processing authentication…");
   const [failed, setFailed] = useState(false);
-  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (startedRef.current) {
-      return;
-    }
-    startedRef.current = true;
-
     let cancelled = false;
 
     async function handleCallback() {
@@ -51,13 +46,17 @@ export default function CallbackPage() {
           return;
         }
 
-        const result = await consumeAuthCode(code);
+        const result = await consumeAuthCodeOnce(code);
 
         if (result.ok === false) {
           if (!cancelled) {
             setFailed(true);
             setMessage(result.message);
           }
+          return;
+        }
+
+        if (cancelled) {
           return;
         }
 
