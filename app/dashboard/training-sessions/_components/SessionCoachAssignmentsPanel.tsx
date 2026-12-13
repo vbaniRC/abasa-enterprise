@@ -1,0 +1,162 @@
+"use client";
+
+import { useState, useTransition } from "react";
+
+import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  assignTrainingSessionCoachAction,
+  revokeTrainingSessionCoachAction,
+} from "@/app/dashboard/training-sessions/_lib/actions";
+import type {
+  SessionCoachAssignmentRow,
+  SessionCoachCandidate,
+} from "@/app/dashboard/training-sessions/_lib/data";
+
+type SessionCoachAssignmentsPanelProps = {
+  sessionId: string;
+  assignments: SessionCoachAssignmentRow[];
+  candidates: SessionCoachCandidate[];
+};
+
+export function SessionCoachAssignmentsPanel({
+  sessionId,
+  assignments,
+  candidates,
+}: SessionCoachAssignmentsPanelProps) {
+  const [selectedProfileId, setSelectedProfileId] = useState(
+    candidates[0]?.id ?? ""
+  );
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const active = assignments.filter((row) => !row.revoked_at);
+  const history = assignments.filter((row) => row.revoked_at);
+
+  function onAssign() {
+    if (!selectedProfileId) {
+      setError("Select a coach profile to assign.");
+      return;
+    }
+
+    setError(null);
+    setMessage(null);
+    startTransition(async () => {
+      const result = await assignTrainingSessionCoachAction(
+        sessionId,
+        selectedProfileId
+      );
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setMessage(result.message);
+    });
+  }
+
+  function onRevoke(assignmentId: string) {
+    setError(null);
+    setMessage(null);
+    startTransition(async () => {
+      const result = await revokeTrainingSessionCoachAction(
+        sessionId,
+        assignmentId
+      );
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setMessage(result.message);
+    });
+  }
+
+  return (
+    <div className="space-y-5">
+      {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
+      {message ? <ModuleAlert tone="success">{message}</ModuleAlert> : null}
+
+      <div className="space-y-3">
+        <p className="text-sm font-semibold text-heading">Active coaches</p>
+        {active.length === 0 ? (
+          <p className="text-sm text-content-muted">
+            No active coach assignments on this session.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {active.map((row) => (
+              <li
+                key={row.id}
+                className="flex flex-col gap-2 rounded-2xl border border-panel p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-sm font-medium text-heading">
+                    {row.full_name || "Coach"}
+                  </p>
+                  <p className="text-xs text-content-subtle">{row.email || "—"}</p>
+                </div>
+                <button
+                  type="button"
+                  className={ui.btnSecondary}
+                  disabled={isPending}
+                  onClick={() => onRevoke(row.id)}
+                >
+                  Revoke
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <p className="text-sm font-semibold text-heading">Add coach</p>
+        {candidates.length === 0 ? (
+          <p className="text-sm text-content-muted">
+            No available same-club coach profiles to assign.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <select
+              className={ui.input}
+              value={selectedProfileId}
+              onChange={(event) => setSelectedProfileId(event.target.value)}
+              disabled={isPending}
+            >
+              {candidates.map((coach) => (
+                <option key={coach.id} value={coach.id}>
+                  {coach.full_name || coach.email || coach.id}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={ui.btnPrimary}
+              disabled={isPending || !selectedProfileId}
+              onClick={onAssign}
+            >
+              Assign
+            </button>
+          </div>
+        )}
+      </div>
+
+      {history.length > 0 ? (
+        <div className="space-y-3">
+          <p className="text-sm font-semibold text-heading">Assignment history</p>
+          <ul className="space-y-2 text-sm text-content-muted">
+            {history.map((row) => (
+              <li key={row.id}>
+                {row.full_name || "Coach"} · revoked{" "}
+                {row.revoked_at
+                  ? new Date(row.revoked_at).toLocaleString("hr-HR", {
+                      timeZone: "Europe/Zagreb",
+                    })
+                  : "—"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}

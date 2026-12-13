@@ -8,6 +8,7 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { SessionAttendancePanel } from "@/app/dashboard/training-sessions/_components/SessionAttendancePanel";
+import { SessionCoachAssignmentsPanel } from "@/app/dashboard/training-sessions/_components/SessionCoachAssignmentsPanel";
 import { SessionNotesForm } from "@/app/dashboard/training-sessions/_components/SessionNotesForm";
 import { SessionRosterPanel } from "@/app/dashboard/training-sessions/_components/SessionRosterPanel";
 import { SessionStatusActions } from "@/app/dashboard/training-sessions/_components/SessionStatusActions";
@@ -15,9 +16,12 @@ import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/dat
 import {
   canManageTrainingSessions,
   getClubTrainingSessionById,
+  getSessionCoachAssignments,
   getTrainingSessionAttendance,
   getTrainingSessionRoster,
   isValidTrainingSessionId,
+  type SessionCoachAssignmentRow,
+  type SessionCoachCandidate,
 } from "@/app/dashboard/training-sessions/_lib/data";
 import type {
   TrainingSessionAttendanceState,
@@ -57,6 +61,8 @@ export default async function TrainingSessionDetailsPage({
   let session: TrainingSessionDetail | null = null;
   let roster: TrainingSessionRosterState | null = null;
   let attendance: TrainingSessionAttendanceState | null = null;
+  let assignments: SessionCoachAssignmentRow[] = [];
+  let candidates: SessionCoachCandidate[] = [];
   let canManage = false;
   let loadError: string | null = null;
 
@@ -64,14 +70,18 @@ export default async function TrainingSessionDetailsPage({
     const result = await getClubTrainingSessionById(params.id);
     session = result?.session ?? null;
     if (session) {
-      const [rosterResult, attendanceResult, manageResult] = await Promise.all([
-        getTrainingSessionRoster(params.id),
-        getTrainingSessionAttendance(params.id),
-        canManageTrainingSessions(),
-      ]);
+      const [rosterResult, attendanceResult, manageResult, coachResult] =
+        await Promise.all([
+          getTrainingSessionRoster(params.id),
+          getTrainingSessionAttendance(params.id),
+          canManageTrainingSessions(),
+          getSessionCoachAssignments(params.id),
+        ]);
       roster = rosterResult;
       attendance = attendanceResult;
       canManage = manageResult;
+      assignments = coachResult?.assignments ?? [];
+      candidates = coachResult?.candidates ?? [];
     }
   } catch {
     loadError = "Unable to load this training session.";
@@ -200,6 +210,19 @@ export default async function TrainingSessionDetailsPage({
             sessionId={session.id}
             attendance={attendance}
             canManage={canManage}
+          />
+        </ModuleCard>
+      ) : null}
+
+      {session && canManage ? (
+        <ModuleCard
+          title="Assigned Coaches"
+          description="Manager-controlled session assignments. History is preserved on revoke."
+        >
+          <SessionCoachAssignmentsPanel
+            sessionId={session.id}
+            assignments={assignments}
+            candidates={candidates}
           />
         </ModuleCard>
       ) : null}

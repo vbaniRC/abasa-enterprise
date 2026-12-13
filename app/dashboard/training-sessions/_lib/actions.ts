@@ -733,6 +733,92 @@ export async function saveTrainingSessionAttendanceAction(
     scheduleId: existing.schedule_id ?? undefined,
   });
   revalidatePath("/dashboard/attendance");
+  revalidatePath("/dashboard/my-training-sessions");
+  revalidatePath(`/dashboard/my-training-sessions/${parsedId.data}`);
 
   return { ok: true, message: mapped.message };
+}
+
+const profileIdSchema = z.string().uuid("Invalid coach profile.");
+const assignmentIdSchema = z.string().uuid("Invalid assignment.");
+
+export async function assignTrainingSessionCoachAction(
+  sessionId: string,
+  profileId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedSession = sessionIdSchema.safeParse(sessionId);
+  const parsedProfile = profileIdSchema.safeParse(profileId);
+  if (!parsedSession.success || !parsedProfile.success) {
+    return { ok: false, message: "Invalid session or coach profile." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc("assign_training_session_coach", {
+    p_session_id: parsedSession.data,
+    p_profile_id: parsedProfile.data,
+  } as never);
+
+  if (error) {
+    console.error("[training-sessions] assign coach rpc failed", {
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to assign coach." };
+  }
+
+  const payload = data as { ok?: boolean; code?: string; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to assign coach.",
+    };
+  }
+
+  revalidatePath(`/dashboard/training-sessions/${parsedSession.data}`);
+  revalidatePath("/dashboard/my-training-sessions");
+  return { ok: true, message: "Coach assigned to this session." };
+}
+
+export async function revokeTrainingSessionCoachAction(
+  sessionId: string,
+  assignmentId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedSession = sessionIdSchema.safeParse(sessionId);
+  const parsedAssignment = assignmentIdSchema.safeParse(assignmentId);
+  if (!parsedSession.success || !parsedAssignment.success) {
+    return { ok: false, message: "Invalid session or assignment." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc("revoke_training_session_coach", {
+    p_assignment_id: parsedAssignment.data,
+  } as never);
+
+  if (error) {
+    console.error("[training-sessions] revoke coach rpc failed", {
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to revoke coach assignment." };
+  }
+
+  const payload = data as { ok?: boolean; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to revoke coach assignment.",
+    };
+  }
+
+  revalidatePath(`/dashboard/training-sessions/${parsedSession.data}`);
+  revalidatePath("/dashboard/my-training-sessions");
+  return { ok: true, message: "Coach assignment revoked." };
 }

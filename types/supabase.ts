@@ -148,6 +148,7 @@ export type Database = {
           last_name: string
           oib: string | null
           phone: string | null
+          profile_id: string | null
         }
         Insert: {
           active?: boolean
@@ -161,6 +162,7 @@ export type Database = {
           last_name: string
           oib?: string | null
           phone?: string | null
+          profile_id?: string | null
         }
         Update: {
           active?: boolean
@@ -174,10 +176,70 @@ export type Database = {
           last_name?: string
           oib?: string | null
           phone?: string | null
+          profile_id?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "coaches_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "coaches_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      training_session_coaches: {
+        Row: {
+          id: string
+          session_id: string
+          profile_id: string | null
+          club_id: string
+          assigned_by_profile_id: string | null
+          assigned_at: string
+          revoked_at: string | null
+        }
+        Insert: {
+          id?: string
+          session_id: string
+          profile_id?: string | null
+          club_id: string
+          assigned_by_profile_id?: string | null
+          assigned_at?: string
+          revoked_at?: string | null
+        }
+        Update: {
+          id?: string
+          session_id?: string
+          profile_id?: string | null
+          club_id?: string
+          assigned_by_profile_id?: string | null
+          assigned_at?: string
+          revoked_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "training_session_coaches_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "training_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_coaches_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "training_session_coaches_club_id_fkey"
             columns: ["club_id"]
             isOneToOne: false
             referencedRelation: "club"
@@ -1053,6 +1115,22 @@ export type Database = {
       }
       save_training_session_attendance: {
         Args: { p_session_id: string; p_marks: Json }
+        Returns: Json
+      }
+      assign_training_session_coach: {
+        Args: { p_session_id: string; p_profile_id: string }
+        Returns: Json
+      }
+      revoke_training_session_coach: {
+        Args: { p_assignment_id: string }
+        Returns: Json
+      }
+      link_hr_coach_profile: {
+        Args: { p_coach_id: string; p_profile_id: string }
+        Returns: Json
+      }
+      get_assigned_session_roster_attendance: {
+        Args: { p_session_id: string }
         Returns: Json
       }
     }

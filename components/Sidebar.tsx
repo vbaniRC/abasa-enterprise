@@ -51,6 +51,12 @@ export const ALL_SIDEBAR_LINKS: SidebarLink[] = [
     href: "/dashboard/training-sessions",
     icon: CalendarClock,
   },
+  {
+    key: "my-training-sessions",
+    name: "My Training Sessions",
+    href: "/dashboard/my-training-sessions",
+    icon: CalendarClock,
+  },
   { key: "coaches", name: "Coaches", href: "/dashboard/coaches", icon: BadgeCheck },
   { key: "attendance", name: "Attendance", href: "/dashboard/attendance", icon: CalendarCheck },
   { key: "payments", name: "Payments", href: "/dashboard/payments", icon: CreditCard },

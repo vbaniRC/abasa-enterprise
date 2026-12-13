@@ -40,9 +40,9 @@ pass("manager nav includes coaches and attendance", () => {
   assert.ok(!keys.includes("access"));
 });
 
-pass("coach nav is access + logout only", () => {
+pass("coach nav includes my training sessions", () => {
   const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
-  assert.deepEqual(keys, ["access", "logout"]);
+  assert.deepEqual(keys, ["my-training-sessions", "access", "logout"]);
 });
 
 pass("parent/member nav excludes manager modules", () => {
@@ -57,10 +57,13 @@ pass("parent/member nav excludes manager modules", () => {
   }
 });
 
-pass("helpers do not encode coach assignment or attendance write access", () => {
+pass("coach nav excludes manager attendance and training-sessions modules", () => {
   const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
-  assert.ok(!keys.includes("my-training-sessions" as never));
+  assert.ok(keys.includes("my-training-sessions"));
   assert.ok(!keys.includes("attendance"));
+  assert.ok(!keys.includes("training-sessions"));
+  assert.ok(!keys.includes("coaches"));
+  assert.ok(!keys.includes("payments"));
 });
 
 pass("manager without club is still allowed by role gate", () => {
