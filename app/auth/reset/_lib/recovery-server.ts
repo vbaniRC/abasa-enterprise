@@ -12,6 +12,11 @@ import {
   passwordsMatch,
 } from "@/app/auth/reset/_lib/password";
 import {
+  collectSupabaseAuthCookieNames,
+  expiredSupabaseAuthCookie,
+  resolveSupabaseAuthStorageKey,
+} from "@/app/auth/reset/_lib/recovery-auth-cookies";
+import {
   createRecoveryGrant,
   grantMatchesCurrentSession,
   inspectSignedRecoveryGrant,
@@ -110,45 +115,47 @@ async function signOutLocal(
 }
 
 /**
- * Best-effort removal of Supabase SSR auth cookies when signOut fails, so a
- * recovery attempt cannot remain a normal login after the grant is cleared.
+ * Expire local Supabase SSR auth cookies (base key + chunks).
+ *
+ * Always runs after local signOut for containment: a successful signOut can
+ * still leave Set-Cookie values from the same request (e.g. PKCE exchange) or
+ * chunked `sb-*-auth-token.N` names that deleteChunks never saw via get().
+ * Does not revoke sessions on other browsers/devices.
  */
 function clearSupabaseAuthCookies() {
   const cookieStore = cookies();
-  for (const cookie of cookieStore.getAll()) {
-    if (
-      /^sb-.*-auth-token(\.\d+)?$/.test(cookie.name) ||
-      cookie.name.includes("-auth-token.")
-    ) {
-      try {
-        cookieStore.set({
-          name: cookie.name,
-          value: "",
-          httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
-          path: "/",
-          maxAge: 0,
-        });
-      } catch {
-        // Best-effort cookie purge.
-      }
+  const storageKey = resolveSupabaseAuthStorageKey(
+    process.env.NEXT_PUBLIC_SUPABASE_URL
+  );
+  const existingNames = cookieStore.getAll().map((cookie) => cookie.name);
+  const names = collectSupabaseAuthCookieNames({
+    storageKey,
+    existingNames,
+  });
+
+  for (const name of names) {
+    try {
+      cookieStore.set({
+        ...expiredSupabaseAuthCookie(name),
+        secure: process.env.NODE_ENV === "production",
+      });
+    } catch {
+      // Best-effort cookie purge (Server Component contexts may throw).
     }
   }
 }
 
 /**
  * End the local recovery session and clear the grant cookie.
- * If signOut fails, force-clear Supabase auth cookies, then clear the grant.
- * Do not leave a short-lived containment marker that can expire before the session.
+ * Always purge auth cookies after local signOut (success or failure) so
+ * clearing the grant cannot leave a usable Dashboard login behind.
+ * Local scope only — does not revoke other devices.
  */
 async function endRecoverySessionWithContainment(
   supabase: ReturnType<typeof createAuthServerClient>
 ): Promise<void> {
-  const signedOut = await signOutLocal(supabase);
-  if (!signedOut) {
-    clearSupabaseAuthCookies();
-  }
+  await signOutLocal(supabase);
+  clearSupabaseAuthCookies();
   clearRecoveryAuthCookie();
 }
 
@@ -395,7 +402,9 @@ export async function updatePasswordWithRecovery(input: {
 
   clearRecoveryAuthCookie();
   // Password already changed — never surface sign-out failures as update failure.
+  // Always purge local auth cookies so a lingering SSR session cannot open Dashboard.
   await signOutLocal(supabase);
+  clearSupabaseAuthCookies();
   return { ok: true };
 }
 

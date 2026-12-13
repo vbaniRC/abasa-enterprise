@@ -163,12 +163,72 @@ pass("matching expired grant ends local session; mismatched clears cookie only",
   assert.match(recoveryServer, /clearSupabaseAuthCookies/);
   assert.match(
     recoveryServer,
-    /Do not leave a short-lived containment marker/
-  );
-  assert.match(
-    recoveryServer,
     /Cookie present but claims\/session_id unavailable/
   );
+});
+
+pass("containment always purges auth cookies after local signOut", () => {
+  const start = recoveryServer.indexOf(
+    "async function endRecoverySessionWithContainment"
+  );
+  assert.ok(start >= 0);
+  const fn = recoveryServer.slice(
+    start,
+    recoveryServer.indexOf(
+      "async function getVerifiedUserAndSessionId",
+      start
+    )
+  );
+  assert.match(fn, /await signOutLocal\(supabase\)/);
+  assert.match(fn, /clearSupabaseAuthCookies\(\)/);
+  assert.match(fn, /clearRecoveryAuthCookie\(\)/);
+  // Must not gate purge on signOut failure only.
+  assert.doesNotMatch(
+    fn,
+    /if\s*\(\s*!?\s*signedOut\s*\)\s*\{\s*clearSupabaseAuthCookies/
+  );
+  const signOutIdx = fn.indexOf("await signOutLocal");
+  const purgeIdx = fn.indexOf("clearSupabaseAuthCookies()");
+  const grantIdx = fn.indexOf("clearRecoveryAuthCookie()");
+  assert.ok(signOutIdx >= 0 && purgeIdx > signOutIdx && grantIdx > purgeIdx);
+});
+
+pass("auth cookie purge uses SSR storage key + chunk helpers", () => {
+  assert.match(recoveryServer, /collectSupabaseAuthCookieNames/);
+  assert.match(recoveryServer, /resolveSupabaseAuthStorageKey/);
+  assert.match(recoveryServer, /expiredSupabaseAuthCookie/);
+  const cookieHelper = readFileSync(
+    resolve("app/auth/reset/_lib/recovery-auth-cookies.ts"),
+    "utf8"
+  );
+  assert.match(cookieHelper, /SUPABASE_AUTH_COOKIE_CHUNK_SCAN/);
+  assert.match(cookieHelper, /sb-\$\{projectRef\}-auth-token/);
+});
+
+pass("local scope only — other-device sessions unaffected", () => {
+  assert.match(recoveryServer, /scope:\s*["']local["']/);
+  assert.doesNotMatch(recoveryServer, /scope:\s*["']global["']/);
+});
+
+pass("middleware does not rely solely on grant after containment purge", () => {
+  // Middleware still gates on grant while present; after containment both
+  // grant and auth cookies are cleared so Dashboard has no session.
+  assert.match(middleware, /RECOVERY_AUTH_COOKIE/);
+  assert.match(recoveryServer, /clearSupabaseAuthCookies/);
+});
+
+pass("successful update also purges local auth cookies", () => {
+  const updateStart = recoveryServer.indexOf(
+    "export async function updatePasswordWithRecovery"
+  );
+  const updateFn = recoveryServer.slice(updateStart);
+  const successIdx = updateFn.indexOf("return { ok: true };");
+  const successBlock = updateFn.slice(
+    updateFn.lastIndexOf("clearRecoveryAuthCookie();", successIdx),
+    successIdx
+  );
+  assert.match(successBlock, /signOutLocal/);
+  assert.match(successBlock, /clearSupabaseAuthCookies/);
 });
 
 pass("bootstrap cache clears after settle", () => {
