@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { clearPasswordRecoveryAuthorization } from "@/app/auth/reset/actions";
 import { createClient } from "@/utils/supabase/client";
 
 export default function LoginPage() {
@@ -28,6 +29,12 @@ export default function LoginPage() {
     if (error) {
       setError(error.message);
       return;
+    }
+
+    try {
+      await clearPasswordRecoveryAuthorization();
+    } catch {
+      // Best-effort: session fingerprint binding still rejects stale cookies.
     }
 
     router.push("/dashboard");
