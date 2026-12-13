@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { clearPasswordRecoveryAuthorization } from "@/app/auth/reset/actions";
 import { supabase } from "@/lib/supabase";
 
 export default function LogoutPage() {
@@ -11,6 +12,11 @@ export default function LogoutPage() {
 
   useEffect(() => {
     async function logout() {
+      try {
+        await clearPasswordRecoveryAuthorization();
+      } catch {
+        // Best-effort recovery cookie cleanup.
+      }
       await supabase.auth.signOut();
       router.push("/login");
     }

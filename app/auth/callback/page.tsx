@@ -1,23 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { createRecoveryBrowserClient } from "@/app/auth/reset/_lib/recovery-client";
-import { RECOVERY_SESSION_MARKER_KEY } from "@/app/auth/reset/_lib/password";
+import { consumeAuthCode } from "@/app/auth/reset/actions";
 
 /**
  * Minimal auth callback for PKCE redirects.
- * Password recovery is normally redirected to /auth/reset; this page still
- * completes a recovery code exchange if a recovery link lands here first.
+ * Exchanges the code once on the server. Recovery hops continue to /auth/reset
+ * with an httpOnly recovery cookie; other sessions go to the dashboard.
  */
 export default function CallbackPage() {
   const router = useRouter();
   const [message, setMessage] = useState("Processing authentication…");
   const [failed, setFailed] = useState(false);
+  const startedRef = useRef(false);
 
   useEffect(() => {
+    if (startedRef.current) {
+      return;
+    }
+    startedRef.current = true;
+
     let cancelled = false;
 
     async function handleCallback() {
@@ -46,33 +51,17 @@ export default function CallbackPage() {
           return;
         }
 
-        const supabase = createRecoveryBrowserClient();
-        const { data, error: exchangeError } =
-          await supabase.auth.exchangeCodeForSession(code);
+        const result = await consumeAuthCode(code);
 
-        if (exchangeError) {
+        if (result.ok === false) {
           if (!cancelled) {
             setFailed(true);
-            setMessage(
-              exchangeError.message ||
-                "Unable to complete authentication. Request a new link."
-            );
+            setMessage(result.message);
           }
           return;
         }
 
-        const redirectType =
-          typeof (data as { redirectType?: string | null } | null)
-            ?.redirectType === "string"
-            ? ((data as { redirectType?: string | null }).redirectType ?? null)
-            : null;
-
-        if (redirectType === "recovery") {
-          try {
-            sessionStorage.setItem(RECOVERY_SESSION_MARKER_KEY, "1");
-          } catch {
-            // ignore
-          }
+        if (result.type === "recovery") {
           router.replace("/auth/reset");
           return;
         }

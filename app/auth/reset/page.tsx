@@ -4,9 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 
-import { createRecoveryBrowserClient } from "@/app/auth/reset/_lib/recovery-client";
 import {
-  RECOVERY_SESSION_MARKER_KEY,
+  cancelPasswordRecovery,
+  consumeAuthCode,
+  getPasswordRecoveryStatus,
+  rejectNonRecoverySession,
+  updatePasswordWithRecovery,
+} from "@/app/auth/reset/actions";
+import {
   evaluateRecoveryGate,
   getPasswordRequirements,
   isPasswordStrongEnough,
@@ -14,7 +19,6 @@ import {
 } from "@/app/auth/reset/_lib/password";
 
 type PageStatus = "loading" | "ready" | "invalid" | "success";
-type RecoveryClient = ReturnType<typeof createRecoveryBrowserClient>;
 
 function readUrlAuthParams() {
   const params = new URLSearchParams(window.location.search);
@@ -43,9 +47,8 @@ export default function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
 
-  const clientRef = useRef<RecoveryClient | null>(null);
   const submittedRef = useRef(false);
-  const recoveryEventRef = useRef(false);
+  const bootstrappedRef = useRef(false);
 
   const requirements = useMemo(
     () => getPasswordRequirements(password),
@@ -53,86 +56,52 @@ export default function ResetPasswordPage() {
   );
 
   useEffect(() => {
+    if (bootstrappedRef.current) {
+      return;
+    }
+    bootstrappedRef.current = true;
+
     let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
 
     async function bootstrap() {
       try {
-        const supabase = createRecoveryBrowserClient();
-        clientRef.current = supabase;
-
-        const {
-          data: { subscription },
-        } = supabase.auth.onAuthStateChange((event) => {
-          if (event === "PASSWORD_RECOVERY") {
-            recoveryEventRef.current = true;
-            try {
-              sessionStorage.setItem(RECOVERY_SESSION_MARKER_KEY, "1");
-            } catch {
-              // sessionStorage may be unavailable; event flag still authorizes.
-            }
-            if (!cancelled) {
-              setStatus("ready");
-              setGateMessage("");
-            }
-          }
-        });
-        unsubscribe = () => subscription.unsubscribe();
-
         const { code, error, errorDescription } = readUrlAuthParams();
         let exchangeErrorMessage: string | null = null;
-        let redirectType: string | null = null;
+        let serverRecoveryAuthorized = false;
 
         if (code) {
-          const { data, error: exchangeError } =
-            await supabase.auth.exchangeCodeForSession(code);
-
-          if (exchangeError) {
-            exchangeErrorMessage =
-              exchangeError.message ||
-              "This password recovery link is invalid or has already been used.";
-          } else {
-            redirectType =
-              typeof (data as { redirectType?: string | null } | null)
-                ?.redirectType === "string"
-                ? ((data as { redirectType?: string | null }).redirectType ??
-                  null)
-                : null;
-
-            if (redirectType === "recovery") {
-              recoveryEventRef.current = true;
-              try {
-                sessionStorage.setItem(RECOVERY_SESSION_MARKER_KEY, "1");
-              } catch {
-                // ignore
-              }
-            }
-          }
-
+          const result = await consumeAuthCode(code);
           clearRecoveryQueryParams();
+
+          if (result.ok === false) {
+            exchangeErrorMessage = result.message;
+          } else if (result.type === "recovery") {
+            serverRecoveryAuthorized = true;
+          } else {
+            await rejectNonRecoverySession();
+            exchangeErrorMessage =
+              "This link is not a valid password recovery link.";
+          }
+        } else {
+          const statusResult = await getPasswordRecoveryStatus();
+          serverRecoveryAuthorized = statusResult.authorized;
+          if (statusResult.authorized === false) {
+            exchangeErrorMessage = statusResult.message;
+          }
         }
 
-        let recoveryMarkerPresent = false;
-        try {
-          recoveryMarkerPresent =
-            sessionStorage.getItem(RECOVERY_SESSION_MARKER_KEY) === "1";
-        } catch {
-          recoveryMarkerPresent = false;
+        if (cancelled) {
+          return;
         }
 
         const gate = evaluateRecoveryGate({
           urlError: error,
           urlErrorDescription: errorDescription,
-          hasRecoveryCode: Boolean(code),
-          exchangeErrorMessage,
-          redirectType,
-          passwordRecoveryEventReceived: recoveryEventRef.current,
-          recoveryMarkerPresent,
+          hasRecoveryCode: Boolean(code) && !exchangeErrorMessage && !serverRecoveryAuthorized,
+          serverRecoveryAuthorized,
+          exchangeErrorMessage:
+            serverRecoveryAuthorized ? null : exchangeErrorMessage,
         });
-
-        if (cancelled) {
-          return;
-        }
 
         if (gate.status === "authorized") {
           setStatus("ready");
@@ -140,38 +109,16 @@ export default function ResetPasswordPage() {
           return;
         }
 
-        if (gate.status === "invalid") {
+        if (gate.status === "pending") {
           setStatus("invalid");
-          setGateMessage(gate.message);
+          setGateMessage(
+            "Unable to complete password recovery. Request a new reset email."
+          );
           return;
         }
 
-        // Code present but redirectType not yet resolved via event — brief wait.
-        window.setTimeout(() => {
-          if (cancelled || recoveryEventRef.current) {
-            return;
-          }
-          const lateGate = evaluateRecoveryGate({
-            urlError: error,
-            urlErrorDescription: errorDescription,
-            hasRecoveryCode: false,
-            exchangeErrorMessage,
-            redirectType,
-            passwordRecoveryEventReceived: recoveryEventRef.current,
-            recoveryMarkerPresent,
-          });
-          if (lateGate.status === "authorized") {
-            setStatus("ready");
-            setGateMessage("");
-            return;
-          }
-          setStatus("invalid");
-          setGateMessage(
-            lateGate.status === "invalid"
-              ? lateGate.message
-              : "This password recovery link is invalid or has expired."
-          );
-        }, 250);
+        setStatus("invalid");
+        setGateMessage(gate.message);
       } catch {
         if (!cancelled) {
           setStatus("invalid");
@@ -186,7 +133,6 @@ export default function ResetPasswordPage() {
 
     return () => {
       cancelled = true;
-      unsubscribe?.();
     };
   }, []);
 
@@ -208,54 +154,39 @@ export default function ResetPasswordPage() {
       return;
     }
 
-    const supabase = clientRef.current;
-    if (!supabase) {
-      setFormError("Recovery session is not ready. Open a fresh reset link.");
-      return;
-    }
-
-    let recoveryMarkerPresent = false;
-    try {
-      recoveryMarkerPresent =
-        sessionStorage.getItem(RECOVERY_SESSION_MARKER_KEY) === "1";
-    } catch {
-      recoveryMarkerPresent = false;
-    }
-
-    if (!recoveryEventRef.current && !recoveryMarkerPresent) {
-      setStatus("invalid");
-      setGateMessage(
-        "This password recovery link is invalid or has expired. Request a new reset email from the login page."
-      );
-      return;
-    }
-
     submittedRef.current = true;
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.updateUser({ password });
+      const result = await updatePasswordWithRecovery({
+        password,
+        confirmPassword,
+      });
 
-      if (error) {
+      if (result.ok === false) {
         submittedRef.current = false;
-        setFormError(error.message || "Unable to update password.");
-        setSubmitting(false);
+        setFormError(result.message);
+        if (/invalid or has expired/i.test(result.message)) {
+          setStatus("invalid");
+          setGateMessage(result.message);
+        }
         return;
       }
 
-      try {
-        sessionStorage.removeItem(RECOVERY_SESSION_MARKER_KEY);
-      } catch {
-        // ignore
-      }
-
-      await supabase.auth.signOut();
       setStatus("success");
     } catch {
       submittedRef.current = false;
       setFormError("Unable to update password. Please try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleCancel() {
+    try {
+      await cancelPasswordRecovery();
+    } catch {
+      // Best-effort cleanup.
     }
   }
 
@@ -273,6 +204,9 @@ export default function ResetPasswordPage() {
             <p className="text-red-500 text-sm">{gateMessage}</p>
             <Link
               href="/auth/login"
+              onClick={() => {
+                void handleCancel();
+              }}
               className="inline-flex w-full items-center justify-center rounded-md bg-white px-3 py-2 text-sm font-medium text-black hover:bg-gray-200 transition"
             >
               Back to login
@@ -379,6 +313,9 @@ export default function ResetPasswordPage() {
 
             <Link
               href="/auth/login"
+              onClick={() => {
+                void handleCancel();
+              }}
               className="block text-center text-gray-400 text-sm hover:text-white transition underline-offset-2 hover:underline"
             >
               Back to login
