@@ -20,7 +20,7 @@ export function passwordsMatch(password: string, confirmPassword: string): boole
   return password.length > 0 && password === confirmPassword;
 }
 
-/** HttpOnly cookie set only after a server-side recovery PKCE exchange. */
+/** HttpOnly cookie holding an HMAC-signed recovery grant (not readable by JS). */
 export const RECOVERY_AUTH_COOKIE = "abasa_pw_recovery";
 
 /** Max age for recovery authorization (10 minutes). */
@@ -30,7 +30,7 @@ export type RecoveryGateInput = {
   urlError: string | null;
   urlErrorDescription: string | null;
   hasRecoveryCode: boolean;
-  /** Server confirmed redirectType === "recovery" for this request. */
+  /** Server confirmed a valid signed recovery grant for this request. */
   serverRecoveryAuthorized: boolean;
   exchangeErrorMessage: string | null;
 };
@@ -42,8 +42,8 @@ export type RecoveryGateResult =
 
 /**
  * Client-side gate for UI state only.
- * Authorization proof must come from serverRecoveryAuthorized (httpOnly cookie
- * + verified recovery exchange). Client storage / markers are never accepted.
+ * Authorization proof must come from serverRecoveryAuthorized (signed httpOnly
+ * grant). Client storage / markers are never accepted.
  */
 export function evaluateRecoveryGate(input: RecoveryGateInput): RecoveryGateResult {
   if (input.urlError) {
@@ -75,56 +75,6 @@ export function evaluateRecoveryGate(input: RecoveryGateInput): RecoveryGateResu
     message:
       "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
   };
-}
-
-/**
- * Cookie payload: `${userId}.${sessionFingerprint}`.
- * Fingerprint uses the refresh token so a later ordinary login (new session)
- * cannot reuse a leftover recovery cookie, while mid-flow access-token
- * refresh does not immediately invalidate recovery.
- */
-export function buildRecoveryAuthCookieValue(
-  userId: string,
-  refreshToken: string
-): string {
-  return `${userId}.${fingerprintSessionToken(refreshToken)}`;
-}
-
-export function fingerprintSessionToken(token: string): string {
-  if (!token || token.length < 16) {
-    return "";
-  }
-  return token.slice(-48);
-}
-
-/**
- * Recovery cookie must match both the authenticated user id and the current
- * session refresh-token fingerprint (cross-user + cross-session isolation).
- */
-export function recoveryCookieMatchesSession(
-  cookieValue: string | null | undefined,
-  userId: string | null | undefined,
-  refreshToken: string | null | undefined
-): boolean {
-  if (!cookieValue || !userId || !refreshToken) {
-    return false;
-  }
-  const expected = buildRecoveryAuthCookieValue(userId, refreshToken);
-  return cookieValue === expected;
-}
-
-/**
- * Cross-user check: cookie user id segment must equal the authenticated user.
- */
-export function recoveryCookieMatchesUser(
-  cookieValue: string | null | undefined,
-  userId: string | null | undefined
-): boolean {
-  if (!cookieValue || !userId) {
-    return false;
-  }
-  const [cookieUserId] = cookieValue.split(".");
-  return cookieUserId === userId;
 }
 
 export function isRecoveryRedirectType(

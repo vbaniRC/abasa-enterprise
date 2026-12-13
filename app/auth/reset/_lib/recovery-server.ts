@@ -7,12 +7,15 @@ import type { Database } from "@/types/supabase";
 import {
   RECOVERY_AUTH_COOKIE,
   RECOVERY_AUTH_MAX_AGE_SECONDS,
-  buildRecoveryAuthCookieValue,
   isPasswordStrongEnough,
   isRecoveryRedirectType,
   passwordsMatch,
-  recoveryCookieMatchesSession,
 } from "@/app/auth/reset/_lib/password";
+import {
+  createRecoveryGrant,
+  resolveRecoverySigningSecret,
+  verifyRecoveryGrant,
+} from "@/app/auth/reset/_lib/recovery-grant";
 
 function getRequiredEnv(name: string) {
   const value = process.env[name];
@@ -20,6 +23,13 @@ function getRequiredEnv(name: string) {
     throw new Error(`${name} is not configured`);
   }
   return value;
+}
+
+function getRecoverySigningSecretOrNull(): string | null {
+  const resolved = resolveRecoverySigningSecret(
+    process.env.ABASA_RECOVERY_SIGNING_SECRET
+  );
+  return resolved.ok ? resolved.secret : null;
 }
 
 function createAuthServerClient() {
@@ -52,11 +62,11 @@ function createAuthServerClient() {
   );
 }
 
-function setRecoveryAuthCookie(userId: string, refreshToken: string) {
+function setRecoveryAuthCookie(signedGrant: string) {
   const cookieStore = cookies();
   cookieStore.set({
     name: RECOVERY_AUTH_COOKIE,
-    value: buildRecoveryAuthCookieValue(userId, refreshToken),
+    value: signedGrant,
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -82,20 +92,71 @@ function readRecoveryAuthCookie() {
   return cookies().get(RECOVERY_AUTH_COOKIE)?.value ?? null;
 }
 
+/**
+ * Resolve authenticated user id + verified JWT session_id.
+ * Uses getUser() then getClaims() (SDK validates JWT / falls back to getUser).
+ */
+async function getVerifiedUserAndSessionId(
+  supabase: ReturnType<typeof createAuthServerClient>
+): Promise<
+  | { ok: true; userId: string; sessionId: string }
+  | { ok: false; message: string }
+> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  const sessionId =
+    typeof claimsData?.claims?.session_id === "string"
+      ? claimsData.claims.session_id
+      : null;
+  const subject =
+    typeof claimsData?.claims?.sub === "string" ? claimsData.claims.sub : null;
+
+  if (claimsError || !sessionId || !subject || subject !== user.id) {
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  return { ok: true, userId: user.id, sessionId };
+}
+
 export type ConsumeAuthCodeResult =
   | { ok: true; type: "recovery"; userId: string }
   | { ok: true; type: "session"; userId: string }
   | { ok: false; message: string };
 
 /**
- * Server-side PKCE exchange. Sets an httpOnly recovery cookie only when
- * redirectType === "recovery". Cookie value is the authenticated user id.
+ * Server-side PKCE exchange. Sets an httpOnly HMAC-signed recovery grant only
+ * when redirectType === "recovery" and a verified session_id is available.
  */
 export async function consumeAuthCode(
   code: string
 ): Promise<ConsumeAuthCodeResult> {
   if (!code || typeof code !== "string") {
     return { ok: false, message: "Missing recovery code." };
+  }
+
+  const signingSecret = getRecoverySigningSecretOrNull();
+  if (!signingSecret) {
+    clearRecoveryAuthCookie();
+    return {
+      ok: false,
+      message: "Password recovery is temporarily unavailable. Contact support.",
+    };
   }
 
   const supabase = createAuthServerClient();
@@ -117,21 +178,26 @@ export async function consumeAuthCode(
       ? ((data as { redirectType?: string | null }).redirectType ?? null)
       : null;
 
-  const userId = data.session?.user?.id ?? data.user?.id ?? null;
-  const refreshToken = data.session?.refresh_token ?? null;
-  if (!userId || !refreshToken) {
+  const identity = await getVerifiedUserAndSessionId(supabase);
+  if (identity.ok === false) {
     clearRecoveryAuthCookie();
     await supabase.auth.signOut();
-    return { ok: false, message: "Unable to establish a recovery session." };
+    return { ok: false, message: identity.message };
   }
 
   if (isRecoveryRedirectType(redirectType)) {
-    setRecoveryAuthCookie(userId, refreshToken);
-    return { ok: true, type: "recovery", userId };
+    const grant = createRecoveryGrant({
+      userId: identity.userId,
+      sessionId: identity.sessionId,
+      secret: signingSecret,
+      ttlSeconds: RECOVERY_AUTH_MAX_AGE_SECONDS,
+    });
+    setRecoveryAuthCookie(grant);
+    return { ok: true, type: "recovery", userId: identity.userId };
   }
 
   clearRecoveryAuthCookie();
-  return { ok: true, type: "session", userId };
+  return { ok: true, type: "session", userId: identity.userId };
 }
 
 export type RecoveryStatusResult =
@@ -139,47 +205,43 @@ export type RecoveryStatusResult =
   | { authorized: false; message: string };
 
 /**
- * Confirms httpOnly recovery cookie is bound to the current Auth user and
- * the active recovery session (access-token fingerprint).
+ * Confirms the httpOnly cookie holds a valid HMAC recovery grant for the
+ * current authenticated user and verified session_id.
+ *
+ * Failed password updates intentionally keep a still-valid grant so the user
+ * can retry within the grant TTL without requesting a new email. Success,
+ * cancel, logout, login, expiry, and validation failure clear the cookie.
+ *
+ * Signing + expiry + session binding are not single-use replay protection.
+ * After a successful update the session is signed out and the cookie cleared;
+ * a copied grant cannot authorize a different session_id.
  */
 export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult> {
-  const supabase = createAuthServerClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
+  const signingSecret = getRecoverySigningSecretOrNull();
+  if (!signingSecret) {
     clearRecoveryAuthCookie();
     return {
       authorized: false,
-      message:
-        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+      message: "Password recovery is temporarily unavailable. Contact support.",
     };
   }
 
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-
-  if (
-    sessionError ||
-    !session?.refresh_token ||
-    session.user.id !== user.id
-  ) {
+  const supabase = createAuthServerClient();
+  const identity = await getVerifiedUserAndSessionId(supabase);
+  if (identity.ok === false) {
     clearRecoveryAuthCookie();
-    return {
-      authorized: false,
-      message:
-        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
-    };
+    return { authorized: false, message: identity.message };
   }
 
   const cookieValue = readRecoveryAuthCookie();
-  if (
-    !recoveryCookieMatchesSession(cookieValue, user.id, session.refresh_token)
-  ) {
+  const verified = verifyRecoveryGrant({
+    token: cookieValue,
+    secret: signingSecret,
+    userId: identity.userId,
+    sessionId: identity.sessionId,
+  });
+
+  if (verified.ok === false) {
     clearRecoveryAuthCookie();
     return {
       authorized: false,
@@ -188,7 +250,7 @@ export async function getPasswordRecoveryStatus(): Promise<RecoveryStatusResult>
     };
   }
 
-  return { authorized: true, userId: user.id };
+  return { authorized: true, userId: identity.userId };
 }
 
 /**
@@ -231,6 +293,7 @@ export async function updatePasswordWithRecovery(input: {
   });
 
   if (error) {
+    // Keep a still-valid grant so the user can retry within TTL.
     return {
       ok: false,
       message: error.message || "Unable to update password.",

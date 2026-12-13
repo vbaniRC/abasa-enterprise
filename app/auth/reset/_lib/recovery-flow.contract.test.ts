@@ -19,24 +19,45 @@ const recoveryServer = readFileSync(
   resolve("app/auth/reset/_lib/recovery-server.ts"),
   "utf8"
 );
+const recoveryGrant = readFileSync(
+  resolve("app/auth/reset/_lib/recovery-grant.ts"),
+  "utf8"
+);
+const envExample = readFileSync(resolve(".env.example"), "utf8");
 
 pass("login still requests recovery redirect to /auth/reset", () => {
   assert.match(login, /resetPasswordForEmail/);
   assert.match(login, /\/auth\/reset/);
 });
 
+pass("existing login regression: password sign-in preserved", () => {
+  assert.match(login, /signInWithPassword/);
+  assert.match(login, /clearPasswordRecoveryAuthorization/);
+});
+
 pass("marker-only authorization is removed from gate", () => {
   assert.doesNotMatch(passwordLib, /recoveryMarkerPresent/);
   assert.match(passwordLib, /serverRecoveryAuthorized/);
   assert.doesNotMatch(passwordLib, /sessionStorage/);
+  assert.doesNotMatch(passwordLib, /refreshTokenFingerprint|fingerprintSessionToken/);
 });
 
-pass("server sets httpOnly recovery cookie bound to user + session", () => {
+pass("HMAC-SHA256 signed grant with timing-safe compare", () => {
+  assert.match(recoveryGrant, /createHmac\(["']sha256["']/);
+  assert.match(recoveryGrant, /timingSafeEqual/);
+  assert.match(recoveryGrant, /ABASA_RECOVERY_SIGNING_SECRET|resolveRecoverySigningSecret/);
+  assert.match(recoveryGrant, /password_recovery/);
+  assert.match(recoveryGrant, /RECOVERY_SIGNING_SECRET_MIN_LENGTH/);
+});
+
+pass("server sets httpOnly signed grant bound to session_id", () => {
   assert.match(recoveryServer, /httpOnly:\s*true/);
-  assert.match(recoveryServer, /setRecoveryAuthCookie\(userId,\s*refreshToken\)/);
-  assert.match(recoveryServer, /recoveryCookieMatchesSession/);
+  assert.match(recoveryServer, /createRecoveryGrant/);
+  assert.match(recoveryServer, /verifyRecoveryGrant/);
+  assert.match(recoveryServer, /getClaims/);
+  assert.match(recoveryServer, /session_id/);
   assert.match(recoveryServer, /isRecoveryRedirectType\(redirectType\)/);
-  assert.match(recoveryServer, /buildRecoveryAuthCookieValue/);
+  assert.doesNotMatch(recoveryServer, /refresh_token|refreshTokenFingerprint/);
 });
 
 pass("ordinary login clears recovery authorization", () => {
@@ -51,10 +72,67 @@ pass("password update requires server recovery status", () => {
   assert.doesNotMatch(recoveryServer, /SERVICE_ROLE|service_role/);
 });
 
+pass("failed password update keeps grant for retry within TTL", () => {
+  assert.match(
+    recoveryServer,
+    /Keep a still-valid grant so the user can retry within TTL/
+  );
+  const updateStart = recoveryServer.indexOf(
+    "export async function updatePasswordWithRecovery"
+  );
+  assert.ok(updateStart >= 0);
+  const updateFn = recoveryServer.slice(updateStart);
+  const errorIdx = updateFn.indexOf("if (error)");
+  const successClearIdx = updateFn.indexOf("clearRecoveryAuthCookie();");
+  assert.ok(errorIdx >= 0);
+  assert.ok(successClearIdx > errorIdx);
+  const errorBlock = updateFn.slice(errorIdx, successClearIdx);
+  assert.match(errorBlock, /ok: false/);
+  assert.doesNotMatch(errorBlock, /clearRecoveryAuthCookie/);
+});
+
+pass("successful password update clears grant and signs out", () => {
+  assert.match(recoveryServer, /clearRecoveryAuthCookie\(\);/);
+  assert.match(recoveryServer, /return \{ ok: true \};/);
+  const updateStart = recoveryServer.indexOf(
+    "export async function updatePasswordWithRecovery"
+  );
+  const updateFn = recoveryServer.slice(updateStart);
+  const successIdx = updateFn.lastIndexOf("return { ok: true };");
+  const clearIdx = updateFn.lastIndexOf(
+    "clearRecoveryAuthCookie();",
+    successIdx
+  );
+  const signOutIdx = updateFn.lastIndexOf("signOut()", successIdx);
+  assert.ok(clearIdx >= 0 && signOutIdx > clearIdx && successIdx > signOutIdx);
+});
+
+pass("logout cleanup clears recovery cookie", () => {
+  const logoutRoute = readFileSync(
+    resolve("app/api/auth/logout/route.ts"),
+    "utf8"
+  );
+  const dashboardLogout = readFileSync(
+    resolve("app/dashboard/logout/page.tsx"),
+    "utf8"
+  );
+  assert.match(logoutRoute, /RECOVERY_AUTH_COOKIE/);
+  assert.match(logoutRoute, /maxAge:\s*0/);
+  assert.match(dashboardLogout, /clearPasswordRecoveryAuthorization/);
+});
+
 pass("failed exchange clears recovery cookie", () => {
   assert.match(
     recoveryServer,
     /if \(error\) \{[\s\S]*clearRecoveryAuthCookie\(\)/
+  );
+});
+
+pass("missing signing secret fails closed", () => {
+  assert.match(recoveryServer, /getRecoverySigningSecretOrNull/);
+  assert.match(
+    recoveryServer,
+    /Password recovery is temporarily unavailable/
   );
 });
 
@@ -66,16 +144,15 @@ pass("non-recovery exchange on reset rejects leftover session", () => {
 pass("reset page uses server consumeAuthCode once", () => {
   assert.match(resetPage, /consumeAuthCode/);
   assert.match(resetPage, /bootstrappedRef/);
+  assert.match(resetPage, /submittedRef/);
   assert.match(resetPage, /updatePasswordWithRecovery/);
   assert.doesNotMatch(resetPage, /sessionStorage/);
-  assert.doesNotMatch(resetPage, /createRecoveryBrowserClient/);
 });
 
 pass("callback exchanges via server and routes recovery to reset", () => {
   assert.match(callback, /consumeAuthCode/);
   assert.match(callback, /type === "recovery"/);
   assert.match(callback, /\/auth\/reset/);
-  assert.doesNotMatch(callback, /sessionStorage/);
 });
 
 pass("middleware includes /auth/reset", () => {
@@ -87,13 +164,16 @@ pass("cancel clears recovery authorization", () => {
   assert.match(recoveryServer, /cancelPasswordRecovery/);
 });
 
-pass("logout API clears recovery cookie", () => {
-  const logoutRoute = readFileSync(
-    resolve("app/api/auth/logout/route.ts"),
-    "utf8"
+pass("env example documents recovery signing secret only", () => {
+  assert.match(envExample, /ABASA_RECOVERY_SIGNING_SECRET/);
+  assert.doesNotMatch(envExample, /sk_live|actual secret value/i);
+});
+
+pass("replay protection is not falsely claimed as single-use", () => {
+  assert.match(
+    recoveryServer,
+    /not single-use replay protection|Signing \+ expiry \+ session binding are not single-use/
   );
-  assert.match(logoutRoute, /RECOVERY_AUTH_COOKIE/);
-  assert.match(logoutRoute, /maxAge:\s*0/);
 });
 
 console.log("Password recovery flow contract tests complete.");
