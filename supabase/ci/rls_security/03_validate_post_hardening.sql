@@ -43,14 +43,16 @@ begin
     raise exception 'POST_FAIL: TRUNCATE/REFERENCES/TRIGGER still granted';
   end if;
 
-  -- Hardened function body markers
+  -- Hardened function markers: SECURITY DEFINER + pinned empty search_path.
+  -- Postgres may store empty search_path as search_path= or search_path="".
   if not exists (
     select 1 from pg_proc
     where oid = 'public.create_club(text)'::regprocedure
       and prosecdef
       and exists (
         select 1 from unnest(coalesce(proconfig, array[]::text[])) cfg
-        where cfg = 'search_path='
+        where cfg in ('search_path=', 'search_path=""')
+           or cfg ~ '^search_path=""?$'
       )
   ) then
     raise exception 'POST_FAIL: create_club search_path hardening missing';
