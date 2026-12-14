@@ -38,6 +38,12 @@ pass("host scopes sessionStorage preference by userId and never stores metrics",
   assert.doesNotMatch(host, /sessionStorage\.setItem\([^)]*todaysSessions/);
 });
 
+pass("host reads preference synchronously (no null gate that hides Pulse)", () => {
+  assert.match(host, /useState\(\(\)\s*=>\s*[\s\S]*readCollapsedPreference/);
+  assert.doesNotMatch(host, /collapsedPref\s*===\s*null/);
+  assert.doesNotMatch(host, /return null/);
+});
+
 pass("host accepts null-safe metric props", () => {
   assert.match(host, /firstName:\s*string\s*\|\s*null/);
   assert.match(host, /activeMembers:\s*number\s*\|\s*null/);

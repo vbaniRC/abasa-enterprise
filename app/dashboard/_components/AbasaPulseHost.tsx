@@ -20,6 +20,9 @@ export type AbasaPulseHostProps = {
 /**
  * Thin client host: loads/saves collapsed preference and renders AbasaPulse.
  * Preference is scoped by userId in sessionStorage (never stores metrics).
+ *
+ * Preference is read synchronously on mount so template remounts during
+ * dashboard navigation do not briefly unmount / hide the widget.
  */
 export function AbasaPulseHost({
   firstName,
@@ -28,16 +31,13 @@ export function AbasaPulseHost({
   userId,
   className,
 }: AbasaPulseHostProps) {
-  const [collapsedPref, setCollapsedPref] = useState<boolean | null>(null);
+  const [collapsedPref, setCollapsedPref] = useState(() =>
+    readCollapsedPreference(userId)
+  );
 
   useEffect(() => {
     setCollapsedPref(readCollapsedPreference(userId));
   }, [userId]);
-
-  // Wait for sessionStorage so we do not flash the wrong open/collapsed state.
-  if (collapsedPref === null) {
-    return null;
-  }
 
   return (
     <AbasaPulse
