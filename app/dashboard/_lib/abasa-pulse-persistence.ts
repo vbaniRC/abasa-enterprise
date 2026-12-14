@@ -3,8 +3,29 @@
  * Stores ONLY the collapsed boolean — never metrics.
  */
 
+/** In-memory cache so template remounts keep the last known preference. */
+const collapsedPreferenceCache = new Map<string, boolean>();
+
 export function collapsedStorageKey(userId: string): string {
   return `abasa-pulse:collapsed:${userId}`;
+}
+
+/** SSR/hydrate-safe seed: never touch sessionStorage or matchMedia here. */
+export function ssrCollapsedPreference(): boolean {
+  return false;
+}
+
+export function getCachedCollapsedPreference(
+  userId: string
+): boolean | undefined {
+  return collapsedPreferenceCache.get(userId);
+}
+
+export function setCachedCollapsedPreference(
+  userId: string,
+  collapsed: boolean
+): void {
+  collapsedPreferenceCache.set(userId, collapsed);
 }
 
 /**
@@ -52,6 +73,8 @@ export function writeCollapsedPreference(
   userId: string,
   collapsed: boolean
 ): void {
+  setCachedCollapsedPreference(userId, collapsed);
+
   try {
     if (typeof sessionStorage === "undefined") {
       return;
