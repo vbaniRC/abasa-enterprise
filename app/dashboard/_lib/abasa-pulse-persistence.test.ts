@@ -124,7 +124,7 @@ pass("write then read round-trips collapsed boolean only", () => {
 
     // Only the collapsed flag is stored — no metrics keys.
     assert.equal(memory.store.size, 1);
-    for (const key of memory.store.keys()) {
+    for (const key of Array.from(memory.store.keys())) {
       assert.match(key, /^abasa-pulse:collapsed:/);
       assert.doesNotMatch(key, /members|sessions|metrics/i);
     }

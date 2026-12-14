@@ -98,7 +98,7 @@ pass("available:false when no clubId / cannot manage; no client club_id", () => 
   assert.match(source, /getDashboardAccess/);
   assert.match(source, /!access\.canManageClub\s*\|\|\s*!access\.clubId/);
   assert.match(source, /available:\s*false/);
-  assert.match(source, /getClubForUser\(access\.user\.id\)/);
+  assert.match(source, /getClubOverviewMetrics\(access\.clubId\)/);
   // Never accept a client-supplied club id argument.
   assert.doesNotMatch(
     source,

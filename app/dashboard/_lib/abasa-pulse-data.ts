@@ -5,10 +5,7 @@ import {
   firstNameFromFullName,
   welcomeDisplayName,
 } from "@/app/dashboard/_lib/dashboard-welcome";
-import {
-  getClubForUser,
-  getClubOverviewMetrics,
-} from "@/app/dashboard/data";
+import { getClubOverviewMetrics } from "@/app/dashboard/data";
 
 export type AbasaPulseData = {
   userId: string;
@@ -54,26 +51,8 @@ export async function getAbasaPulseData(): Promise<AbasaPulseData> {
     return unavailablePulse({ userId, firstName });
   }
 
-  let club;
   try {
-    club = await getClubForUser(access.user.id);
-  } catch (error) {
-    return unavailablePulse({
-      userId,
-      firstName,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Unable to load club for Abasa Pulse.",
-    });
-  }
-
-  if (!club) {
-    return unavailablePulse({ userId, firstName });
-  }
-
-  try {
-    const metrics = await getClubOverviewMetrics(club.id);
+    const metrics = await getClubOverviewMetrics(access.clubId);
     return {
       userId,
       firstName,

@@ -10,15 +10,16 @@ import {
 import AbasaPulse from "./AbasaPulse";
 
 export type AbasaPulseHostProps = {
-  firstName: string;
-  activeMembers: number;
-  todaysSessions: number;
+  firstName: string | null;
+  activeMembers: number | null;
+  todaysSessions: number | null;
   userId: string;
   className?: string;
 };
 
 /**
  * Thin client host: loads/saves collapsed preference and renders AbasaPulse.
+ * Preference is scoped by userId in sessionStorage (never stores metrics).
  */
 export function AbasaPulseHost({
   firstName,
@@ -27,20 +28,27 @@ export function AbasaPulseHost({
   userId,
   className,
 }: AbasaPulseHostProps) {
-  const [initiallyCollapsed, setInitiallyCollapsed] = useState(false);
+  const [collapsedPref, setCollapsedPref] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setInitiallyCollapsed(readCollapsedPreference(userId));
+    setCollapsedPref(readCollapsedPreference(userId));
   }, [userId]);
+
+  // Wait for sessionStorage so we do not flash the wrong open/collapsed state.
+  if (collapsedPref === null) {
+    return null;
+  }
 
   return (
     <AbasaPulse
       firstName={firstName}
       activeMembers={activeMembers}
       todaysSessions={todaysSessions}
+      userId={userId}
       className={className}
-      initiallyCollapsed={initiallyCollapsed}
+      initiallyCollapsed={collapsedPref}
       onCollapsedChange={(collapsed) => {
+        setCollapsedPref(collapsed);
         writeCollapsedPreference(userId, collapsed);
       }}
     />

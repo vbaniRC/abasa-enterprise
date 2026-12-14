@@ -11,6 +11,7 @@ export type AbasaPulseProps = {
   userId: string;
   initiallyCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  className?: string;
 };
 
 function formatMetric(value: number | null) {
@@ -24,6 +25,7 @@ export function AbasaPulse({
   userId,
   initiallyCollapsed = false,
   onCollapsedChange,
+  className,
 }: AbasaPulseProps) {
   const [collapsed, setCollapsed] = useState(Boolean(initiallyCollapsed));
 
@@ -33,14 +35,17 @@ export function AbasaPulse({
   }
 
   useEffect(() => {
+    setCollapsed(Boolean(initiallyCollapsed));
+  }, [initiallyCollapsed, userId]);
+
+  useEffect(() => {
     if (collapsed) {
       return;
     }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setCollapsed(true);
-        onCollapsedChange?.(true);
+        updateCollapsed(true);
       }
     }
 
@@ -55,7 +60,12 @@ export function AbasaPulse({
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-40 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]"
+      className={[
+        "fixed bottom-4 right-4 z-40 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
       data-userid={userId}
     >
       {collapsed ? (
