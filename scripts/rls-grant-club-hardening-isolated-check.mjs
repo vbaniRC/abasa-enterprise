@@ -1,6 +1,8 @@
 /**
  * Isolated JWT/GRANT smoke checks for club hardening.
  *
+ * Uses PostgREST fetch only (no supabase-js Realtime / WebSocket).
+ *
  * Env (disposable only):
  *   ISOLATED_SUPABASE_URL / SANDBOX_SUPABASE_URL
  *   ISOLATED_SUPABASE_ANON_KEY / SANDBOX_SUPABASE_ANON_KEY
@@ -9,8 +11,6 @@
  *
  * Never prints secrets. Never uses service_role to simulate users.
  */
-
-import { createClient } from "@supabase/supabase-js";
 
 const IN_CI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const PROD_HOST = "grvomwpejsgokxcandkr.supabase.co";
@@ -28,6 +28,17 @@ function notRun(payload) {
   process.exit(0);
 }
 
+function unquote(value) {
+  if (typeof value !== "string") return value;
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
 // Strip ambient production keys from process env for this process.
 for (const key of Object.keys(process.env)) {
   const lower = key.toLowerCase();
@@ -42,9 +53,12 @@ for (const key of Object.keys(process.env)) {
   }
 }
 
-const url = process.env.ISOLATED_SUPABASE_URL || process.env.SANDBOX_SUPABASE_URL;
-const anon =
-  process.env.ISOLATED_SUPABASE_ANON_KEY || process.env.SANDBOX_SUPABASE_ANON_KEY;
+const url = unquote(
+  process.env.ISOLATED_SUPABASE_URL || process.env.SANDBOX_SUPABASE_URL
+);
+const anon = unquote(
+  process.env.ISOLATED_SUPABASE_ANON_KEY || process.env.SANDBOX_SUPABASE_ANON_KEY
+);
 
 if (!url || !anon) {
   notRun({ reason: "isolated_or_sandbox_url_or_anon_key_missing" });
@@ -83,23 +97,36 @@ const results = {
   anonCreateClubDenied: null,
 };
 
-const anonClient = createClient(url, anon, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
+const restHeaders = {
+  apikey: anon,
+  Authorization: `Bearer ${anon}`,
+  "Content-Type": "application/json",
+  Prefer: "return=minimal",
+};
 
 {
-  const { error } = await anonClient
-    .from("club")
-    .update({ name: "isolated-hardening-probe" })
-    .eq("id", targetClubId);
-  results.anonUpdateDenied = Boolean(error);
+  const response = await fetch(
+    `${url}/rest/v1/club?id=eq.${encodeURIComponent(targetClubId)}`,
+    {
+      method: "PATCH",
+      headers: restHeaders,
+      body: JSON.stringify({ name: "isolated-hardening-probe" }),
+    }
+  );
+  // After UPDATE revoke, PostgREST must reject the request (non-2xx).
+  results.anonUpdateDenied = !response.ok;
+  results.anonUpdateStatus = response.status;
 }
 
 {
-  const { error } = await anonClient.rpc("create_club", {
-    club_name: "isolated-hardening-must-fail",
+  const response = await fetch(`${url}/rest/v1/rpc/create_club`, {
+    method: "POST",
+    headers: restHeaders,
+    body: JSON.stringify({ club_name: "isolated-hardening-must-fail" }),
   });
-  results.anonCreateClubDenied = Boolean(error);
+  // After EXECUTE revoke, RPC must be rejected (non-2xx).
+  results.anonCreateClubDenied = !response.ok;
+  results.anonCreateClubStatus = response.status;
 }
 
 const pass =
