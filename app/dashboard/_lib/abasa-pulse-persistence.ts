@@ -8,24 +8,40 @@ export function collapsedStorageKey(userId: string): string {
 }
 
 /**
+ * Prefer collapsed launcher on compact viewports when no preference is stored.
+ * Matches the lg breakpoint used by the Manager Workspace sidebar.
+ */
+export function defaultCollapsedPreference(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  try {
+    return window.matchMedia("(max-width: 1023px)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Read whether the pulse should start collapsed for this user.
- * Defaults to false (open) when missing, invalid, or storage unavailable.
+ * When unset/invalid/unavailable, uses defaultCollapsedPreference().
  */
 export function readCollapsedPreference(userId: string): boolean {
   try {
     if (typeof sessionStorage === "undefined") {
-      return false;
+      return defaultCollapsedPreference();
     }
 
     const raw = sessionStorage.getItem(collapsedStorageKey(userId));
     if (raw === null) {
-      return false;
+      return defaultCollapsedPreference();
     }
 
     return raw === "true";
   } catch {
-    // Private mode / blocked storage — treat as open.
-    return false;
+    // Private mode / blocked storage — use viewport default.
+    return defaultCollapsedPreference();
   }
 }
 

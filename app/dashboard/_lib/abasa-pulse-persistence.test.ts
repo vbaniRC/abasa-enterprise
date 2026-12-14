@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import {
   collapsedStorageKey,
+  defaultCollapsedPreference,
   readCollapsedPreference,
   writeCollapsedPreference,
 } from "@/app/dashboard/_lib/abasa-pulse-persistence";
@@ -14,6 +15,26 @@ import {
 function pass(label: string, fn: () => void) {
   fn();
   console.log(`PASS ${label}`);
+}
+
+function withMatchMedia(matches: boolean, fn: () => void) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      matchMedia: () => ({ matches }),
+    },
+  });
+  try {
+    fn();
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, "window", previous);
+    } else {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (globalThis as any).window;
+    }
+  }
 }
 
 type StorageLike = {
@@ -98,60 +119,86 @@ pass("collapsedStorageKey is scoped by userId", () => {
   assert.notEqual(collapsedStorageKey(USER_A), collapsedStorageKey(USER_B));
 });
 
-pass("readCollapsedPreference defaults to false (open) when unset", () => {
+pass("defaultCollapsedPreference is collapsed on compact viewports", () => {
+  withMatchMedia(true, () => {
+    assert.equal(defaultCollapsedPreference(), true);
+  });
+  withMatchMedia(false, () => {
+    assert.equal(defaultCollapsedPreference(), false);
+  });
+});
+
+pass("readCollapsedPreference defaults to open on desktop when unset", () => {
   const memory = createMemoryStorage();
-  withSessionStorage(memory, () => {
-    assert.equal(readCollapsedPreference(USER_A), false);
+  withMatchMedia(false, () => {
+    withSessionStorage(memory, () => {
+      assert.equal(readCollapsedPreference(USER_A), false);
+    });
+  });
+});
+
+pass("readCollapsedPreference defaults to collapsed on mobile when unset", () => {
+  const memory = createMemoryStorage();
+  withMatchMedia(true, () => {
+    withSessionStorage(memory, () => {
+      assert.equal(readCollapsedPreference(USER_A), true);
+    });
   });
 });
 
 pass("write then read round-trips collapsed boolean only", () => {
   const memory = createMemoryStorage();
-  withSessionStorage(memory, () => {
-    writeCollapsedPreference(USER_A, true);
-    assert.equal(readCollapsedPreference(USER_A), true);
-    assert.equal(
-      memory.getItem(collapsedStorageKey(USER_A)),
-      "true"
-    );
+  withMatchMedia(false, () => {
+    withSessionStorage(memory, () => {
+      writeCollapsedPreference(USER_A, true);
+      assert.equal(readCollapsedPreference(USER_A), true);
+      assert.equal(
+        memory.getItem(collapsedStorageKey(USER_A)),
+        "true"
+      );
 
-    writeCollapsedPreference(USER_A, false);
-    assert.equal(readCollapsedPreference(USER_A), false);
-    assert.equal(
-      memory.getItem(collapsedStorageKey(USER_A)),
-      "false"
-    );
+      writeCollapsedPreference(USER_A, false);
+      assert.equal(readCollapsedPreference(USER_A), false);
+      assert.equal(
+        memory.getItem(collapsedStorageKey(USER_A)),
+        "false"
+      );
 
-    // Only the collapsed flag is stored — no metrics keys.
-    assert.equal(memory.store.size, 1);
-    for (const key of Array.from(memory.store.keys())) {
-      assert.match(key, /^abasa-pulse:collapsed:/);
-      assert.doesNotMatch(key, /members|sessions|metrics/i);
-    }
+      // Only the collapsed flag is stored — no metrics keys.
+      assert.equal(memory.store.size, 1);
+      for (const key of Array.from(memory.store.keys())) {
+        assert.match(key, /^abasa-pulse:collapsed:/);
+        assert.doesNotMatch(key, /members|sessions|metrics/i);
+      }
+    });
   });
 });
 
 pass("preferences are isolated per userId", () => {
   const memory = createMemoryStorage();
-  withSessionStorage(memory, () => {
-    writeCollapsedPreference(USER_A, true);
-    writeCollapsedPreference(USER_B, false);
-    assert.equal(readCollapsedPreference(USER_A), true);
-    assert.equal(readCollapsedPreference(USER_B), false);
+  withMatchMedia(false, () => {
+    withSessionStorage(memory, () => {
+      writeCollapsedPreference(USER_A, true);
+      writeCollapsedPreference(USER_B, false);
+      assert.equal(readCollapsedPreference(USER_A), true);
+      assert.equal(readCollapsedPreference(USER_B), false);
+    });
   });
 });
 
 pass("read treats non-true stored values as open (false)", () => {
   const memory = createMemoryStorage();
-  withSessionStorage(memory, () => {
-    memory.setItem(collapsedStorageKey(USER_A), "yes");
-    assert.equal(readCollapsedPreference(USER_A), false);
-    memory.setItem(collapsedStorageKey(USER_A), "");
-    assert.equal(readCollapsedPreference(USER_A), false);
+  withMatchMedia(false, () => {
+    withSessionStorage(memory, () => {
+      memory.setItem(collapsedStorageKey(USER_A), "yes");
+      assert.equal(readCollapsedPreference(USER_A), false);
+      memory.setItem(collapsedStorageKey(USER_A), "");
+      assert.equal(readCollapsedPreference(USER_A), false);
+    });
   });
 });
 
-pass("readCollapsedPreference returns false when storage throws", () => {
+pass("readCollapsedPreference uses viewport default when storage throws", () => {
   const throwing: StorageLike = {
     getItem() {
       throw new Error("blocked");
@@ -163,8 +210,15 @@ pass("readCollapsedPreference returns false when storage throws", () => {
     clear() {},
   };
 
-  withSessionStorage(throwing, () => {
-    assert.equal(readCollapsedPreference(USER_A), false);
+  withMatchMedia(false, () => {
+    withSessionStorage(throwing, () => {
+      assert.equal(readCollapsedPreference(USER_A), false);
+    });
+  });
+  withMatchMedia(true, () => {
+    withSessionStorage(throwing, () => {
+      assert.equal(readCollapsedPreference(USER_A), true);
+    });
   });
 });
 
@@ -185,10 +239,12 @@ pass("writeCollapsedPreference swallows storage errors", () => {
   });
 });
 
-pass("missing sessionStorage is treated as open / no-op write", () => {
-  withSessionStorage(undefined, () => {
-    assert.equal(readCollapsedPreference(USER_A), false);
-    assert.doesNotThrow(() => writeCollapsedPreference(USER_A, true));
+pass("missing sessionStorage uses viewport default / no-op write", () => {
+  withMatchMedia(false, () => {
+    withSessionStorage(undefined, () => {
+      assert.equal(readCollapsedPreference(USER_A), false);
+      assert.doesNotThrow(() => writeCollapsedPreference(USER_A, true));
+    });
   });
 });
 

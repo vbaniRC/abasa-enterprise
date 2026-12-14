@@ -44,9 +44,17 @@ export function AbasaPulse({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        updateCollapsed(true);
+      if (event.key !== "Escape") {
+        return;
       }
+
+      // Defer to open dialogs/modals (e.g. Club Information) so Escape does not
+      // also collapse Pulse while another overlay owns the interaction.
+      if (document.querySelector('[aria-modal="true"], [role="dialog"]')) {
+        return;
+      }
+
+      updateCollapsed(true);
     }
 
     document.addEventListener("keydown", handleKeyDown);
@@ -61,7 +69,8 @@ export function AbasaPulse({
   return (
     <div
       className={[
-        "fixed bottom-4 right-4 z-40 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
+        // z-30 stays below mobile sidebar scrim, drawer, and Club Information modal.
+        "fixed bottom-4 right-4 z-30 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
         className,
       ]
         .filter(Boolean)

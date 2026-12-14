@@ -38,9 +38,12 @@ pass("exposes collapse and open aria-labels", () => {
   assert.match(source, /aria-label="Open ABASA Pulse"/);
 });
 
-pass("floats at z-40 below Club Information modal", () => {
-  assert.match(source, /\bz-40\b/);
+pass("floats at z-30 below sidebar scrim and Club Information modal", () => {
+  assert.match(source, /\bz-30\b/);
+  assert.doesNotMatch(source, /\bz-40\b/);
   assert.doesNotMatch(source, /z-\[80\]/);
+  assert.match(source, /aria-modal="true"/);
+  assert.match(source, /role="dialog"/);
 });
 
 pass("Open Dashboard links to /dashboard", () => {
