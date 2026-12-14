@@ -334,9 +334,9 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
               aria-modal="true"
               aria-labelledby={titleId}
               tabIndex={-1}
-              className="relative z-10 flex max-h-[min(90vh,44rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-panel bg-panel shadow-panel outline-none"
+              className="relative z-10 flex max-h-[min(90vh,44rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface-overlay shadow-xl outline-none"
             >
-              <div className="flex items-start justify-between gap-3 border-b border-panel px-6 py-5 sm:px-8">
+              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-surface-overlay px-6 py-5 sm:px-8">
                 <h2
                   id={titleId}
                   className="text-2xl font-semibold text-heading"
@@ -368,7 +368,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                 </div>
               </div>
 
-              <div className="overflow-y-auto px-6 py-5 sm:px-8 sm:py-6">
+              <div className="overflow-y-auto bg-surface-overlay px-6 py-5 sm:px-8 sm:py-6">
                 {feedback ? (
                   <div
                     role="status"
@@ -408,12 +408,12 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                               [field.key]: event.target.value,
                             }))
                           }
-                          className="mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none disabled:opacity-60"
+                          className="mt-2 w-full rounded-2xl border border-border bg-surface-raised px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none disabled:opacity-60"
                         />
                       </label>
                     ))}
 
-                    <div className="rounded-2xl border border-dashed border-panel bg-panel-inset p-4 sm:col-span-2">
+                    <div className="rounded-2xl border border-dashed border-border bg-surface-raised p-4 sm:col-span-2">
                       <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
                         Read-only
                       </p>
@@ -460,7 +460,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                     {EDITABLE_FIELDS.map((field) => (
                       <div
                         key={field.key}
-                        className="rounded-2xl border border-panel bg-panel-inset p-4"
+                        className="rounded-2xl border border-border bg-surface-raised p-4"
                       >
                         <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
                           {field.label}
@@ -470,7 +470,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                         </dd>
                       </div>
                     ))}
-                    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+                    <div className="rounded-2xl border border-border bg-surface-raised p-4">
                       <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
                         Logo URL
                       </dt>
@@ -478,7 +478,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                         {displayValue(displayedClub.logo_url)}
                       </dd>
                     </div>
-                    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+                    <div className="rounded-2xl border border-border bg-surface-raised p-4">
                       <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
                         Created
                       </dt>
