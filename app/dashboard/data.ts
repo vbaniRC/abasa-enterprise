@@ -6,7 +6,10 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { clubLocalTodayIso } from "@/app/dashboard/_lib/dashboard-welcome";
 import type { Database } from "@/types/supabase";
+
+export { clubLocalTodayIso, firstNameFromFullName } from "@/app/dashboard/_lib/dashboard-welcome";
 
 type ClubRow = Database["public"]["Tables"]["club"]["Row"];
 type MemberRow = Database["public"]["Tables"]["members"]["Row"];
@@ -21,6 +24,15 @@ export type MemberStats = {
   activeMembers: number;
   inactiveMembers: number;
   clubAgeDays: number;
+};
+
+/** Club-local dashboard overview metrics (scoped by club_id). */
+export type ClubOverviewMetrics = {
+  activeMembers: number;
+  trainingGroups: number;
+  todaysSessions: number;
+  /** ISO calendar date (YYYY-MM-DD) used for "today" in Europe/Zagreb. */
+  todayIso: string;
 };
 
 export type RecentMember = Pick<
@@ -211,6 +223,47 @@ export async function getMemberStats(
     activeMembers,
     inactiveMembers,
     clubAgeDays,
+  };
+}
+
+/**
+ * Compact overview metrics for Manager Workspace home.
+ * All queries are filtered by the caller's club_id (server-side only).
+ */
+export async function getClubOverviewMetrics(
+  clubId: string
+): Promise<ClubOverviewMetrics> {
+  const parsedClubId = clubIdSchema.parse(clubId);
+  const supabase = createDashboardAdminClient();
+  const todayIso = clubLocalTodayIso();
+
+  const [activeMembers, groupsResult, sessionsResult] = await Promise.all([
+    getCount(supabase, parsedClubId, true),
+    supabase
+      .from("groups")
+      .select("id", { count: "exact", head: true })
+      .eq("club_id", parsedClubId),
+    supabase
+      .from("training_sessions")
+      .select("id", { count: "exact", head: true })
+      .eq("club_id", parsedClubId)
+      .eq("session_date", todayIso)
+      .neq("status", "cancelled"),
+  ]);
+
+  if (groupsResult.error) {
+    throw new Error(groupsResult.error.message);
+  }
+
+  if (sessionsResult.error) {
+    throw new Error(sessionsResult.error.message);
+  }
+
+  return {
+    activeMembers,
+    trainingGroups: groupsResult.count ?? 0,
+    todaysSessions: sessionsResult.count ?? 0,
+    todayIso,
   };
 }
 

@@ -7,18 +7,21 @@ import {
   CheckCircleIcon,
   PencilSquareIcon,
   PlusIcon,
-  UserCircleIcon,
   UserGroupIcon,
-  XCircleIcon,
+  UsersIcon,
 } from "@heroicons/react/24/outline";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
+  firstNameFromFullName,
+  welcomeDisplayName,
+} from "@/app/dashboard/_lib/dashboard-welcome";
+import {
   getClubForUser,
-  getMemberStats,
+  getClubOverviewMetrics,
   getRecentActivity,
+  type ClubOverviewMetrics,
   type DashboardClub,
-  type MemberStats,
   type RecentActivity,
 } from "@/app/dashboard/data";
 
@@ -249,33 +252,26 @@ function EmptyClubDashboard() {
   );
 }
 
-function buildStats(stats: MemberStats) {
+function buildOverviewCards(metrics: ClubOverviewMetrics) {
   return [
     {
-      label: "Total Members",
-      value: stats.totalMembers,
-      helper: "All members in your club.",
-      icon: UserGroupIcon,
-      accent: "bg-accent/10 text-accent-strong",
-    },
-    {
       label: "Active Members",
-      value: stats.activeMembers,
-      helper: "Members marked active.",
+      value: metrics.activeMembers,
+      helper: "Members marked active in your club.",
       icon: CheckCircleIcon,
       accent: "bg-success/10 text-success",
     },
     {
-      label: "Inactive Members",
-      value: stats.inactiveMembers,
-      helper: "Members currently inactive.",
-      icon: XCircleIcon,
-      accent: "bg-content-subtle/10 text-content-muted",
+      label: "Training Groups",
+      value: metrics.trainingGroups,
+      helper: "Groups configured for your club.",
+      icon: UsersIcon,
+      accent: "bg-accent/10 text-accent-strong",
     },
     {
-      label: "Club Age",
-      value: `${stats.clubAgeDays}d`,
-      helper: "Days since the club was created.",
+      label: "Today's Sessions",
+      value: metrics.todaysSessions,
+      helper: `Scheduled for ${metrics.todayIso} (Europe/Zagreb), excluding cancelled.`,
       icon: CalendarDaysIcon,
       accent: "bg-warning/10 text-warning",
     },
@@ -290,11 +286,20 @@ export default async function DashboardPage() {
     return <EmptyClubDashboard />;
   }
 
-  const [stats, activities] = await Promise.all([
-    getMemberStats(club.id, club.created_at),
+  const displayName = welcomeDisplayName(
+    access.profile?.full_name,
+    access.user.user_metadata
+  );
+  const firstName = firstNameFromFullName(displayName);
+  const welcomeTitle = firstName
+    ? `Welcome back, ${firstName}! 👋`
+    : "Welcome back!";
+
+  const [overview, activities] = await Promise.all([
+    getClubOverviewMetrics(club.id),
     getRecentActivity(club.id),
   ]);
-  const statCards = buildStats(stats);
+  const overviewCards = buildOverviewCards(overview);
 
   return (
     <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
@@ -306,40 +311,39 @@ export default async function DashboardPage() {
             <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-3xl">
                 <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.3em] text-accent-strong">
-                  Dashboard home
+                  Manager Workspace
                 </p>
-                <h1 className="dashboard-hero-title mt-4 text-4xl font-bold tracking-tight text-heading sm:text-3xl">
-                  Welcome back to {club.name}
+                <h1 className="dashboard-hero-title mt-4 text-4xl font-bold tracking-tight text-heading sm:text-5xl">
+                  {welcomeTitle}
                 </h1>
                 <p className="mt-4 max-w-2xl text-base leading-7 text-content-muted">
-                  Live club metrics, recent member activity, and daily
-                  management shortcuts are scoped to your authenticated club.
+                  Here&apos;s what&apos;s happening in your club today.
                 </p>
               </div>
 
               <div className="dashboard-chip rounded-2xl border border-panel bg-panel-chip px-5 py-4 text-sm text-content-muted">
-                <p className="font-semibold text-heading">Today&apos;s focus</p>
+                <p className="font-semibold text-heading">{club.name}</p>
                 <p className="mt-1 text-content-muted">
-                  Keep member records and club details current.
+                  Club-scoped overview for your workspace.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        <ClubOverview club={club} />
-
         <section
-          aria-label="Dashboard statistics"
-          className="dashboard-metrics grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+          aria-label="Club summary"
+          className="dashboard-metrics grid grid-cols-1 gap-4 md:grid-cols-3"
         >
-          {statCards.map((stat) => (
+          {overviewCards.map((stat) => (
             <StatCard
               key={stat.label}
               {...stat}
             />
           ))}
         </section>
+
+        <ClubOverview club={club} />
 
         <div className="dashboard-secondary grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <RecentActivityList activities={activities} />
