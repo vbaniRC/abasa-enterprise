@@ -8,6 +8,16 @@ import { ui } from "@/app/dashboard/_components/ModuleShell";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+/** Latest query string from the live URL (avoids stale debounce closures). */
+function readLiveSearchParams(
+  fallback: ReturnType<typeof useSearchParams>
+): URLSearchParams {
+  if (typeof window !== "undefined") {
+    return new URLSearchParams(window.location.search);
+  }
+  return new URLSearchParams(fallback.toString());
+}
+
 export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -16,14 +26,17 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
   const [isPending, startTransition] = useTransition();
   const skipDebounceRef = useRef(false);
 
-  function applySearch(nextValue: string) {
+  function applySearch(nextValue: string): boolean {
     const trimmed = nextValue.trim();
-    const current = (searchParams.get("search") ?? "").trim();
+    const liveParams = readLiveSearchParams(searchParams);
+    const current = (liveParams.get("search") ?? "").trim();
     if (trimmed === current) {
-      return;
+      return false;
     }
 
-    const params = new URLSearchParams(searchParams.toString());
+    // Merge onto the live URL so a pending debounce cannot wipe a filter /
+    // page / clear navigation that landed after typing started.
+    const params = new URLSearchParams(liveParams.toString());
 
     if (trimmed) {
       params.set("search", trimmed);
@@ -36,6 +49,7 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
     startTransition(() =>
       router.push(query ? `${pathname}?${query}` : pathname)
     );
+    return true;
   }
 
   useEffect(() => {
@@ -45,7 +59,9 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
     }
 
     const trimmed = value.trim();
-    const current = (searchParams.get("search") ?? "").trim();
+    const current = (
+      readLiveSearchParams(searchParams).get("search") ?? ""
+    ).trim();
     if (trimmed === current) {
       return;
     }
@@ -55,22 +71,29 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
     }, SEARCH_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-    // Intentionally depend on value only; applySearch reads latest searchParams.
+    // Debounce on typing only; applySearch reads the live URL at fire time.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on typing
   }, [value]);
 
   function clearSearch() {
-    skipDebounceRef.current = true;
+    const navigated = applySearch("");
+    if (navigated) {
+      skipDebounceRef.current = true;
+    }
     setValue("");
-    applySearch("");
   }
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        skipDebounceRef.current = true;
-        applySearch(value);
+        const navigated = applySearch(value);
+        // Only suppress the next debounce when submit actually navigated.
+        // An unchanged submit must not set skipDebounceRef or the next edit
+        // is dropped when the effect consumes the stale flag.
+        if (navigated) {
+          skipDebounceRef.current = true;
+        }
       }}
       className="flex flex-col gap-3 sm:flex-row"
     >

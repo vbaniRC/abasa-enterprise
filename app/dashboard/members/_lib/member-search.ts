@@ -21,12 +21,23 @@ export function escapeIlikePatternLiteral(raw: string): string {
 }
 
 /**
+ * Escape characters that are special inside PostgREST double-quoted filter
+ * values (`"` → `\"`, `\` → `\\`).
+ *
+ * @see https://docs.postgrest.org/en/stable/references/api/url_grammar.html#reserved-characters
+ */
+export function escapePostgrestQuotedValue(raw: string): string {
+  return raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+/**
  * Build a double-quoted `ilike` contains value for PostgREST filter strings.
  * Quoting keeps commas, parentheses, and periods from breaking `.or()` parsing.
+ * LIKE wildcards are escaped first, then PostgREST quote/backslash escaping.
  */
 export function toQuotedIlikeContains(raw: string): string {
-  const literal = escapeIlikePatternLiteral(raw);
-  const quoted = literal.replace(/"/g, '""');
+  const likeLiteral = escapeIlikePatternLiteral(raw);
+  const quoted = escapePostgrestQuotedValue(likeLiteral);
   return `"%${quoted}%"`;
 }
 
