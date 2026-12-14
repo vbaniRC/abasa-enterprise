@@ -12,7 +12,10 @@ import {
 } from "@heroicons/react/24/outline";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
-import { firstNameFromFullName } from "@/app/dashboard/_lib/dashboard-welcome";
+import {
+  firstNameFromFullName,
+  welcomeDisplayName,
+} from "@/app/dashboard/_lib/dashboard-welcome";
 import {
   getClubForUser,
   getClubOverviewMetrics,
@@ -283,7 +286,11 @@ export default async function DashboardPage() {
     return <EmptyClubDashboard />;
   }
 
-  const firstName = firstNameFromFullName(access.profile?.full_name);
+  const displayName = welcomeDisplayName(
+    access.profile?.full_name,
+    access.user.user_metadata
+  );
+  const firstName = firstNameFromFullName(displayName);
   const welcomeTitle = firstName
     ? `Welcome back, ${firstName}! 👋`
     : "Welcome back!";

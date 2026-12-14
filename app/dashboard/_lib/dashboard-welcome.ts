@@ -9,6 +9,26 @@ export function firstNameFromFullName(fullName: string | null | undefined) {
 }
 
 /**
+ * Prefer profiles.full_name, then Auth user_metadata.full_name
+ * (same fallback order as Manager Settings display name).
+ */
+export function welcomeDisplayName(
+  profileFullName: string | null | undefined,
+  userMetadata: Record<string, unknown> | null | undefined
+) {
+  if (profileFullName && profileFullName.trim()) {
+    return profileFullName.trim();
+  }
+
+  const metaName = userMetadata?.full_name;
+  if (typeof metaName === "string" && metaName.trim()) {
+    return metaName.trim();
+  }
+
+  return null;
+}
+
+/**
  * Club-local "today" for Croatia-first dashboard metrics.
  * Uses Europe/Zagreb calendar date (not UTC) to avoid day-boundary drift.
  */
