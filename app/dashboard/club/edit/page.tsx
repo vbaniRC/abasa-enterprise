@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { ClubInformationModal } from "@/app/dashboard/club/_components/ClubInformationModal";
 import {
   ClubCard,
   ClubShell,
@@ -51,10 +52,37 @@ export default async function EditClubPage({ searchParams }: PageProps) {
         </Link>
       }
     >
-      <ClubCard
-        title="Club details"
-        description="Required fields are validated before the server action saves changes."
-      >
+      <ClubCard>
+        <div className="mb-6">
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-semibold text-heading">Club details</h2>
+            <ClubInformationModal
+              club={{
+                name: club.name,
+                club_type: club.club_type,
+                address: club.address ?? club.adresa_sjedista,
+                city: club.city,
+                country: club.country,
+                oib: club.oib,
+                iban: club.iban,
+                banka: club.banka,
+                mbs: club.mbs,
+                category: club.category,
+                membership_type: club.membership_type,
+                rental_type: club.rental_type,
+                email: club.email ?? club.sluzbeni_email,
+                phone: club.phone ?? club.sluzbeni_telefon,
+                logo_url: club.logo_url,
+                created_at: club.created_at,
+              }}
+            />
+          </div>
+          <p className="mt-2 text-sm leading-6 text-content-subtle">
+            Required fields are validated before the server action saves
+            changes.
+          </p>
+        </div>
+
         <div className="mb-6">
           <StatusBanner success={success} error={error} />
         </div>

@@ -1,21 +1,23 @@
 /* eslint-disable @next/next/no-img-element */
 
-import Link from "next/link";
 import {
-  ArrowUpTrayIcon,
   CalendarDaysIcon,
   CheckCircleIcon,
-  PencilSquareIcon,
-  PlusIcon,
   UserGroupIcon,
   UsersIcon,
 } from "@heroicons/react/24/outline";
 
+import { QuickActions } from "@/app/dashboard/_components/QuickActions";
+import { TodaysTraining } from "@/app/dashboard/_components/TodaysTraining";
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
   firstNameFromFullName,
   welcomeDisplayName,
 } from "@/app/dashboard/_lib/dashboard-welcome";
+import {
+  getTodaysTraining,
+  todaysTrainingDateIso,
+} from "@/app/dashboard/_lib/todays-training";
 import {
   getClubForUser,
   getClubOverviewMetrics,
@@ -35,33 +37,6 @@ type StatCardProps = {
   icon: typeof UserGroupIcon;
   accent: string;
 };
-
-const quickActions = [
-  {
-    href: "/dashboard/members/add",
-    label: "Add Member",
-    description: "Create a new member profile.",
-    icon: PlusIcon,
-  },
-  {
-    href: "/dashboard/members",
-    label: "View Members",
-    description: "Search and manage club members.",
-    icon: UserGroupIcon,
-  },
-  {
-    href: "/dashboard/club/edit",
-    label: "Edit Club",
-    description: "Update club details and contact info.",
-    icon: PencilSquareIcon,
-  },
-  {
-    href: "/dashboard/club/logo",
-    label: "Upload Logo",
-    description: "Refresh your club branding.",
-    icon: ArrowUpTrayIcon,
-  },
-];
 
 function formatDate(value: string | null) {
   if (!value) {
@@ -191,46 +166,6 @@ function RecentActivityList({
   );
 }
 
-function QuickActions() {
-  return (
-    <section className="dashboard-card dashboard-actions rounded-3xl border border-panel bg-panel p-6 shadow-panel sm:p-8">
-      <div>
-        <p className="dashboard-kicker text-sm font-medium uppercase tracking-[0.24em] text-content-faint">
-          Quick actions
-        </p>
-        <h2 className="mt-2 text-2xl font-semibold text-heading">
-          Manage your club
-        </h2>
-      </div>
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        {quickActions.map((action) => {
-          const Icon = action.icon;
-
-          return (
-            <Link
-              key={action.href}
-              href={action.href}
-              className="dashboard-action flex items-center gap-4 rounded-2xl border border-panel bg-panel-inset p-4 transition hover:border-accent/40 hover:bg-accent/10"
-            >
-              <span className="dashboard-action-icon rounded-2xl bg-accent/10 p-3 text-accent-strong">
-                <Icon className="h-5 w-5" />
-              </span>
-              <span>
-                <span className="block font-semibold text-heading">
-                  {action.label}
-                </span>
-                <span className="text-sm text-content-subtle">
-                  {action.description}
-                </span>
-              </span>
-            </Link>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function EmptyClubDashboard() {
   return (
     <main className="dashboard-home min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
@@ -295,9 +230,11 @@ export default async function DashboardPage() {
     ? `Welcome back, ${firstName}! 👋`
     : "Welcome back!";
 
-  const [overview, activities] = await Promise.all([
+  const todayIso = todaysTrainingDateIso();
+  const [overview, activities, todaysSessions] = await Promise.all([
     getClubOverviewMetrics(club.id),
     getRecentActivity(club.id),
+    getTodaysTraining(club.id),
   ]);
   const overviewCards = buildOverviewCards(overview);
 
@@ -342,6 +279,8 @@ export default async function DashboardPage() {
             />
           ))}
         </section>
+
+        <TodaysTraining sessions={todaysSessions} todayIso={todayIso} />
 
         <ClubOverview club={club} />
 
