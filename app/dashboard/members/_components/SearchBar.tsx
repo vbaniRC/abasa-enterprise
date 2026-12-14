@@ -16,10 +16,6 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
   const [isPending, startTransition] = useTransition();
   const skipDebounceRef = useRef(false);
 
-  useEffect(() => {
-    setValue(defaultValue);
-  }, [defaultValue]);
-
   function applySearch(nextValue: string) {
     const trimmed = nextValue.trim();
     const current = (searchParams.get("search") ?? "").trim();

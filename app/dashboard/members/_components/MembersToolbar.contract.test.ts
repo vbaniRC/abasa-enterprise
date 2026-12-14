@@ -87,8 +87,14 @@ pass("page preserves MemberRow table and pagination", () => {
 });
 
 pass("page uses Members 2.0 empty copy strings", () => {
-  assert.match(pageSource, /No members match your search\./);
-  assert.match(pageSource, /Try adjusting your search or filters\./);
+  assert.match(pageSource, /EMPTY_MEMBERS_MATCH_TITLE/);
+  assert.match(pageSource, /EMPTY_MEMBERS_MATCH_MESSAGE/);
+  assert.match(
+    pageSource,
+    /from "@\/app\/dashboard\/members\/_lib\/members-empty-copy"/
+  );
+  assert.match(pageSource, /<ClearMembersFilters/);
+  assert.match(pageSource, /<MembersFilterSummary/);
 });
 
 pass("toolbar does not import AbasaPulse or members actions", () => {
