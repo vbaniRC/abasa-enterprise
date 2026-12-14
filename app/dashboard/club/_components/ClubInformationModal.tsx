@@ -1,34 +1,51 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   InformationCircleIcon,
+  PencilSquareIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 
-export type ClubInformationData = {
-  name: string;
-  club_type: string | null;
-  address: string | null;
-  city: string | null;
-  country: string | null;
-  oib: string | null;
-  iban: string | null;
-  banka: string | null;
-  mbs: string | null;
-  category: string | null;
-  membership_type: string | null;
-  rental_type: string | null;
-  email: string | null;
-  phone: string | null;
-  logo_url: string | null;
-  created_at: string | null;
-};
+import { updateClubInformationAction } from "@/app/dashboard/club/_lib/actions";
+import type { ClubInformationData } from "@/app/dashboard/club/_lib/club-update";
+
+export type { ClubInformationData };
 
 type ClubInformationModalProps = {
   club: ClubInformationData;
 };
+
+type EditableFieldKey = Exclude<
+  keyof ClubInformationData,
+  "logo_url" | "created_at"
+>;
+
+type EditableField = {
+  key: EditableFieldKey;
+  label: string;
+  type: "text" | "email" | "tel";
+  required?: boolean;
+};
+
+const EDITABLE_FIELDS: EditableField[] = [
+  { key: "name", label: "Club name", type: "text", required: true },
+  { key: "club_type", label: "Club type", type: "text" },
+  { key: "category", label: "Category", type: "text" },
+  { key: "membership_type", label: "Membership type", type: "text" },
+  { key: "rental_type", label: "Rental type", type: "text" },
+  { key: "address", label: "Address", type: "text" },
+  { key: "city", label: "City", type: "text" },
+  { key: "country", label: "Country", type: "text" },
+  { key: "phone", label: "Phone", type: "tel" },
+  { key: "email", label: "Email", type: "email" },
+  { key: "oib", label: "OIB", type: "text" },
+  { key: "mbs", label: "MBS", type: "text" },
+  { key: "banka", label: "Bank", type: "text" },
+  { key: "iban", label: "IBAN", type: "text" },
+];
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -64,33 +81,31 @@ function formatCreatedAt(value?: string | null) {
   });
 }
 
-const FIELD_ROWS: Array<{
-  label: string;
-  getValue: (club: ClubInformationData) => string;
-}> = [
-  { label: "Name", getValue: (club) => displayValue(club.name) },
-  { label: "Club type", getValue: (club) => displayValue(club.club_type) },
-  { label: "Category", getValue: (club) => displayValue(club.category) },
-  {
-    label: "Membership type",
-    getValue: (club) => displayValue(club.membership_type),
-  },
-  { label: "Rental type", getValue: (club) => displayValue(club.rental_type) },
-  { label: "Address", getValue: (club) => displayValue(club.address) },
-  { label: "City", getValue: (club) => displayValue(club.city) },
-  { label: "Country", getValue: (club) => displayValue(club.country) },
-  { label: "Phone", getValue: (club) => displayValue(club.phone) },
-  { label: "Email", getValue: (club) => displayValue(club.email) },
-  { label: "OIB", getValue: (club) => displayValue(club.oib) },
-  { label: "MBS", getValue: (club) => displayValue(club.mbs) },
-  { label: "Bank", getValue: (club) => displayValue(club.banka) },
-  { label: "IBAN", getValue: (club) => displayValue(club.iban) },
-  { label: "Logo URL", getValue: (club) => displayValue(club.logo_url) },
-  {
-    label: "Created",
-    getValue: (club) => formatCreatedAt(club.created_at),
-  },
-];
+function emptyDraft(club: ClubInformationData): Record<EditableFieldKey, string> {
+  return {
+    name: club.name ?? "",
+    club_type: club.club_type ?? "",
+    category: club.category ?? "",
+    membership_type: club.membership_type ?? "",
+    rental_type: club.rental_type ?? "",
+    address: club.address ?? "",
+    city: club.city ?? "",
+    country: club.country ?? "",
+    phone: club.phone ?? "",
+    email: club.email ?? "",
+    oib: club.oib ?? "",
+    mbs: club.mbs ?? "",
+    banka: club.banka ?? "",
+    iban: club.iban ?? "",
+  };
+}
+
+function draftsEqual(
+  a: Record<EditableFieldKey, string>,
+  b: Record<EditableFieldKey, string>
+) {
+  return EDITABLE_FIELDS.every((field) => a[field.key] === b[field.key]);
+}
 
 function getFocusableElements(container: HTMLElement) {
   return Array.from(
@@ -104,11 +119,34 @@ function getFocusableElements(container: HTMLElement) {
 }
 
 export function ClubInformationModal({ club }: ClubInformationModalProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [displayedClub, setDisplayedClub] = useState(club);
+  const [draft, setDraft] = useState(() => emptyDraft(club));
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [pending, startTransition] = useTransition();
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+
+  const baselineDraft = useMemo(
+    () => emptyDraft(displayedClub),
+    [displayedClub]
+  );
+  const isDirty = editing && !draftsEqual(draft, baselineDraft);
+  const dirtyRef = useRef(false);
+  const pendingRef = useRef(false);
+
+  useEffect(() => {
+    dirtyRef.current = isDirty;
+    pendingRef.current = pending;
+  }, [isDirty, pending]);
 
   useEffect(() => {
     if (!open) {
@@ -118,10 +156,29 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
     const triggerElement = triggerRef.current;
     closeRef.current?.focus();
 
+    function tryClose() {
+      if (pendingRef.current) {
+        return;
+      }
+
+      if (dirtyRef.current) {
+        const confirmed = window.confirm(
+          "You have unsaved changes. Discard them and close?"
+        );
+        if (!confirmed) {
+          return;
+        }
+      }
+
+      setEditing(false);
+      setFeedback(null);
+      setOpen(false);
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setOpen(false);
+        tryClose();
         return;
       }
 
@@ -168,8 +225,65 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
     };
   }, [open]);
 
-  function close() {
+  function openModal() {
+    setDisplayedClub(club);
+    setDraft(emptyDraft(club));
+    setEditing(false);
+    setFeedback(null);
+    setOpen(true);
+  }
+
+  function beginEdit() {
+    setDraft(emptyDraft(displayedClub));
+    setFeedback(null);
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setDraft(emptyDraft(displayedClub));
+    setFeedback(null);
+    setEditing(false);
+  }
+
+  function requestClose() {
+    if (pendingRef.current) {
+      return;
+    }
+
+    if (dirtyRef.current) {
+      const confirmed = window.confirm(
+        "You have unsaved changes. Discard them and close?"
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    setEditing(false);
+    setFeedback(null);
     setOpen(false);
+  }
+
+  function save() {
+    if (pending) {
+      return;
+    }
+
+    setFeedback(null);
+    startTransition(async () => {
+      const result = await updateClubInformationAction(draft);
+
+      if (!result.ok) {
+        setFeedback({ type: "error", message: result.message });
+        return;
+      }
+
+      setDisplayedClub(result.club);
+      setDraft(emptyDraft(result.club));
+      setEditing(false);
+      setFeedback({ type: "success", message: result.message });
+      router.refresh();
+    });
   }
 
   const dialog =
@@ -179,7 +293,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
             <div
               className="absolute inset-0 bg-black/60"
               aria-hidden="true"
-              onClick={close}
+              onClick={requestClose}
             />
 
             <div
@@ -190,40 +304,158 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
               tabIndex={-1}
               className="relative z-10 flex max-h-[min(90vh,44rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-panel bg-panel shadow-panel outline-none"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-panel px-6 py-5 sm:px-8">
+              <div className="flex items-start justify-between gap-3 border-b border-panel px-6 py-5 sm:px-8">
                 <h2
                   id={titleId}
                   className="text-2xl font-semibold text-heading"
                 >
                   Club Information
                 </h2>
-                <button
-                  ref={closeRef}
-                  type="button"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-panel text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-                  aria-label="Close"
-                  onClick={close}
-                >
-                  <XMarkIcon className="h-5 w-5" aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {!editing ? (
+                    <button
+                      ref={editRef}
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-panel px-3 py-2 text-sm font-semibold text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                      onClick={beginEdit}
+                    >
+                      <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
+                      Edit
+                    </button>
+                  ) : null}
+                  <button
+                    ref={closeRef}
+                    type="button"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-panel text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                    aria-label="Close"
+                    onClick={requestClose}
+                    disabled={pending}
+                  >
+                    <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-y-auto px-6 py-5 sm:px-8 sm:py-6">
-                <dl className="grid gap-3 sm:grid-cols-2">
-                  {FIELD_ROWS.map((field) => (
-                    <div
-                      key={field.label}
-                      className="rounded-2xl border border-panel bg-panel-inset p-4"
-                    >
+                {feedback ? (
+                  <div
+                    role="status"
+                    className={`mb-4 rounded-2xl border px-4 py-3 text-sm ${
+                      feedback.type === "success"
+                        ? "border-success/25 bg-success/10 text-success"
+                        : "border-warning/25 bg-warning/10 text-warning"
+                    }`}
+                  >
+                    {feedback.message}
+                  </div>
+                ) : null}
+
+                {editing ? (
+                  <form
+                    className="grid gap-4 sm:grid-cols-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      save();
+                    }}
+                  >
+                    {EDITABLE_FIELDS.map((field) => (
+                      <label key={field.key} className="block">
+                        <span className="block text-sm font-medium text-content-muted">
+                          {field.label}
+                          {field.required ? " *" : ""}
+                        </span>
+                        <input
+                          name={field.key}
+                          type={field.type}
+                          required={field.required}
+                          disabled={pending}
+                          value={draft[field.key]}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              [field.key]: event.target.value,
+                            }))
+                          }
+                          className="mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none disabled:opacity-60"
+                        />
+                      </label>
+                    ))}
+
+                    <div className="rounded-2xl border border-dashed border-panel bg-panel-inset p-4 sm:col-span-2">
+                      <p className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
+                        Read-only
+                      </p>
+                      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <dt className="text-sm text-content-muted">Logo URL</dt>
+                          <dd className="mt-1 break-words text-sm font-semibold text-heading">
+                            {displayValue(displayedClub.logo_url)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm text-content-muted">Created</dt>
+                          <dd className="mt-1 text-sm font-semibold text-heading">
+                            {formatCreatedAt(displayedClub.created_at)}
+                          </dd>
+                        </div>
+                      </dl>
+                      <p className="mt-3 text-xs text-content-subtle">
+                        Logo changes use Club Logo. Created date cannot be
+                        edited.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={pending}
+                        className="inline-flex items-center justify-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {pending ? "Saving…" : "Save changes"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={cancelEdit}
+                        className="inline-flex items-center justify-center rounded-full border border-panel px-5 py-3 text-sm font-semibold text-content-muted transition hover:border-panel-strong hover:text-heading disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    {EDITABLE_FIELDS.map((field) => (
+                      <div
+                        key={field.key}
+                        className="rounded-2xl border border-panel bg-panel-inset p-4"
+                      >
+                        <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
+                          {field.label}
+                        </dt>
+                        <dd className="mt-2 break-words text-sm font-semibold text-heading">
+                          {displayValue(displayedClub[field.key])}
+                        </dd>
+                      </div>
+                    ))}
+                    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
                       <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
-                        {field.label}
+                        Logo URL
                       </dt>
                       <dd className="mt-2 break-words text-sm font-semibold text-heading">
-                        {field.getValue(club)}
+                        {displayValue(displayedClub.logo_url)}
                       </dd>
                     </div>
-                  ))}
-                </dl>
+                    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+                      <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
+                        Created
+                      </dt>
+                      <dd className="mt-2 break-words text-sm font-semibold text-heading">
+                        {formatCreatedAt(displayedClub.created_at)}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
               </div>
             </div>
           </div>,
@@ -240,7 +472,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
         aria-label="View club information"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={openModal}
       >
         <InformationCircleIcon className="h-5 w-5" aria-hidden="true" />
       </button>
