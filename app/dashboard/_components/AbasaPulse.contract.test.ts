@@ -12,11 +12,22 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("uses opaque surface tokens and shadow-xl", () => {
-  assert.match(source, /bg-surface-overlay/);
-  assert.match(source, /bg-surface-raised/);
-  assert.match(source, /border-border/);
+pass("uses Black Edition opaque surfaces and soft shadow", () => {
+  assert.match(source, /bg-\[#090B0D\]/);
+  assert.match(source, /bg-\[#171B1D\]/);
+  assert.match(source, /border-white\/10/);
   assert.match(source, /shadow-xl/);
+  assert.doesNotMatch(source, /bg-surface-overlay/);
+  assert.doesNotMatch(source, /bg-surface-raised/);
+  assert.doesNotMatch(source, /border-border/);
+});
+
+pass("uses Black Edition text and accent tokens", () => {
+  assert.match(source, /text-\[#F3F4F6\]/);
+  assert.match(source, /text-\[#9CA3AF\]/);
+  assert.match(source, /text-\[#6B7280\]/);
+  assert.match(source, /bg-\[#4ADE80\]/);
+  assert.match(source, /text-\[#090B0D\]/);
 });
 
 pass("does not use translucent glass or panel background tokens", () => {

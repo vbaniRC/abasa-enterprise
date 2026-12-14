@@ -82,27 +82,33 @@ export function AbasaPulse({
           type="button"
           aria-label="Open ABASA Pulse"
           onClick={() => updateCollapsed(false)}
-          className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-surface-overlay text-lg font-bold text-heading shadow-xl motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-[#090B0D] text-lg font-bold text-[#F3F4F6] shadow-xl shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]/50"
         >
-          A
+          <span className="relative">
+            A
+            <span
+              className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-[#4ADE80]"
+              aria-hidden="true"
+            />
+          </span>
         </button>
       ) : (
         <section
           aria-label="ABASA Pulse"
-          className="w-[min(100vw-2rem,20rem)] overflow-hidden rounded-3xl border border-border bg-surface-overlay shadow-xl"
+          className="w-[min(100vw-2rem,20rem)] overflow-hidden rounded-3xl border border-white/10 bg-[#090B0D] shadow-xl shadow-black/40"
         >
-          <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-overlay px-4 py-3">
+          <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#090B0D] px-4 py-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-success"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#4ADE80]"
                   aria-hidden="true"
                 />
-                <h2 className="text-base font-semibold text-heading">
+                <h2 className="text-base font-semibold text-[#F3F4F6]">
                   ABASA Pulse
                 </h2>
               </div>
-              <p className="mt-0.5 text-xs text-content-subtle">
+              <p className="mt-0.5 text-xs text-[#9CA3AF]">
                 Your Club at a Glance
               </p>
             </div>
@@ -110,29 +116,29 @@ export function AbasaPulse({
               type="button"
               aria-label="Collapse ABASA Pulse"
               onClick={() => updateCollapsed(true)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-content-muted motion-safe:transition-colors motion-safe:duration-200 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-[#9CA3AF] motion-safe:transition-colors motion-safe:duration-200 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]/50"
             >
               <XMarkIcon className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="space-y-4 bg-surface-overlay px-4 py-4">
-            <p className="text-sm font-medium text-heading">{greeting}</p>
+          <div className="space-y-4 bg-[#090B0D] px-4 py-4">
+            <p className="text-sm font-medium text-[#F3F4F6]">{greeting}</p>
 
             <dl className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-border bg-surface-raised p-3">
-                <dt className="text-xs font-medium text-content-faint">
+              <div className="rounded-2xl border border-white/10 bg-[#171B1D] p-3">
+                <dt className="text-xs font-medium text-[#6B7280]">
                   Today&apos;s Sessions
                 </dt>
-                <dd className="mt-1 text-xl font-semibold text-heading">
+                <dd className="mt-1 text-xl font-semibold text-[#F3F4F6]">
                   {formatMetric(todaysSessions)}
                 </dd>
               </div>
-              <div className="rounded-2xl border border-border bg-surface-raised p-3">
-                <dt className="text-xs font-medium text-content-faint">
+              <div className="rounded-2xl border border-white/10 bg-[#171B1D] p-3">
+                <dt className="text-xs font-medium text-[#6B7280]">
                   Active Members
                 </dt>
-                <dd className="mt-1 text-xl font-semibold text-heading">
+                <dd className="mt-1 text-xl font-semibold text-[#F3F4F6]">
                   {formatMetric(activeMembers)}
                 </dd>
               </div>
@@ -140,7 +146,7 @@ export function AbasaPulse({
 
             <Link
               href="/dashboard"
-              className="inline-flex w-full items-center justify-center rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-white motion-safe:transition-colors motion-safe:duration-200 hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              className="inline-flex w-full items-center justify-center rounded-full bg-[#4ADE80] px-4 py-2.5 text-sm font-semibold text-[#090B0D] motion-safe:transition-colors motion-safe:duration-200 hover:bg-[#4ADE80]/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]/50"
             >
               Open Dashboard
             </Link>
