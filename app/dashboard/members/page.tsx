@@ -9,6 +9,7 @@ import {
 import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
+import { MembersToolbar } from "@/app/dashboard/members/_components/MembersToolbar";
 import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
 import { SearchBar } from "@/app/dashboard/members/_components/SearchBar";
 import { StatusFilter } from "@/app/dashboard/members/_components/StatusFilter";
@@ -89,6 +90,13 @@ export default async function MembersPage({ searchParams }: PageProps) {
     group: result.group,
   };
 
+  const filtersActive = Boolean(
+    result.search ||
+      (result.status && result.status !== "all") ||
+      result.program ||
+      result.group
+  );
+
   return (
     <MembersShell
       title="Members"
@@ -107,39 +115,43 @@ export default async function MembersPage({ searchParams }: PageProps) {
       }
     >
       <MembersCard>
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           <div>
             <p className={ui.kicker}>Directory</p>
             <h2 className="mt-2 text-2xl font-semibold text-heading">
               Club members
             </h2>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-            <div className="lg:col-span-2 xl:col-span-4">
-              <SearchBar defaultValue={result.search} />
-            </div>
-            <ProgramFilter
-              programs={result.programs}
-              value={result.program}
-              search={result.search}
-              status={result.status}
-              group={result.group}
-              selectedGroupProgramId={selectedGroupProgramId}
-            />
-            <GroupFilter
-              groups={result.groups}
-              value={result.group}
-              search={result.search}
-              status={result.status}
-              program={result.program}
-            />
-            <div className="lg:col-span-2">
-              <p className={ui.label}>Status</p>
-              <div className="mt-2">
-                <StatusFilter value={result.status} />
-              </div>
-            </div>
-          </div>
+          <MembersToolbar
+            search={<SearchBar defaultValue={result.search} />}
+            filters={
+              <>
+                <ProgramFilter
+                  programs={result.programs}
+                  value={result.program}
+                  search={result.search}
+                  status={result.status}
+                  group={result.group}
+                  selectedGroupProgramId={selectedGroupProgramId}
+                />
+                <GroupFilter
+                  groups={result.groups}
+                  value={result.group}
+                  search={result.search}
+                  status={result.status}
+                  program={result.program}
+                />
+                <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+                  <p className={ui.label}>Status</p>
+                  <div className="mt-2 overflow-x-auto">
+                    <StatusFilter value={result.status} />
+                  </div>
+                </div>
+              </>
+            }
+            filtersActive={filtersActive}
+            resultCount={result.count}
+          />
         </div>
       </MembersCard>
 
@@ -150,7 +162,10 @@ export default async function MembersPage({ searchParams }: PageProps) {
             message="Your profile is not assigned to a club yet, so members cannot be listed."
           />
         ) : result.members.length === 0 ? (
-          <EmptyMembersState message="No members match the current search and filters." />
+          <EmptyMembersState
+            title="No members match your search."
+            message="Try adjusting your search or filters."
+          />
         ) : (
           <div className="overflow-x-auto rounded-3xl border border-panel">
             <table className="w-full min-w-[820px] text-left">
