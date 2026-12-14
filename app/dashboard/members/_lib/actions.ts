@@ -11,6 +11,7 @@ import {
   isMemberPhotoPathOwnedByClub,
   removeMemberPhotoObject,
 } from "@/app/dashboard/members/_lib/photos";
+import { buildMembersSearchOrFilter } from "@/app/dashboard/members/_lib/member-search";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -271,10 +272,9 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     membersQuery = membersQuery.in("id", filteredMemberIds);
   }
 
-  if (parsed.search) {
-    membersQuery = membersQuery.or(
-      `first_name.ilike.%${parsed.search}%,last_name.ilike.%${parsed.search}%,email.ilike.%${parsed.search}%,phone.ilike.%${parsed.search}%`
-    );
+  const searchFilter = buildMembersSearchOrFilter(parsed.search);
+  if (searchFilter) {
+    membersQuery = membersQuery.or(searchFilter);
   }
 
   if (parsed.status === "active") {
