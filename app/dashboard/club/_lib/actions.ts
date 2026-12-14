@@ -5,32 +5,18 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import {
+  clubCoreUpdateSchema,
+  clubInformationUpdateSchema,
+  clubInformationFromUpdateRow,
+  coreUpdateToRow,
+  informationUpdateToRow,
+  toClubInformationData,
+  type ClubInformationData,
+} from "@/app/dashboard/club/_lib/club-update";
+import {
   findAuthUserByEmail,
   getClubContext,
 } from "@/app/dashboard/club/_lib/data";
-
-const optionalText = z
-  .string()
-  .trim()
-  .max(180, "Keep this field under 180 characters.")
-  .transform((value) => (value.length > 0 ? value : null));
-
-const clubUpdateSchema = z
-  .object({
-    name: z
-      .string()
-      .trim()
-      .min(2, "Club name must be at least 2 characters.")
-      .max(120, "Club name must be under 120 characters."),
-    address: optionalText,
-    city: optionalText,
-    country: optionalText,
-    phone: optionalText,
-    email: optionalText.refine(
-      (value) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
-      "Enter a valid email address."
-    ),
-  });
 
 const coachEmailSchema = z
   .string()
@@ -53,6 +39,16 @@ function statePath(
   return `${path}?${new URLSearchParams({ [type]: message }).toString()}`;
 }
 
+function canManageClubProfile(profile: {
+  is_owner?: boolean | null;
+  role?: string | null;
+} | null) {
+  return Boolean(
+    profile?.is_owner ||
+      ["owner", "admin", "superadmin"].includes(profile?.role ?? "")
+  );
+}
+
 async function requireClub(path: string) {
   const context = await getClubContext();
 
@@ -60,11 +56,7 @@ async function requireClub(path: string) {
     redirect(statePath(path, "error", "Club not found."));
   }
 
-  const canManageClub =
-    context.profile?.is_owner ||
-    ["owner", "admin", "superadmin"].includes(context.profile?.role ?? "");
-
-  if (!canManageClub) {
+  if (!canManageClubProfile(context.profile)) {
     redirect(statePath(path, "error", "You do not have permission to manage this club."));
   }
 
@@ -74,8 +66,76 @@ async function requireClub(path: string) {
   };
 }
 
+export type ClubInformationUpdateResult =
+  | { ok: true; message: string; club: ClubInformationData }
+  | { ok: false; message: string };
+
+/**
+ * Non-redirecting update for Club Information modal edit mode.
+ * Authorisation uses the authenticated profile's club_id from getClubContext —
+ * never a client-supplied club id.
+ */
+export async function updateClubInformationAction(
+  input: Record<string, unknown>
+): Promise<ClubInformationUpdateResult> {
+  const parsed = clubInformationUpdateSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Check the form fields.",
+    };
+  }
+
+  const context = await getClubContext();
+
+  if (!context.club) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  if (!canManageClubProfile(context.profile)) {
+    return {
+      ok: false,
+      message: "You do not have permission to manage this club.",
+    };
+  }
+
+  const row = informationUpdateToRow(parsed.data);
+  const { error } = await context.supabase
+    .from("club")
+    .update(row)
+    .eq("id", context.club.id);
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  revalidatePath("/dashboard/club");
+  revalidatePath("/dashboard/club/edit");
+  revalidatePath("/dashboard");
+
+  const { data: refreshed } = await context.supabase
+    .from("club")
+    .select("*")
+    .eq("id", context.club.id)
+    .maybeSingle();
+
+  const club = refreshed
+    ? toClubInformationData(refreshed)
+    : clubInformationFromUpdateRow(row, {
+        logo_url: context.club.logo_url,
+        created_at: context.club.created_at,
+      });
+
+  return {
+    ok: true,
+    message: "Club information updated.",
+    club,
+  };
+}
+
 export async function updateClubAction(formData: FormData) {
-  const parsed = clubUpdateSchema.safeParse(Object.fromEntries(formData));
+  const parsed = clubCoreUpdateSchema.safeParse(Object.fromEntries(formData));
 
   if (!parsed.success) {
     redirect(
@@ -90,14 +150,7 @@ export async function updateClubAction(formData: FormData) {
   const { supabase, club } = await requireClub("/dashboard/club/edit");
   const { error } = await supabase
     .from("club")
-    .update({
-      name: parsed.data.name,
-      adresa_sjedista: parsed.data.address,
-      city: parsed.data.city,
-      country: parsed.data.country,
-      sluzbeni_telefon: parsed.data.phone,
-      sluzbeni_email: parsed.data.email,
-    })
+    .update(coreUpdateToRow(parsed.data))
     .eq("id", club.id);
 
   if (error) {
@@ -105,6 +158,7 @@ export async function updateClubAction(formData: FormData) {
   }
 
   revalidatePath("/dashboard/club");
+  revalidatePath("/dashboard/club/edit");
   redirect(statePath("/dashboard/club/edit", "success", "Club updated."));
 }
 

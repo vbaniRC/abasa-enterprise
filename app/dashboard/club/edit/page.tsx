@@ -87,7 +87,18 @@ export default async function EditClubPage({ searchParams }: PageProps) {
           <StatusBanner success={success} error={error} />
         </div>
 
-        <form action={updateClubAction} className="grid gap-5 md:grid-cols-2">
+        <form
+          key={[
+            club.name,
+            club.address ?? "",
+            club.city ?? "",
+            club.country ?? "",
+            club.phone ?? "",
+            club.email ?? "",
+          ].join("|")}
+          action={updateClubAction}
+          className="grid gap-5 md:grid-cols-2"
+        >
           {fields.map((field) => (
             <label key={field.name} className="block">
               <span className={ui.label}>{field.label}</span>
