@@ -99,36 +99,52 @@ export async function updateClubInformationAction(
     };
   }
 
+  const row = informationUpdateToRow(parsed.data);
   const { error } = await context.supabase
     .from("club")
-    .update(informationUpdateToRow(parsed.data))
+    .update(row)
     .eq("id", context.club.id);
 
   if (error) {
     return { ok: false, message: error.message };
   }
 
-  const { data: refreshed, error: refreshError } = await context.supabase
+  revalidatePath("/dashboard/club");
+  revalidatePath("/dashboard/club/edit");
+  revalidatePath("/dashboard");
+
+  const { data: refreshed } = await context.supabase
     .from("club")
     .select("*")
     .eq("id", context.club.id)
     .maybeSingle();
 
-  if (refreshError || !refreshed) {
-    return {
-      ok: false,
-      message: refreshError?.message ?? "Club updated, but refresh failed.",
-    };
-  }
-
-  revalidatePath("/dashboard/club");
-  revalidatePath("/dashboard/club/edit");
-  revalidatePath("/dashboard");
+  const club = refreshed
+    ? toClubInformationData(refreshed)
+    : toClubInformationData({
+        ...context.club,
+        name: row.name,
+        club_type: row.club_type,
+        adresa_sjedista: row.adresa_sjedista,
+        city: row.city,
+        country: row.country,
+        oib: row.oib,
+        iban: row.iban,
+        banka: row.banka,
+        mbs: row.mbs,
+        category: row.category,
+        membership_type: row.membership_type,
+        rental_type: row.rental_type,
+        sluzbeni_email: row.sluzbeni_email,
+        sluzbeni_telefon: row.sluzbeni_telefon,
+        logo_url: context.club.logo_url,
+        created_at: context.club.created_at,
+      });
 
   return {
     ok: true,
     message: "Club information updated.",
-    club: toClubInformationData(refreshed),
+    club,
   };
 }
 

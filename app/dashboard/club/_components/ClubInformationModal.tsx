@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -107,6 +107,12 @@ function draftsEqual(
   return EDITABLE_FIELDS.every((field) => a[field.key] === b[field.key]);
 }
 
+function clubFingerprint(club: ClubInformationData) {
+  return EDITABLE_FIELDS.map((field) => club[field.key] ?? "")
+    .concat(club.logo_url ?? "", club.created_at ?? "")
+    .join("\0");
+}
+
 function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
@@ -128,12 +134,15 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
     type: "success" | "error";
     message: string;
   } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
+  const latestClubRef = useRef(club);
+  const localSaveGenerationRef = useRef(0);
+  const appliedPropGenerationRef = useRef(0);
 
   const baselineDraft = useMemo(
     () => emptyDraft(displayedClub),
@@ -141,12 +150,26 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
   );
   const isDirty = editing && !draftsEqual(draft, baselineDraft);
   const dirtyRef = useRef(false);
-  const pendingRef = useRef(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     dirtyRef.current = isDirty;
-    pendingRef.current = pending;
-  }, [isDirty, pending]);
+    savingRef.current = saving;
+  }, [isDirty, saving]);
+
+  useEffect(() => {
+    if (clubFingerprint(club) === clubFingerprint(latestClubRef.current)) {
+      latestClubRef.current = club;
+      appliedPropGenerationRef.current = localSaveGenerationRef.current;
+      return;
+    }
+
+    if (localSaveGenerationRef.current > appliedPropGenerationRef.current) {
+      return;
+    }
+
+    latestClubRef.current = club;
+  }, [club]);
 
   useEffect(() => {
     if (!open) {
@@ -157,7 +180,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
     closeRef.current?.focus();
 
     function tryClose() {
-      if (pendingRef.current) {
+      if (savingRef.current) {
         return;
       }
 
@@ -226,8 +249,9 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
   }, [open]);
 
   function openModal() {
-    setDisplayedClub(club);
-    setDraft(emptyDraft(club));
+    const source = latestClubRef.current;
+    setDisplayedClub(source);
+    setDraft(emptyDraft(source));
     setEditing(false);
     setFeedback(null);
     setOpen(true);
@@ -246,7 +270,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
   }
 
   function requestClose() {
-    if (pendingRef.current) {
+    if (savingRef.current) {
       return;
     }
 
@@ -264,13 +288,16 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
     setOpen(false);
   }
 
-  function save() {
-    if (pending) {
+  async function save() {
+    if (savingRef.current) {
       return;
     }
 
     setFeedback(null);
-    startTransition(async () => {
+    setSaving(true);
+    savingRef.current = true;
+
+    try {
       const result = await updateClubInformationAction(draft);
 
       if (!result.ok) {
@@ -278,12 +305,17 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
         return;
       }
 
+      localSaveGenerationRef.current += 1;
+      latestClubRef.current = result.club;
       setDisplayedClub(result.club);
       setDraft(emptyDraft(result.club));
       setEditing(false);
       setFeedback({ type: "success", message: result.message });
       router.refresh();
-    });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   const dialog =
@@ -329,7 +361,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-panel text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                     aria-label="Close"
                     onClick={requestClose}
-                    disabled={pending}
+                    disabled={saving}
                   >
                     <XMarkIcon className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -368,7 +400,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                           name={field.key}
                           type={field.type}
                           required={field.required}
-                          disabled={pending}
+                          disabled={saving}
                           value={draft[field.key]}
                           onChange={(event) =>
                             setDraft((current) => ({
@@ -408,14 +440,14 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
                     <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
                       <button
                         type="submit"
-                        disabled={pending}
+                        disabled={saving}
                         className="inline-flex items-center justify-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        {pending ? "Saving…" : "Save changes"}
+                        {saving ? "Saving…" : "Save changes"}
                       </button>
                       <button
                         type="button"
-                        disabled={pending}
+                        disabled={saving}
                         onClick={cancelEdit}
                         className="inline-flex items-center justify-center rounded-full border border-panel px-5 py-3 text-sm font-semibold text-content-muted transition hover:border-panel-strong hover:text-heading disabled:opacity-60"
                       >
