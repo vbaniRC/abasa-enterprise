@@ -1,0 +1,147 @@
+name: RLS security tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/ci/rls_security/**"
+      - "supabase/config.toml"
+      - "supabase/tests/rls_grant_club_hardening_v1_assertions.sql"
+      - "app/dashboard/_lib/rls-grant-club-hardening-contract.test.ts"
+      - "scripts/ci-rls-security-run.sh"
+      - "scripts/rls-grant-club-hardening-isolated-check.mjs"
+      - "docs/rls-grant-club-hardening-v1.md"
+      - ".github/workflows/rls-security-tests.yml"
+
+# Use pull_request only (not the fork-trusted variant).
+# No production credentials. No deploy jobs.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rls-security-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-rls:
+    name: Isolated local Supabase RLS/GRANT checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # Explicitly unset / block production identifiers in this job.
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      REQUIRE_JWT_CHECKS: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Quarantine repo migrations for controlled baseline
+        run: |
+          set -euo pipefail
+          # Full migration history != production club RLS baseline.
+          # Start an empty local DB, then apply owner-verified baseline + hardening.
+          mv supabase/migrations supabase/migrations.repo
+          mkdir -p supabase/migrations
+          test -f supabase/migrations.repo/20261214131815_rls_grant_club_hardening_v1.sql
+          test -f supabase/ci/rls_security/01_production_baseline.sql
+
+      - name: Start isolated local Supabase
+        run: supabase start
+
+      - name: Export local loopback connection env
+        run: |
+          set -euo pipefail
+          # supabase status -o env prints KEY="value"; strip surrounding quotes.
+          unquote() {
+            local v="$1"
+            if [[ "${v}" == \"*\" ]]; then
+              v="${v:1:${#v}-2}"
+            elif [[ "${v}" == \'*\' ]]; then
+              v="${v:1:${#v}-2}"
+            fi
+            printf '%s' "${v}"
+          }
+          supabase status -o env > /tmp/supabase.env
+          API_URL="$(unquote "$(sed -n 's/^API_URL=//p' /tmp/supabase.env | tail -n1)")"
+          ANON_KEY="$(unquote "$(sed -n 's/^ANON_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          SERVICE_ROLE_KEY="$(unquote "$(sed -n 's/^SERVICE_ROLE_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          DB_URL="$(unquote "$(sed -n 's/^DB_URL=//p' /tmp/supabase.env | tail -n1)")"
+          if [[ -z "${API_URL}" || -z "${ANON_KEY}" || -z "${SERVICE_ROLE_KEY}" || -z "${DB_URL}" ]]; then
+            echo "ISOLATION_FAIL: incomplete supabase status -o env"
+            sed 's/=.*/=***REDACTED***/' /tmp/supabase.env || true
+            exit 1
+          fi
+          if [[ "${DB_URL}" != postgresql://* && "${DB_URL}" != postgres://* ]]; then
+            echo "ISOLATION_FAIL: DB_URL is not a postgres URI after unquote"
+            exit 1
+          fi
+          {
+            echo "SUPABASE_URL=${API_URL}"
+            echo "SUPABASE_ANON_KEY=${ANON_KEY}"
+            echo "SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}"
+            echo "SUPABASE_DB_URL=${DB_URL}"
+            echo "ISOLATED_SUPABASE_URL=${API_URL}"
+            echo "ISOLATED_SUPABASE_ANON_KEY=${ANON_KEY}"
+            echo "ISOLATED_SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}"
+          } >> "$GITHUB_ENV"
+          case "${API_URL}" in
+            *127.0.0.1*|*localhost*) echo "API loopback OK" ;;
+            *) echo "ISOLATION_FAIL: API_URL not loopback"; exit 1 ;;
+          esac
+          case "${DB_URL}" in
+            *127.0.0.1*|*localhost*) echo "DB loopback OK" ;;
+            *) echo "ISOLATION_FAIL: DB_URL not loopback"; exit 1 ;;
+          esac
+          if [[ "${API_URL}" == *"grvomwpejsgokxcandkr"* ]]; then
+            echo "ISOLATION_FAIL: production host"
+            exit 1
+          fi
+
+      - name: Restore hardening migration path for runner script
+        run: |
+          set -euo pipefail
+          mkdir -p supabase/migrations
+          cp supabase/migrations.repo/20261214131815_rls_grant_club_hardening_v1.sql \
+            supabase/migrations/20261214131815_rls_grant_club_hardening_v1.sql
+
+      - name: Run isolated RLS security suite
+        run: |
+          chmod +x scripts/ci-rls-security-run.sh
+          scripts/ci-rls-security-run.sh
+
+      - name: Stop local stack
+        if: always()
+        run: supabase stop --no-backup || true
