@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   clubCoreUpdateSchema,
   clubInformationUpdateSchema,
+  clubInformationFromUpdateRow,
   coreUpdateToRow,
   informationUpdateToRow,
   toClubInformationData,
@@ -121,22 +122,7 @@ export async function updateClubInformationAction(
 
   const club = refreshed
     ? toClubInformationData(refreshed)
-    : toClubInformationData({
-        ...context.club,
-        name: row.name,
-        club_type: row.club_type,
-        adresa_sjedista: row.adresa_sjedista,
-        city: row.city,
-        country: row.country,
-        oib: row.oib,
-        iban: row.iban,
-        banka: row.banka,
-        mbs: row.mbs,
-        category: row.category,
-        membership_type: row.membership_type,
-        rental_type: row.rental_type,
-        sluzbeni_email: row.sluzbeni_email,
-        sluzbeni_telefon: row.sluzbeni_telefon,
+    : clubInformationFromUpdateRow(row, {
         logo_url: context.club.logo_url,
         created_at: context.club.created_at,
       });

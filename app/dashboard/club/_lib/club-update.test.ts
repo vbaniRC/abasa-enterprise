@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   clubCoreUpdateSchema,
+  clubInformationFromUpdateRow,
   clubInformationUpdateSchema,
   coreUpdateToRow,
   informationUpdateToRow,
@@ -124,6 +125,38 @@ pass("toClubInformationData maps legacy Croatian column aliases", () => {
   assert.equal(data.email, "a@b.com");
   assert.equal(data.phone, "01");
   assert.equal(data.iban, "HR00");
+});
+
+pass("clubInformationFromUpdateRow does not keep stale contact aliases", () => {
+  const row = informationUpdateToRow(
+    clubInformationUpdateSchema.parse({
+      name: "New Club",
+      address: "New Address",
+      city: "Split",
+      country: "HR",
+      phone: "091",
+      email: "new@example.com",
+      club_type: "amateur",
+      category: "",
+      membership_type: "",
+      rental_type: "",
+      oib: "",
+      mbs: "",
+      banka: "",
+      iban: "",
+    })
+  );
+
+  const data = clubInformationFromUpdateRow(row, {
+    logo_url: "https://example.com/logo.png",
+    created_at: "2026-01-01T00:00:00Z",
+  });
+
+  assert.equal(data.name, "New Club");
+  assert.equal(data.address, "New Address");
+  assert.equal(data.email, "new@example.com");
+  assert.equal(data.phone, "091");
+  assert.equal(data.logo_url, "https://example.com/logo.png");
 });
 
 console.log("Club update helper tests complete.");

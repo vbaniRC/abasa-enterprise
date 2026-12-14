@@ -149,3 +149,28 @@ export function toClubInformationData(input: {
     created_at: input.created_at,
   };
 }
+
+/** Build modal payload from a successful update row without stale aliases. */
+export function clubInformationFromUpdateRow(
+  row: ReturnType<typeof informationUpdateToRow>,
+  preserved: { logo_url: string | null; created_at: string | null }
+): ClubInformationData {
+  return toClubInformationData({
+    name: row.name,
+    club_type: row.club_type,
+    address: row.adresa_sjedista,
+    city: row.city,
+    country: row.country,
+    oib: row.oib,
+    iban: row.iban,
+    banka: row.banka,
+    mbs: row.mbs,
+    category: row.category,
+    membership_type: row.membership_type,
+    rental_type: row.rental_type,
+    email: row.sluzbeni_email,
+    phone: row.sluzbeni_telefon,
+    logo_url: preserved.logo_url,
+    created_at: preserved.created_at,
+  });
+}
