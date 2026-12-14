@@ -7,8 +7,11 @@ import {
 } from "@heroicons/react/24/outline";
 
 import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
+import { ClearMembersFilters } from "@/app/dashboard/members/_components/ClearMembersFilters";
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
+import { MembersFilterSummary } from "@/app/dashboard/members/_components/MembersFilterSummary";
+import { MembersToolbar } from "@/app/dashboard/members/_components/MembersToolbar";
 import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
 import { SearchBar } from "@/app/dashboard/members/_components/SearchBar";
 import { StatusFilter } from "@/app/dashboard/members/_components/StatusFilter";
@@ -19,6 +22,10 @@ import {
   MembersShell,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
+import {
+  EMPTY_MEMBERS_MATCH_MESSAGE,
+  EMPTY_MEMBERS_MATCH_TITLE,
+} from "@/app/dashboard/members/_lib/members-empty-copy";
 import { withMemberPhotoUrls } from "@/app/dashboard/members/_lib/photo-display";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
 
@@ -34,7 +41,8 @@ function paramValue(value: string | string[] | undefined) {
 }
 
 function parseStatus(value: string | undefined): MemberStatus | "all" {
-  if (value === "active" || value === "inactive" || value === "pending") {
+  // Schema only supports members.active boolean — ignore unsupported "pending".
+  if (value === "active" || value === "inactive") {
     return value;
   }
 
@@ -57,15 +65,20 @@ function formatMemberCreatedAt(value: string | null) {
 
 export default async function MembersPage({ searchParams }: PageProps) {
   const search = paramValue(searchParams?.search)?.trim() ?? "";
-  const status = parseStatus(paramValue(searchParams?.status));
+  const rawStatus = paramValue(searchParams?.status);
+  const status = parseStatus(rawStatus);
   const program = paramValue(searchParams?.program)?.trim() ?? "";
   const group = paramValue(searchParams?.group)?.trim() ?? "";
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
   const result = await getMembers({ page, search, status, program, group });
 
-  // Drop invalid/cross-club program or group URL values so filters and pagination
-  // never keep a parameter the server refused to apply.
-  if (program !== result.program || group !== result.group) {
+  // Drop invalid/cross-club program or group URL values, and strip unsupported
+  // status=pending, so filters and pagination never keep a refused parameter.
+  if (
+    program !== result.program ||
+    group !== result.group ||
+    rawStatus === "pending"
+  ) {
     redirect(
       buildMembersHref({
         search: result.search,
@@ -89,6 +102,43 @@ export default async function MembersPage({ searchParams }: PageProps) {
     group: result.group,
   };
 
+  const filtersActive = Boolean(
+    result.search ||
+      (result.status && result.status !== "all") ||
+      result.program ||
+      result.group
+  );
+
+  const filterChips = [
+    result.search
+      ? { key: "search", label: `Search: ${result.search}` }
+      : null,
+    result.status && result.status !== "all"
+      ? {
+          key: "status",
+          label: `Status: ${result.status === "active" ? "Active" : "Inactive"}`,
+        }
+      : null,
+    result.program
+      ? {
+          key: "program",
+          label: `Program: ${
+            result.programs.find((item) => item.id === result.program)?.name ??
+            result.program
+          }`,
+        }
+      : null,
+    result.group
+      ? {
+          key: "group",
+          label: `Group: ${
+            result.groups.find((item) => item.id === result.group)?.name ??
+            result.group
+          }`,
+        }
+      : null,
+  ].filter((chip): chip is { key: string; label: string } => Boolean(chip));
+
   return (
     <MembersShell
       title="Members"
@@ -107,39 +157,54 @@ export default async function MembersPage({ searchParams }: PageProps) {
       }
     >
       <MembersCard>
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           <div>
             <p className={ui.kicker}>Directory</p>
             <h2 className="mt-2 text-2xl font-semibold text-heading">
               Club members
             </h2>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-            <div className="lg:col-span-2 xl:col-span-4">
-              <SearchBar defaultValue={result.search} />
-            </div>
-            <ProgramFilter
-              programs={result.programs}
-              value={result.program}
-              search={result.search}
-              status={result.status}
-              group={result.group}
-              selectedGroupProgramId={selectedGroupProgramId}
-            />
-            <GroupFilter
-              groups={result.groups}
-              value={result.group}
-              search={result.search}
-              status={result.status}
-              program={result.program}
-            />
-            <div className="lg:col-span-2">
-              <p className={ui.label}>Status</p>
-              <div className="mt-2">
-                <StatusFilter value={result.status} />
-              </div>
-            </div>
-          </div>
+          <MembersToolbar
+            search={
+              <SearchBar key={result.search} defaultValue={result.search} />
+            }
+            filters={
+              <>
+                <ProgramFilter
+                  programs={result.programs}
+                  value={result.program}
+                  search={result.search}
+                  status={result.status}
+                  group={result.group}
+                  selectedGroupProgramId={selectedGroupProgramId}
+                />
+                <GroupFilter
+                  groups={result.groups}
+                  value={result.group}
+                  search={result.search}
+                  status={result.status}
+                  program={result.program}
+                />
+                <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+                  <p className={ui.label}>Status</p>
+                  <div className="mt-2 overflow-x-auto">
+                    <StatusFilter value={result.status} />
+                  </div>
+                </div>
+              </>
+            }
+            clear={filtersActive ? <ClearMembersFilters /> : null}
+            count={
+              filtersActive ? (
+                <MembersFilterSummary
+                  count={result.count}
+                  chips={filterChips}
+                />
+              ) : null
+            }
+            filtersActive={filtersActive}
+            resultCount={result.count}
+          />
         </div>
       </MembersCard>
 
@@ -150,7 +215,10 @@ export default async function MembersPage({ searchParams }: PageProps) {
             message="Your profile is not assigned to a club yet, so members cannot be listed."
           />
         ) : result.members.length === 0 ? (
-          <EmptyMembersState message="No members match the current search and filters." />
+          <EmptyMembersState
+            title={EMPTY_MEMBERS_MATCH_TITLE}
+            message={EMPTY_MEMBERS_MATCH_MESSAGE}
+          />
         ) : (
           <div className="overflow-x-auto rounded-3xl border border-panel">
             <table className="w-full min-w-[820px] text-left">
