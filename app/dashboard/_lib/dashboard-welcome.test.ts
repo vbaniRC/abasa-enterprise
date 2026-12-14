@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   clubLocalTodayIso,
   firstNameFromFullName,
+  isEmailShapedDisplayName,
+  normalizeDisplayName,
   welcomeDisplayName,
 } from "@/app/dashboard/_lib/dashboard-welcome";
 
@@ -13,14 +15,15 @@ function pass(label: string, fn: () => void) {
 
 pass("firstNameFromFullName returns first token", () => {
   assert.equal(firstNameFromFullName("Ana Marić"), "Ana");
-  assert.equal(firstNameFromFullName("  Robert  "), "Robert");
+  assert.equal(firstNameFromFullName("  Robert Crevatini "), "Robert");
 });
 
-pass("firstNameFromFullName returns null when missing", () => {
+pass("firstNameFromFullName returns null when missing or email-shaped", () => {
   assert.equal(firstNameFromFullName(null), null);
   assert.equal(firstNameFromFullName(undefined), null);
   assert.equal(firstNameFromFullName("   "), null);
   assert.equal(firstNameFromFullName(""), null);
+  assert.equal(firstNameFromFullName("robert@gkaura.com"), null);
 });
 
 pass("clubLocalTodayIso returns YYYY-MM-DD for Europe/Zagreb", () => {
@@ -42,6 +45,22 @@ pass("welcomeDisplayName prefers profile then auth metadata", () => {
   assert.equal(welcomeDisplayName("  ", { full_name: "Meta Name" }), "Meta Name");
   assert.equal(welcomeDisplayName(null, { full_name: 123 }), null);
   assert.equal(welcomeDisplayName(null, null), null);
+});
+
+pass("email-shaped values are never used as display names", () => {
+  assert.equal(isEmailShapedDisplayName("robert@gkaura.com"), true);
+  assert.equal(normalizeDisplayName("robert@gkaura.com"), null);
+  assert.equal(
+    welcomeDisplayName("robert@gkaura.com", {
+      full_name: "robert@gkaura.com",
+    }),
+    null
+  );
+  assert.equal(
+    welcomeDisplayName(null, { full_name: "robert@gkaura.com" }),
+    null
+  );
+  assert.equal(firstNameFromFullName("Robert Crevatini"), "Robert");
 });
 
 console.log("Dashboard welcome helper tests complete.");
