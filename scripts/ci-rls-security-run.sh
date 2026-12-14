@@ -23,14 +23,29 @@ if [[ -n "${DATABASE_URL:-}" && "${DATABASE_URL}" == *"${PROD_HOST}"* ]]; then
   exit 1
 fi
 
-# Prefer URLs exported by `supabase status -o env`
-API_URL="${ISOLATED_SUPABASE_URL:-${SUPABASE_URL:-${API_URL:-}}}"
-DB_URL="${SUPABASE_DB_URL:-${DB_URL:-}}"
-ANON_KEY="${ISOLATED_SUPABASE_ANON_KEY:-${SUPABASE_ANON_KEY:-${ANON_KEY:-}}}"
-SERVICE_KEY="${ISOLATED_SUPABASE_SERVICE_ROLE_KEY:-${SUPABASE_SERVICE_ROLE_KEY:-${SERVICE_ROLE_KEY:-}}}"
+# Prefer URLs exported by `supabase status -o env` (may include surrounding quotes).
+unquote() {
+  local v="$1"
+  if [[ "${v}" == \"*\" ]]; then
+    v="${v:1:${#v}-2}"
+  elif [[ "${v}" == \'*\' ]]; then
+    v="${v:1:${#v}-2}"
+  fi
+  printf '%s' "${v}"
+}
+
+API_URL="$(unquote "${ISOLATED_SUPABASE_URL:-${SUPABASE_URL:-${API_URL:-}}}")"
+DB_URL="$(unquote "${SUPABASE_DB_URL:-${DB_URL:-}}")"
+ANON_KEY="$(unquote "${ISOLATED_SUPABASE_ANON_KEY:-${SUPABASE_ANON_KEY:-${ANON_KEY:-}}}")"
+SERVICE_KEY="$(unquote "${ISOLATED_SUPABASE_SERVICE_ROLE_KEY:-${SUPABASE_SERVICE_ROLE_KEY:-${SERVICE_ROLE_KEY:-}}}")"
 
 if [[ -z "${DB_URL}" ]]; then
   echo "ISOLATION_FAIL: missing local DB URL (SUPABASE_DB_URL)"
+  exit 1
+fi
+
+if [[ "${DB_URL}" != postgresql://* && "${DB_URL}" != postgres://* ]]; then
+  echo "ISOLATION_FAIL: DB_URL is not a postgres URI"
   exit 1
 fi
 
@@ -57,7 +72,8 @@ if [[ -n "${API_URL}" ]]; then
 fi
 
 psql_exec() {
-  psql "${DB_URL}" -v ON_ERROR_STOP=1 "$@"
+  # Explicit -d so a malformed/quoted URL cannot be treated as a dbname.
+  psql -d "${DB_URL}" -v ON_ERROR_STOP=1 "$@"
 }
 
 echo "== Apply production-shaped baseline =="

@@ -84,14 +84,28 @@ jobs:
       - name: Export local loopback connection env
         run: |
           set -euo pipefail
+          # supabase status -o env prints KEY="value"; strip surrounding quotes.
+          unquote() {
+            local v="$1"
+            if [[ "${v}" == \"*\" ]]; then
+              v="${v:1:${#v}-2}"
+            elif [[ "${v}" == \'*\' ]]; then
+              v="${v:1:${#v}-2}"
+            fi
+            printf '%s' "${v}"
+          }
           supabase status -o env > /tmp/supabase.env
-          API_URL="$(sed -n 's/^API_URL=//p' /tmp/supabase.env | tail -n1)"
-          ANON_KEY="$(sed -n 's/^ANON_KEY=//p' /tmp/supabase.env | tail -n1)"
-          SERVICE_ROLE_KEY="$(sed -n 's/^SERVICE_ROLE_KEY=//p' /tmp/supabase.env | tail -n1)"
-          DB_URL="$(sed -n 's/^DB_URL=//p' /tmp/supabase.env | tail -n1)"
+          API_URL="$(unquote "$(sed -n 's/^API_URL=//p' /tmp/supabase.env | tail -n1)")"
+          ANON_KEY="$(unquote "$(sed -n 's/^ANON_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          SERVICE_ROLE_KEY="$(unquote "$(sed -n 's/^SERVICE_ROLE_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          DB_URL="$(unquote "$(sed -n 's/^DB_URL=//p' /tmp/supabase.env | tail -n1)")"
           if [[ -z "${API_URL}" || -z "${ANON_KEY}" || -z "${SERVICE_ROLE_KEY}" || -z "${DB_URL}" ]]; then
             echo "ISOLATION_FAIL: incomplete supabase status -o env"
             sed 's/=.*/=***REDACTED***/' /tmp/supabase.env || true
+            exit 1
+          fi
+          if [[ "${DB_URL}" != postgresql://* && "${DB_URL}" != postgres://* ]]; then
+            echo "ISOLATION_FAIL: DB_URL is not a postgres URI after unquote"
             exit 1
           fi
           {
