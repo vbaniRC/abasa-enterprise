@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   InformationCircleIcon,
   XMarkIcon,
@@ -28,6 +29,15 @@ export type ClubInformationData = {
 type ClubInformationModalProps = {
   club: ClubInformationData;
 };
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "textarea:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(", ");
 
 function displayValue(value?: string | null) {
   if (!value || value.trim().length === 0) {
@@ -82,19 +92,29 @@ const FIELD_ROWS: Array<{
   },
 ];
 
+function getFocusableElements(container: HTMLElement) {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  ).filter(
+    (element) =>
+      !element.hasAttribute("disabled") &&
+      element.getAttribute("aria-hidden") !== "true" &&
+      element.tabIndex !== -1
+  );
+}
+
 export function ClubInformationModal({ club }: ClubInformationModalProps) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const previouslyFocused = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) {
       return;
     }
 
-    previouslyFocused.current = document.activeElement as HTMLElement | null;
     const triggerElement = triggerRef.current;
     closeRef.current?.focus();
 
@@ -102,6 +122,35 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
       if (event.key === "Escape") {
         event.preventDefault();
         setOpen(false);
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialogRef.current) {
+        return;
+      }
+
+      const focusable = getFocusableElements(dialogRef.current);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (event.shiftKey) {
+        if (active === first || !dialogRef.current.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+        return;
+      }
+
+      if (active === last || !dialogRef.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
 
@@ -113,9 +162,8 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
 
-      const focusTarget = previouslyFocused.current ?? triggerElement;
       window.requestAnimationFrame(() => {
-        focusTarget?.focus();
+        triggerElement?.focus();
       });
     };
   }, [open]);
@@ -123,6 +171,65 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
   function close() {
     setOpen(false);
   }
+
+  const dialog =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 sm:p-6">
+            <div
+              className="absolute inset-0 bg-black/60"
+              aria-hidden="true"
+              onClick={close}
+            />
+
+            <div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              tabIndex={-1}
+              className="relative z-10 flex max-h-[min(90vh,44rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-panel bg-panel shadow-panel outline-none"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-panel px-6 py-5 sm:px-8">
+                <h2
+                  id={titleId}
+                  className="text-2xl font-semibold text-heading"
+                >
+                  Club Information
+                </h2>
+                <button
+                  ref={closeRef}
+                  type="button"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-panel text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                  aria-label="Close"
+                  onClick={close}
+                >
+                  <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto px-6 py-5 sm:px-8 sm:py-6">
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  {FIELD_ROWS.map((field) => (
+                    <div
+                      key={field.label}
+                      className="rounded-2xl border border-panel bg-panel-inset p-4"
+                    >
+                      <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
+                        {field.label}
+                      </dt>
+                      <dd className="mt-2 break-words text-sm font-semibold text-heading">
+                        {field.getValue(club)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <>
@@ -138,59 +245,7 @@ export function ClubInformationModal({ club }: ClubInformationModalProps) {
         <InformationCircleIcon className="h-5 w-5" aria-hidden="true" />
       </button>
 
-      {open ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/60"
-            aria-label="Close club information"
-            onClick={close}
-          />
-
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            className="relative z-10 flex max-h-[min(90vh,44rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-panel bg-panel shadow-panel"
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-panel px-6 py-5 sm:px-8">
-              <h2
-                id={titleId}
-                className="text-2xl font-semibold text-heading"
-              >
-                Club Information
-              </h2>
-              <button
-                ref={closeRef}
-                type="button"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-panel text-content-muted transition hover:border-panel-strong hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-                aria-label="Close"
-                onClick={close}
-              >
-                <XMarkIcon className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto px-6 py-5 sm:px-8 sm:py-6">
-              <dl className="grid gap-3 sm:grid-cols-2">
-                {FIELD_ROWS.map((field) => (
-                  <div
-                    key={field.label}
-                    className="rounded-2xl border border-panel bg-panel-inset p-4"
-                  >
-                    <dt className="text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
-                      {field.label}
-                    </dt>
-                    <dd className="mt-2 break-words text-sm font-semibold text-heading">
-                      {field.getValue(club)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {dialog}
     </>
   );
 }

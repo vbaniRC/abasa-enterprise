@@ -34,13 +34,20 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function coachSummary(session: TodaysTrainingSession) {
+/** Exported for focused unit coverage of assigned-but-unnamed coaches. */
+export function coachSummary(session: TodaysTrainingSession) {
+  if (session.coaches.length === 0) {
+    return "No coach assigned";
+  }
+
   const names = session.coaches
     .map((coach) => coach.fullName?.trim())
     .filter((name): name is string => Boolean(name));
 
   if (names.length === 0) {
-    return "No coach assigned";
+    return session.coaches.length === 1
+      ? "Coach assigned"
+      : `${session.coaches.length} coaches assigned`;
   }
 
   return names.join(", ");
