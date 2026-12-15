@@ -1,0 +1,6 @@
+Šifra,Prezime i ime,Ime i prezime roditelja,Datum Rođenja,Spol,OIB,Telefon,Adresa,E-mail
+1001,Horvat Ana,Horvat Marko,2012-03-15,Ž,00000000000,091 111 2222,"Ulica 1, Zagreb",parent.ana@example.test
+1002,Horvat Ana,Horvat Marko,2012-03-15,Ž,00000000000,091 111 2222,"Ulica 1, Zagreb",parent.ana@example.test
+1003,Kovač Ivan,Kovač Petra i Kovač Ivan,2010-07-01,M,11111111116,+38598123456,"Split",ivan.kovac@example.test
+1004,Ambiguous Name Only,,,Ž,,098/765-4321,,
+1005,Novak Marija,Novak Ivana,15.05.2011,Ž,22222222222,0038599111222,"Rijeka",bad-email
