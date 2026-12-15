@@ -14,6 +14,7 @@ import { ImportResultStep } from "@/app/dashboard/members/import/_components/Imp
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
 import { loadImportExistingMembers } from "@/app/dashboard/members/import/_lib/import-actions";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
+import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
   buildImportRows,
   executeMemberImportDryRun,
@@ -283,7 +284,24 @@ export function ImportWizard() {
       ) : null}
 
       {step === "result" && result ? (
-        <ImportResultStep result={result} onStartOver={handleStartOver} />
+        <ImportResultStep
+          result={result}
+          onStartOver={handleStartOver}
+          onDownloadExecutionReport={() => {
+            void (async () => {
+              try {
+                setError(null);
+                await downloadExecutionReport(result, rows);
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not build the execution report."
+                );
+              }
+            })();
+          }}
+        />
       ) : null}
     </div>
   );

@@ -151,25 +151,67 @@ pass("pipeline copies duplicateTransparency and passes rowNumber", () => {
   assert.match(pipeline, /IMPORT_PRODUCTION_WRITES_ENABLED/);
 });
 
-pass("confirm requires explicit Import selected members with count", () => {
-  assert.match(confirm, /Import selected members/);
+pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
+  assert.match(confirm, /IMPORT_PRODUCTION_WRITES_ENABLED/);
+  assert.match(confirm, /DRY-RUN/);
   assert.match(confirm, /selectedCount/);
-  assert.match(
-    confirm,
-    /Production writes are disabled for Import 1\.0 development\. Dry-run only\./
-  );
+  assert.match(confirm, /summary\.totalRows/);
+  assert.match(confirm, /summary\.newCandidates/);
+  assert.match(confirm, /summary\.exactMatches/);
+  assert.match(confirm, /summary\.possibleDuplicates/);
+  assert.match(confirm, /summary\.invalidRows/);
+  assert.match(confirm, /summary\.parentReviewRows/);
+  assert.match(confirm, /summary\.wouldCreateMembers/);
+  assert.match(confirm, /Would create members/);
+  assert.match(confirm, /Parent review/);
+  assert.match(confirm, /Live import \(unavailable\)/);
   assert.match(confirm, /never starts\s+automatically/i);
+  assert.match(confirm, /Run dry-run simulation/);
+  assert.doesNotMatch(confirm, /Import selected members/);
   assert.match(confirm, /ui\.btnPrimary/);
+  // Live control must stay disabled — no client override path.
+  assert.match(confirm, /disabled/);
+  assert.match(confirm, /liveImportAvailable/);
+  assert.doesNotMatch(confirm, /onLiveImport/);
 });
 
-pass("result shows dry-run aggregates and persisted=false messaging", () => {
-  assert.match(result, /Dry-run result/);
+pass("result shows simulated labeling and never IMPORTED when not persisted", () => {
+  assert.match(result, /Simulated dry-run result/);
   assert.match(result, /persisted=false/);
+  assert.match(result, /executionStatusLabel/);
+  assert.match(result, /DRY-RUN \/ Simulated/);
+  assert.match(result, /IMPORTED/);
+  assert.match(result, /SKIPPED/);
+  assert.match(result, /FAILED/);
+  assert.match(result, /NEEDS_REVIEW/);
+  assert.match(result, /Would import \(simulated\)/);
   assert.match(result, /result\.imported/);
   assert.match(result, /result\.skipped/);
   assert.match(result, /result\.failed/);
   assert.match(result, /result\.needsReview/);
+  assert.match(result, /onDownloadExecutionReport/);
+  assert.match(result, /Download execution report/);
+  assert.match(result, /never labeled as actually imported/i);
   assert.match(result, /Back to members/);
+});
+
+pass("wizard wires execution report download on result step", () => {
+  const wizardSrc = read(`${root}/_components/ImportWizard.tsx`);
+  assert.match(wizardSrc, /downloadExecutionReport/);
+  assert.match(wizardSrc, /onDownloadExecutionReport/);
+  assert.match(wizardSrc, /ExecutionReportDownload/);
+});
+
+pass("execution-report module exists with sanitize + minimal PII columns", () => {
+  const report = read(`${root}/_lib/execution-report.ts`);
+  assert.match(report, /sanitizeReportCell/);
+  assert.match(report, /buildExecutionReport/);
+  assert.match(report, /Member display name/);
+  assert.match(report, /DRY-RUN \/ Simulated/);
+  assert.match(report, /never labels non-persisted/i);
+  assert.doesNotMatch(report, /mapped\.oib/);
+  assert.doesNotMatch(report, /mapped\.email/);
+  assert.doesNotMatch(report, /mapped\.phone/);
 });
 
 pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execute)", () => {
