@@ -38,8 +38,9 @@
 | 21 | Stale pending run marked failed (no insert) | **PASS** |
 | 22 | Completed replay while DB gate disabled | **PASS** |
 | 23 | DB gate fail-closed default restored | **PASS** |
+| 24 | Mixed-case existing email blocks lowercased import | **PASS** |
 
-**SQL FAIL count:** 0  
+**SQL FAIL count:** 0 (24/24)  
 **TS contract / integration:** 28/28 PASS (`import-1-6-rpc.contract.test.ts` + `__integration__/import-1-6-integration.test.ts`)
 
 ## Explicit safety confirmations

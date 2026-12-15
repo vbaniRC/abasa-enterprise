@@ -1084,6 +1084,57 @@ begin
 end
 $$;
 
+-- ---------------------------------------------------------------------------
+-- Scenario 24: mixed-case existing email collides with lowercased import
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_run uuid := '10000000-0000-4000-8000-000000000024';
+  v_rows jsonb;
+  v_fp text;
+  v_res jsonb;
+  v_before int;
+  v_after int;
+begin
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+
+  -- Pre-existing mixed-case email (bypasses RPC lower path).
+  insert into public.members (
+    club_id, first_name, last_name, email, oib, external_code
+  ) values (
+    v_club, 'Pre', 'Mixed', 'Mixed.Case@Example.TEST',
+    pg_temp.make_oib(9941), 'MIX-PRE'
+  );
+
+  select count(*) into v_before from public.members where club_id = v_club;
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(
+      1, 'New', 'Lower', 'mixed.case@example.test',
+      pg_temp.make_oib(9942), 'MIX-NEW'
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+
+  select count(*) into v_after from public.members where club_id = v_club;
+
+  if coalesce((v_res->>'ok')::boolean, true) = false
+     and v_after = v_before
+     and not exists (
+       select 1 from public.members where external_code = 'MIX-NEW'
+     ) then
+    perform pg_temp.record(24, 'Mixed-case existing email blocks lowercased import', 'PASS',
+      format('code=%s', v_res->>'code'));
+  else
+    perform pg_temp.record(24, 'Mixed-case existing email blocks lowercased import', 'FAIL',
+      format('before=%s after=%s res=%s', v_before, v_after, v_res::text));
+  end if;
+end
+$$;
+
 -- Summary dump
 \echo --- import_1_6 scenario results ---
 select scenario, status, title, detail, elapsed_ms

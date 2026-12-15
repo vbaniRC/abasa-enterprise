@@ -124,6 +124,8 @@ describe("Import 1.6 draft SQL — atomic / claim-first / security", () => {
       sql,
       /v_family_contact_email := lower\(nullif\(/
     );
+    assert.match(sql, /email_case_collision/);
+    assert.match(sql, /lower\(existing\.email\) = v_email/);
   });
 
   it("recovers stale pending claims without re-insert", () => {

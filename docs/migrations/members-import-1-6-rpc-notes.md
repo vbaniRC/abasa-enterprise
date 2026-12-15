@@ -58,7 +58,7 @@ Helpers: `idempotency.ts` → `recomputeImportBatchFingerprint` / `buildCanonica
 
 ## Email normalization
 
-INSERT path lowercases `email` and `family_contact_email` (trim + lower), matching fingerprint recompute and the case-sensitive `members_email_key`. Family contact values are preserved (never silently dropped); shared family contacts stay non-unique.
+INSERT path lowercases `email` and `family_contact_email` (trim + lower), matching fingerprint recompute and the case-sensitive `members_email_key`. Before insert, the RPC also rejects case-insensitive collisions against existing `members.email` (`email_case_collision` → atomic batch failure) so mixed-case legacy rows cannot dual-insert under a lowercased value. Family contact values are preserved (never silently dropped); shared family contacts stay non-unique.
 
 ## Prerequisites before owner apply
 

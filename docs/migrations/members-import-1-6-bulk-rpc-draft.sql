@@ -586,6 +586,24 @@ begin
                 );
       end if;
 
+      -- members_email_key is case-sensitive text. We store lower(email), so
+      -- reject existing mixed-case addresses that would otherwise slip past
+      -- the unique index (e.g. stored "Ana@x" vs insert "ana@x").
+      if v_email is not null
+         and exists (
+           select 1
+           from public.members as existing
+           where existing.email is not null
+             and lower(existing.email) = v_email
+         ) then
+        raise exception 'email_case_collision'
+          using errcode = '23505',
+                message = format(
+                  'members.email already exists ignoring case (row_number=%s).',
+                  v_row_number
+                );
+      end if;
+
       -- INSERT only — never UPDATE existing members (no auto-merge).
       -- family_contact_email: requires Agent 1 column migration (prerequisite).
       -- Preserved as provided (lowercased); never silently dropped.

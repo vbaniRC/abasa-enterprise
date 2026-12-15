@@ -40,6 +40,8 @@ end
 $$;
 
 -- Ensure extensions.digest exists even when pgcrypto was created in public.
+-- Always schema-qualify public.digest: import_members_batch runs with
+-- search_path = '', so an unqualified digest() wrapper would fail there.
 do $$
 begin
   if to_regprocedure('extensions.digest(bytea, text)') is null then
@@ -48,7 +50,7 @@ begin
     language sql
     immutable
     parallel safe
-    as $f$ select digest($1, $2) $f$;
+    as $f$ select public.digest($1, $2) $f$;
   end if;
 end
 $$;
