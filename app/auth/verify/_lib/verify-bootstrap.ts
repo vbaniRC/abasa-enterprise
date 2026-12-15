@@ -77,19 +77,8 @@ async function runVerification(
     clearSensitiveQueryParams();
 
     if (error) {
-      // Already-confirmed accounts sometimes surface as session-less errors
-      // after a prior successful verify — check session before failing hard.
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (alreadyConfirmedUser(user)) {
-        return {
-          status: "success",
-          message: "",
-          redirectToSuccess: true,
-          showResend: false,
-        };
-      }
+      // Do not treat an unrelated already-confirmed browser session as success
+      // for this link — failures must surface the verification error.
       return {
         status: "error",
         message: mapVerifyOtpError(error.message),
@@ -98,6 +87,7 @@ async function runVerification(
       };
     }
 
+    // Success is gated only on the verifyOtp response for this token_hash.
     if (data.session || alreadyConfirmedUser(data.user)) {
       return {
         status: "success",
@@ -120,17 +110,8 @@ async function runVerification(
     clearSensitiveQueryParams();
 
     if (result.ok === false) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (alreadyConfirmedUser(user)) {
-        return {
-          status: "success",
-          message: "",
-          redirectToSuccess: true,
-          showResend: false,
-        };
-      }
+      // Same rule as token_hash: a pre-existing confirmed session must not
+      // mask a failed exchange for this confirmation link.
       return {
         status: "error",
         message: mapVerifyOtpError(result.message),

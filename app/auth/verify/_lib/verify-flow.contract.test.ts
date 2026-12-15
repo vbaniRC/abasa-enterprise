@@ -95,9 +95,18 @@ pass("token replay / reused: user-safe copy", () => {
   );
 });
 
-pass("already confirmed: bootstrap checks email_confirmed_at", () => {
+pass("already confirmed: only from verifyOtp response or bare waiting page", () => {
   assert.match(bootstrap, /email_confirmed_at/);
-  assert.match(bootstrap, /alreadyConfirmedUser/);
+  assert.match(bootstrap, /alreadyConfirmedUser\(data\.user\)/);
+  // Failed token_hash / pkce paths must not fall back to getUser success.
+  const tokenFail = bootstrap.indexOf('if (error) {');
+  const tokenFailBlock = bootstrap.slice(tokenFail, tokenFail + 350);
+  assert.match(tokenFailBlock, /status:\s*"error"/);
+  assert.doesNotMatch(tokenFailBlock, /getUser/);
+  const pkceFail = bootstrap.indexOf("if (result.ok === false)");
+  const pkceFailBlock = bootstrap.slice(pkceFail, pkceFail + 350);
+  assert.match(pkceFailBlock, /status:\s*"error"/);
+  assert.doesNotMatch(pkceFailBlock, /getUser/);
 });
 
 pass("missing parameters: waiting state with resend", () => {
