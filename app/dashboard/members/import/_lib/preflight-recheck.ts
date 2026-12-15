@@ -77,6 +77,7 @@ function runRecheck(
 ): {
   preflight: PreflightRecheckResult;
   classifications: DuplicateClassification[] | null;
+  eligibleByIndex: boolean[] | null;
 } {
   if (!options.rosterComplete) {
     const blockedRows = rows.map((row) => ({
@@ -92,6 +93,7 @@ function runRecheck(
         eligibleRowNumbers: [],
       },
       classifications: null,
+      eligibleByIndex: null,
     };
   }
 
@@ -108,6 +110,8 @@ function runRecheck(
 
   const blockedRows: PreflightRecheckResult["blockedRows"] = [];
   const eligibleRowNumbers: number[] = [];
+  /** Parallel to `rows` — eligibility is index-based (not rowNumber keyed). */
+  const eligibleByIndex: boolean[] = rows.map(() => false);
 
   rows.forEach((row, index) => {
     if (!row.selected) {
@@ -127,6 +131,7 @@ function runRecheck(
       return;
     }
 
+    eligibleByIndex[index] = true;
     eligibleRowNumbers.push(row.rowNumber);
   });
 
@@ -140,6 +145,7 @@ function runRecheck(
       eligibleRowNumbers,
     },
     classifications,
+    eligibleByIndex,
   };
 }
 
@@ -172,17 +178,15 @@ export function prepareImportRowsForExecute(
   existingMembers: ExistingMemberCandidate[],
   options: RecheckImportRowsOptions
 ): { preflight: PreflightRecheckResult; rows: ImportRow[] } {
-  const { preflight, classifications } = runRecheck(
+  const { preflight, classifications, eligibleByIndex } = runRecheck(
     rows,
     existingMembers,
     options
   );
 
-  if (!classifications) {
+  if (!classifications || !eligibleByIndex) {
     return { preflight, rows: rows.map((row) => ({ ...row })) };
   }
-
-  const eligible = new Set(preflight.eligibleRowNumbers);
 
   const prepared: ImportRow[] = rows.map((row, index) => {
     const classification = classifications[index]!;
@@ -196,7 +200,8 @@ export function prepareImportRowsForExecute(
       };
     }
 
-    if (eligible.has(row.rowNumber)) {
+    // Index-based eligibility — never key by rowNumber (duplicates in JSON).
+    if (eligibleByIndex[index]) {
       return {
         ...row,
         duplicateClass: "NEW",
@@ -221,4 +226,17 @@ export function prepareImportRowsForExecute(
   });
 
   return { preflight, rows: prepared };
+}
+
+/** Fail closed when the client payload repeats source row numbers. */
+export function findDuplicateImportRowNumbers(
+  rows: ReadonlyArray<{ rowNumber: number }>
+): number[] {
+  const seen = new Set<number>();
+  const dupes = new Set<number>();
+  for (const row of rows) {
+    if (seen.has(row.rowNumber)) dupes.add(row.rowNumber);
+    else seen.add(row.rowNumber);
+  }
+  return Array.from(dupes).sort((a, b) => a - b);
 }

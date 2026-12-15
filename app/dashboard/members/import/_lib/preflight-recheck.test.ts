@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 
 import type { ExistingMemberCandidate } from "./duplicates";
 import {
+  findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
   recheckImportRows,
   type PreflightRecheckRow,
@@ -378,5 +379,75 @@ describe("prepareImportRowsForExecute applies recheck to execute rows", () => {
     assert.deepEqual(preflight.eligibleRowNumbers, [40]);
     assert.equal(prepared[0]!.duplicateClass, "NEW");
     assert.equal(prepared[0]!.plannedAction, "import_as_new");
+  });
+
+  it("does not promote a blocked row when another row reuses its rowNumber", () => {
+    // Regression: eligibility keyed by rowNumber Set would mark BOTH rows
+    // import_as_new when only index 0 is NEW and index 1 is EXACT_MATCH
+    // but they share the same client-supplied rowNumber.
+    const sharedRowNumber = 99;
+    const newAtIndex0 = importRow({
+      rowNumber: sharedRowNumber,
+      selected: true,
+      plannedAction: "import_as_new",
+      duplicateClass: "NEW",
+      mapped: mapped({
+        first_name: "Zora",
+        last_name: "Unique",
+        date_of_birth: "2015-08-08",
+        email: "zora.unique@example.test",
+      }),
+    });
+    const exactMatchAtIndex1 = importRow({
+      rowNumber: sharedRowNumber,
+      selected: true,
+      plannedAction: "import_as_new",
+      duplicateClass: "NEW",
+      mapped: mapped({
+        first_name: "Ana",
+        last_name: "Horvat",
+        oib: SYNTHETIC_VALID_OIB,
+        date_of_birth: "2012-03-15",
+      }),
+    });
+
+    const { preflight, rows: prepared } = prepareImportRowsForExecute(
+      [newAtIndex0, exactMatchAtIndex1],
+      [existingAna],
+      { rosterComplete: true }
+    );
+
+    assert.deepEqual(preflight.eligibleRowNumbers, [sharedRowNumber]);
+    assert.equal(prepared[0]!.plannedAction, "import_as_new");
+    assert.equal(prepared[0]!.duplicateClass, "NEW");
+    assert.equal(prepared[1]!.duplicateClass, "EXACT_MATCH");
+    assert.equal(prepared[1]!.plannedAction, "review_existing");
+    assert.notEqual(prepared[1]!.plannedAction, "import_as_new");
+  });
+});
+
+describe("findDuplicateImportRowNumbers", () => {
+  it("returns empty when row numbers are unique", () => {
+    assert.deepEqual(
+      findDuplicateImportRowNumbers([
+        { rowNumber: 2 },
+        { rowNumber: 3 },
+        { rowNumber: 4 },
+      ]),
+      []
+    );
+  });
+
+  it("returns sorted duplicate row numbers", () => {
+    assert.deepEqual(
+      findDuplicateImportRowNumbers([
+        { rowNumber: 10 },
+        { rowNumber: 5 },
+        { rowNumber: 10 },
+        { rowNumber: 5 },
+        { rowNumber: 7 },
+      ]),
+      [5, 10]
+    );
   });
 });

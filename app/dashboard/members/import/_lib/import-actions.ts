@@ -8,7 +8,10 @@ import {
 } from "./duplicates";
 import { executeMemberImport } from "./execute";
 import { createImportRunId } from "./idempotency";
-import { prepareImportRowsForExecute } from "./preflight-recheck";
+import {
+  findDuplicateImportRowNumbers,
+  prepareImportRowsForExecute,
+} from "./preflight-recheck";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
@@ -178,6 +181,15 @@ export async function runMemberImportDryRun(
     rows = parsed as ImportRow[];
   } catch {
     return { ok: false, message: "Import payload is not valid JSON." };
+  }
+
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  if (duplicateRowNumbers.length > 0) {
+    return {
+      ok: false,
+      message:
+        "Import payload contains duplicate source row numbers; refuse dry-run.",
+    };
   }
 
   // Belt-and-suspenders with execute.ts: flag is always false this milestone.
