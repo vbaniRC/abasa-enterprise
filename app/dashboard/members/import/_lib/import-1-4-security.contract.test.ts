@@ -35,7 +35,7 @@ describe("Import 1.4 security contracts", () => {
     assert.match(actions, /getDashboardAccess/);
     assert.match(actions, /canManageClub/);
     assert.match(actions, /const clubId = access\.clubId/);
-    assert.match(actions, /recheckImportRows/);
+    assert.match(actions, /prepareImportRowsForExecute/);
     assert.match(actions, /createImportRunId/);
     assert.doesNotMatch(actions, /formData\.get\(\s*["']club_id["']\s*\)/);
   });

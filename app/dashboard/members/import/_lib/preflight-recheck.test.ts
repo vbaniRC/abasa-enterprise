@@ -8,8 +8,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { ExistingMemberCandidate } from "./duplicates";
-import { recheckImportRows, type PreflightRecheckRow } from "./preflight-recheck";
-import type { MappedImportValues, ValidationIssue } from "./types";
+import {
+  prepareImportRowsForExecute,
+  recheckImportRows,
+  type PreflightRecheckRow,
+} from "./preflight-recheck";
+import type { ImportRow, MappedImportValues, ValidationIssue } from "./types";
 
 function mapped(
   partial: Partial<MappedImportValues> &
@@ -301,5 +305,78 @@ describe("recheckImportRows eligibility", () => {
     });
     assert.deepEqual(withRoster.eligibleRowNumbers, []);
     assert.match(withRoster.blockedRows[0].reason, /exact match/i);
+  });
+});
+
+describe("prepareImportRowsForExecute applies recheck to execute rows", () => {
+  function importRow(
+    partial: Partial<ImportRow> &
+      Pick<ImportRow, "rowNumber" | "mapped" | "selected" | "plannedAction">
+  ): ImportRow {
+    return {
+      source: {},
+      issues: [],
+      duplicateClass: "NEW",
+      matches: [],
+      parentPlan: {
+        raw: null,
+        status: "none",
+        note: "synthetic",
+        willCreateAuthUser: false,
+      },
+      schemaUnsupported: [],
+      ...partial,
+    };
+  }
+
+  it("demotes stale client import_as_new when roster finds EXACT_MATCH", () => {
+    const staleClientRow = importRow({
+      rowNumber: 30,
+      selected: true,
+      plannedAction: "import_as_new",
+      duplicateClass: "NEW",
+      mapped: mapped({
+        first_name: "Ana",
+        last_name: "Horvat",
+        oib: SYNTHETIC_VALID_OIB,
+        date_of_birth: "2012-03-15",
+      }),
+    });
+
+    const { preflight, rows: prepared } = prepareImportRowsForExecute(
+      [staleClientRow],
+      [existingAna],
+      { rosterComplete: true }
+    );
+
+    assert.deepEqual(preflight.eligibleRowNumbers, []);
+    assert.equal(prepared[0]!.duplicateClass, "EXACT_MATCH");
+    assert.equal(prepared[0]!.plannedAction, "review_existing");
+    assert.notEqual(prepared[0]!.plannedAction, "import_as_new");
+  });
+
+  it("keeps true NEW candidates as import_as_new after recheck", () => {
+    const rowNew = importRow({
+      rowNumber: 40,
+      selected: true,
+      plannedAction: "import_as_new",
+      duplicateClass: "NEW",
+      mapped: mapped({
+        first_name: "Zora",
+        last_name: "Unique",
+        date_of_birth: "2015-08-08",
+        email: "zora.unique@example.test",
+      }),
+    });
+
+    const { preflight, rows: prepared } = prepareImportRowsForExecute(
+      [rowNew],
+      [existingAna],
+      { rosterComplete: true }
+    );
+
+    assert.deepEqual(preflight.eligibleRowNumbers, [40]);
+    assert.equal(prepared[0]!.duplicateClass, "NEW");
+    assert.equal(prepared[0]!.plannedAction, "import_as_new");
   });
 });

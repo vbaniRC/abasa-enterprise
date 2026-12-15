@@ -12,6 +12,8 @@
  * - Never auto-merge / auto-update existing members.
  * - Only selected NEW rows (plannedAction import_as_new) stay eligible.
  * - Pure functions — no DB / network I/O.
+ * - Dry-run / execute MUST use `prepareImportRowsForExecute` so outcomes
+ *   follow the recheck (not stale client plannedAction values).
  *
  * See: IMPORT_1_4_INTERFACE.md
  */
@@ -24,6 +26,7 @@ import {
 import type {
   DuplicateClass,
   ImportRow,
+  PlannedAction,
   PreflightRecheckResult,
   ValidationIssue,
 } from "./types";
@@ -67,19 +70,14 @@ function reasonForBlockedClass(
   }
 }
 
-/**
- * Re-classify import rows against a fresh club roster.
- *
- * Eligible = selected + classification NEW + plannedAction import_as_new.
- * Soft email / phone matches alone never become EXACT_MATCH (enforced by
- * `classifyImportRows`); those land in POSSIBLE_DUPLICATE and stay blocked.
- * Unselected rows are excluded from eligible (not listed as blocked).
- */
-export function recheckImportRows(
+function runRecheck(
   rows: ReadonlyArray<PreflightRecheckRow>,
   existingMembers: ExistingMemberCandidate[],
   options: RecheckImportRowsOptions
-): PreflightRecheckResult {
+): {
+  preflight: PreflightRecheckResult;
+  classifications: DuplicateClassification[] | null;
+} {
   if (!options.rosterComplete) {
     const blockedRows = rows.map((row) => ({
       rowNumber: row.rowNumber,
@@ -87,10 +85,13 @@ export function recheckImportRows(
         "Roster incomplete or truncated — fail-closed; duplicate detection refused.",
     }));
     return {
-      ok: false,
-      rosterComplete: false,
-      blockedRows,
-      eligibleRowNumbers: [],
+      preflight: {
+        ok: false,
+        rosterComplete: false,
+        blockedRows,
+        eligibleRowNumbers: [],
+      },
+      classifications: null,
     };
   }
 
@@ -109,18 +110,14 @@ export function recheckImportRows(
   const eligibleRowNumbers: number[] = [];
 
   rows.forEach((row, index) => {
-    // Unselected rows are never eligible (operator choice).
     if (!row.selected) {
       return;
     }
 
-    const classification = classifications[index];
+    const classification = classifications[index]!;
     const cls = classification.class;
     const planned = classification.plannedAction;
-
-    // Only NEW + import_as_new may proceed. Never auto-merge / auto-update.
-    const eligible =
-      cls === "NEW" && planned === "import_as_new";
+    const eligible = cls === "NEW" && planned === "import_as_new";
 
     if (!eligible) {
       blockedRows.push({
@@ -136,9 +133,92 @@ export function recheckImportRows(
   eligibleRowNumbers.sort((a, b) => a - b);
 
   return {
-    ok: true,
-    rosterComplete: true,
-    blockedRows,
-    eligibleRowNumbers,
+    preflight: {
+      ok: true,
+      rosterComplete: true,
+      blockedRows,
+      eligibleRowNumbers,
+    },
+    classifications,
   };
+}
+
+/**
+ * Re-classify import rows against a fresh club roster.
+ *
+ * Eligible = selected + classification NEW + plannedAction import_as_new.
+ * Soft email / phone matches alone never become EXACT_MATCH (enforced by
+ * `classifyImportRows`); those land in POSSIBLE_DUPLICATE and stay blocked.
+ * Unselected rows are excluded from eligible (not listed as blocked).
+ */
+export function recheckImportRows(
+  rows: ReadonlyArray<PreflightRecheckRow>,
+  existingMembers: ExistingMemberCandidate[],
+  options: RecheckImportRowsOptions
+): PreflightRecheckResult {
+  return runRecheck(rows, existingMembers, options).preflight;
+}
+
+/**
+ * Apply a fresh club-roster recheck onto ImportRow copies so execute / persist
+ * planning use server classifications — not stale client plannedAction values.
+ *
+ * Blocked selected rows keep `selected: true` but get the rechecked
+ * duplicateClass / plannedAction / matches / transparency (never import_as_new).
+ * Eligible rows are refreshed to NEW + import_as_new from the server recheck.
+ */
+export function prepareImportRowsForExecute(
+  rows: readonly ImportRow[],
+  existingMembers: ExistingMemberCandidate[],
+  options: RecheckImportRowsOptions
+): { preflight: PreflightRecheckResult; rows: ImportRow[] } {
+  const { preflight, classifications } = runRecheck(
+    rows,
+    existingMembers,
+    options
+  );
+
+  if (!classifications) {
+    return { preflight, rows: rows.map((row) => ({ ...row })) };
+  }
+
+  const eligible = new Set(preflight.eligibleRowNumbers);
+
+  const prepared: ImportRow[] = rows.map((row, index) => {
+    const classification = classifications[index]!;
+    if (!row.selected) {
+      return {
+        ...row,
+        duplicateClass: classification.class,
+        plannedAction: classification.plannedAction,
+        matches: classification.matches,
+        duplicateTransparency: classification.transparency,
+      };
+    }
+
+    if (eligible.has(row.rowNumber)) {
+      return {
+        ...row,
+        duplicateClass: "NEW",
+        plannedAction: "import_as_new" satisfies PlannedAction,
+        matches: classification.matches,
+        duplicateTransparency: classification.transparency,
+      };
+    }
+
+    const planned: PlannedAction =
+      classification.plannedAction === "import_as_new"
+        ? "review_existing"
+        : classification.plannedAction;
+
+    return {
+      ...row,
+      duplicateClass: classification.class,
+      plannedAction: planned,
+      matches: classification.matches,
+      duplicateTransparency: classification.transparency,
+    };
+  });
+
+  return { preflight, rows: prepared };
 }

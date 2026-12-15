@@ -8,7 +8,7 @@ import {
 } from "./duplicates";
 import { executeMemberImport } from "./execute";
 import { createImportRunId } from "./idempotency";
-import { recheckImportRows } from "./preflight-recheck";
+import { prepareImportRowsForExecute } from "./preflight-recheck";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
@@ -184,10 +184,10 @@ export async function runMemberImportDryRun(
   void IMPORT_PRODUCTION_WRITES_ENABLED;
 
   // Fresh club roster + server-side duplicate recheck (fail-closed).
+  // Apply recheck onto row copies so execute outcomes match eligibility.
   const loaded = await loadImportExistingMembers();
   const rosterComplete = loaded.ok === true;
   const existing = loaded.ok === true ? loaded.members : [];
-  const preflight = recheckImportRows(rows, existing, { rosterComplete });
   const runId = createImportRunId();
 
   if (!rosterComplete) {
@@ -200,9 +200,15 @@ export async function runMemberImportDryRun(
     };
   }
 
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    existing,
+    { rosterComplete: true }
+  );
+
   const result = executeMemberImport({
     clubId,
-    rows,
+    rows: recheckedRows,
     mode: "dry_run",
   });
 
