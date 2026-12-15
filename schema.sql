@@ -123,6 +123,13 @@ create table if not exists public.members (
   date_of_birth date,
   active boolean not null default true,
   photo_path text,
+  -- Identity extension 1.1 (nullable; see 20261215140000_members_identity_fields_v1.sql).
+  -- PRODUCTION: columns exist only after owner applies that migration. App must not
+  -- query them until MEMBERS_IDENTITY_COLUMNS_ENABLED is flipped in a later PR.
+  external_code text,
+  oib text,
+  gender text,
+  address text,
   created_at timestamp with time zone default now()
 );
 
@@ -320,6 +327,13 @@ create index if not exists idx_groups_club_id on public.groups(club_id);
 create index if not exists idx_groups_program_id on public.groups(program_id);
 create index if not exists idx_locations_club_id on public.locations(club_id);
 create index if not exists idx_members_club_id on public.members(club_id);
+-- Partial uniques for Import 1.1 identity keys (non-blank values only).
+create unique index if not exists members_club_external_code_uidx
+  on public.members (club_id, external_code)
+  where external_code is not null and length(btrim(external_code)) > 0;
+create unique index if not exists members_club_oib_uidx
+  on public.members (club_id, oib)
+  where oib is not null and length(btrim(oib)) > 0;
 create index if not exists idx_notifications_group_id on public.notifications(group_id);
 create index if not exists idx_notifications_member_id on public.notifications(member_id);
 create index if not exists idx_notifications_coach_id on public.notifications(coach_id);
