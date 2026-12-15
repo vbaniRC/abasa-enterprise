@@ -60,10 +60,14 @@ describe("Import 1.4 security contracts", () => {
     const bulk = read(
       "docs/migrations/members-import-1-4-bulk-rpc-draft.sql"
     );
+    const bulk16 = read(
+      "docs/migrations/members-import-1-6-bulk-rpc-draft.sql"
+    );
     const parent = read(
       "docs/migrations/members-import-1-4-parent-club-id-draft.sql"
     );
     assert.match(bulk, /DO NOT APPLY/i);
+    assert.match(bulk16, /DO NOT APPLY/i);
     assert.match(parent, /DO NOT APPLY|draft|not applied/i);
   });
 

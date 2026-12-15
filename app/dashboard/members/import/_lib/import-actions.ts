@@ -1,13 +1,20 @@
 "use server";
 
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
-import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import {
+  createMembersAuthClient,
+  getMembersAdminClient,
+} from "@/app/dashboard/members/_lib/server";
 
 import {
   type ExistingMemberCandidate,
 } from "./duplicates";
-import { executeMemberImport } from "./execute";
+import {
+  executeMemberImport,
+  executeMemberImportLiveRpc,
+} from "./execute";
 import { createImportRunId } from "./idempotency";
+import { persistImportMembersBatch } from "./persist-members";
 import {
   findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
@@ -17,6 +24,10 @@ import {
   type ImportExecutionResult,
   type ImportRow,
 } from "./types";
+
+export type RunMemberImportLiveResult =
+  | { ok: true; persisted: boolean; message: string; runId: string }
+  | { ok: false; persisted: false; message: string; code: string };
 
 export type RunMemberImportDryRunResult =
   | { ok: true; result: ImportExecutionResult }
@@ -246,4 +257,158 @@ export async function runMemberImportDryRun(
   });
 
   return { ok: true, result };
+}
+
+/**
+ * Future live import entrypoint (Import 1.6).
+ *
+ * While IMPORT_PRODUCTION_WRITES_ENABLED is false: fail closed, never RPC,
+ * never service_role writes. When enablement is approved, this path must call
+ * import_members_batch through createMembersAuthClient() (user session) with
+ * server-derived club_id from getDashboardAccess.
+ */
+export async function runMemberImportLive(
+  selectedRowsJson: string
+): Promise<RunMemberImportLiveResult> {
+  const access = await getDashboardAccess();
+
+  if (!access.canManageClub || !access.clubId) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "forbidden",
+      message: "You do not have permission to import members for this club.",
+    };
+  }
+
+  const clubId = access.clubId;
+  const runId = createImportRunId();
+
+  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+    console.info("[members-import] runMemberImportLive refused (gate off)", {
+      clubIdPresent: Boolean(clubId),
+      runIdPresent: Boolean(runId),
+      persisted: false,
+    });
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      message:
+        "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+    };
+  }
+
+  // --- Unreachable while gate is false (kept for future enablement) ---
+  if (typeof selectedRowsJson !== "string") {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Invalid import payload.",
+    };
+  }
+
+  let rows: ImportRow[];
+  try {
+    const parsed: unknown = JSON.parse(selectedRowsJson);
+    if (!Array.isArray(parsed)) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "invalid_payload",
+        message: "Import payload must be a JSON array of rows.",
+      };
+    }
+    rows = parsed as ImportRow[];
+  } catch {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Import payload is not valid JSON.",
+    };
+  }
+
+  const loaded = await loadImportExistingMembers();
+  if (!loaded.ok) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_failed",
+      message: loaded.message,
+    };
+  }
+
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    loaded.members,
+    { rosterComplete: true }
+  );
+
+  if (!preflight.ok) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const plan = persistImportMembersBatch({
+    clubId,
+    rows: recheckedRows,
+    mode: "live",
+  });
+
+  const items = plan.outcomes
+    .filter((o) => o.payload != null)
+    .map((o) => ({
+      rowNumber: o.rowNumber,
+      payload: o.payload!,
+    }));
+
+  // User session — NOT getMembersAdminClient() / service_role.
+  const sessionClient = createMembersAuthClient();
+  const live = await executeMemberImportLiveRpc({
+    clubId,
+    items,
+    runId,
+    rpcClient: {
+      rpc: async (fn, args) => {
+        const result = await sessionClient.rpc(
+          fn as "import_members_batch",
+          args as never
+        );
+        return {
+          data: result.data,
+          error: result.error
+            ? { message: result.error.message, code: result.error.code }
+            : null,
+        };
+      },
+    },
+  });
+
+  if (live.persisted && !IMPORT_PRODUCTION_WRITES_ENABLED) {
+    throw new Error(
+      "Refusing runMemberImportLive with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+    );
+  }
+
+  if (!live.ok || !live.persisted) {
+    return {
+      ok: false,
+      persisted: false,
+      code: live.code,
+      message: live.message,
+    };
+  }
+
+  return {
+    ok: true,
+    persisted: true,
+    message: live.message,
+    runId,
+  };
 }

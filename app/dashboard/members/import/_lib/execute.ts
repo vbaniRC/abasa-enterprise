@@ -1,5 +1,5 @@
 /**
- * Members Import 1.4 — dry-run / disabled production execution.
+ * Members Import 1.6 — dry-run / disabled production execution.
  *
  * SECURITY / LIMITATIONS
  * ----------------------
@@ -7,7 +7,9 @@
  *   public.members or public.parents. persisted is always false.
  * - Persist planning may call persistImportMembersBatch for would-be payloads;
  *   that helper also refuses writes while the gate is false and never uses
- *   createMember / Auth.
+ *   createMember / Auth / import_members_batch RPC.
+ * - Future live path: invokeImportMembersBatchLive via user session only
+ *   (createMembersAuthClient) — structured here but unreachable while gated.
  * - Identity columns (oib / external_code) exist for future idempotency;
  *   writes remain gated separately.
  * - Update-existing is unavailable (plannedAction update_existing_unavailable).
@@ -17,8 +19,16 @@
  *   (see import-actions.ts); client-supplied clubId is ignored for authz.
  */
 
+import { createImportRunId } from "./idempotency";
 import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
-import { persistImportMembersBatch } from "./persist-members";
+import {
+  buildImportMembersBatchRpcArgs,
+  invokeImportMembersBatchLive,
+  persistImportMembersBatch,
+  type ImportMemberPersistPayloadWithContact,
+  type ImportMembersBatchLiveResult,
+  type ImportMembersBatchRpcClient,
+} from "./persist-members";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
@@ -27,6 +37,44 @@ import {
   type ImportRow,
   type PlannedAction,
 } from "./types";
+
+/**
+ * Structured future live path: build RPC args + invoke via user session.
+ * While the write gate is false this always refuses and never calls RPC.
+ *
+ * Callers (import-actions) must pass createMembersAuthClient()-backed rpc
+ * client when enablement is approved — never service_role.
+ */
+export async function executeMemberImportLiveRpc(params: {
+  clubId: string;
+  items: ReadonlyArray<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+  runId?: string;
+  rpcClient?: ImportMembersBatchRpcClient | null;
+}): Promise<ImportMembersBatchLiveResult> {
+  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      message:
+        "IMPORT_PRODUCTION_WRITES_ENABLED=false — executeMemberImportLiveRpc will not call import_members_batch.",
+    };
+  }
+
+  const args = buildImportMembersBatchRpcArgs({
+    runId: params.runId ?? createImportRunId(),
+    clubId: params.clubId,
+    items: params.items,
+  });
+
+  return invokeImportMembersBatchLive({
+    args,
+    rpcClient: params.rpcClient ?? null,
+  });
+}
 
 function idempotencyLimitationMessage(): string {
   if (!MEMBERS_IDENTITY_COLUMNS_ENABLED) {
@@ -182,22 +230,30 @@ export function executeMemberImport(
   }
 
   // Persist planning only — still never inserts while the gate is false.
-  // Uses dedicated persist-members helpers (not createMember).
+  // Uses dedicated persist-members helpers (not createMember / not RPC).
   const persistPlan = persistImportMembersBatch({
     clubId: request.clubId,
     rows,
     mode,
   });
 
+  // While gated: never call import_members_batch. Live wiring lives in
+  // invokeImportMembersBatchLive (user session) for a future enablement.
+  if (!IMPORT_PRODUCTION_WRITES_ENABLED && mode === "live") {
+    // resolveSafeMode already coerces live → dry_run; belt-and-suspenders.
+    void mode;
+  }
+
   // Structural guarantee: this milestone never persists.
   const persisted = false;
-  void IMPORT_PRODUCTION_WRITES_ENABLED;
 
-  if (persistPlan.persisted) {
+  if (persistPlan.persisted || persisted) {
     // Fail closed if a future change ever returns persisted=true while gated.
-    throw new Error(
-      "Refusing executeMemberImport result with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
-    );
+    if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+      throw new Error(
+        "Refusing executeMemberImport result with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+      );
+    }
   }
 
   const message = [
@@ -205,6 +261,7 @@ export function executeMemberImport(
     idempotencyLimitationMessage(),
     PARENTS_NOT_INSERTED,
     UPDATE_EXISTING_UNAVAILABLE,
+    "Live RPC import_members_batch is prepared but unreachable while the write gate is false.",
     `Dry-run summary: ${imported} would-import, ${skipped} skipped, ${failed} failed, ${needsReview} needs review.`,
     `Persist plan: ${persistPlan.outcomes.filter((o) => o.status === "dry_run").length} would-be member payloads (persisted=${persistPlan.persisted}).`,
   ].join(" ");
