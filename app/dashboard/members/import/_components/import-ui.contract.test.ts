@@ -122,7 +122,7 @@ pass("DuplicateEvidencePanel explains match reason/source/strength/action", () =
   assert.match(evidencePanel, /Manual verification required/);
   assert.match(evidencePanel, /Duplicate detected\. Reason:/);
   assert.match(evidencePanel, /review both records before importing/);
-  assert.match(evidencePanel, /Excel row/);
+  assert.match(evidencePanel, /Source row/);
   assert.match(evidencePanel, /club member #/);
   assert.match(evidencePanel, /evidenceFromLegacyMatch/);
   assert.match(evidencePanel, /duplicateTransparency/);

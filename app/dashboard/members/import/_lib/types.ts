@@ -162,6 +162,12 @@ export type ParsedImportSheet = {
   headers: string[];
   /** Each row is header → cell string (OIB/code kept as text). */
   rows: Record<string, ParsedImportCell>[];
+  /**
+   * 1-based source row numbers parallel to `rows` (Excel row / CSV record
+   * index in the original file). Blank/skipped rows are omitted from both
+   * arrays but numbers still point at the real workbook/file position.
+   */
+  sourceRowNumbers: number[];
   rowCount: number;
   format: "xlsx" | "csv";
   warnings: string[];

@@ -122,8 +122,12 @@ export function buildImportRows(
       Boolean(mapped[field])
     ) as ImportRow["schemaUnsupported"];
 
+    // Prefer parser-tracked source row (survives skipped blanks); fall back
+    // to dense index+2 only for synthetic sheets without sourceRowNumbers.
+    const sourceRow = sheet.sourceRowNumbers[index] ?? index + 2;
+
     return {
-      rowNumber: index + 2,
+      rowNumber: sourceRow,
       source,
       mapped,
       issues: validation.issues,
@@ -182,6 +186,7 @@ export function classifyImportRows(
     sheetName: "composed",
     headers: [],
     rows: mappedRows.map((r) => r.source),
+    sourceRowNumbers: mappedRows.map((r) => r.rowNumber),
     rowCount: mappedRows.length,
     format: "csv",
     warnings: [],

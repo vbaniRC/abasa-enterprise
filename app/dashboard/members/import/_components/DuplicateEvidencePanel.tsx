@@ -209,7 +209,7 @@ function matchingRecordLabel(evidence: MatchEvidence): string {
     evidence.sourceKind === "within_file" &&
     evidence.matchingRowNumber != null
   ) {
-    return `Excel row ${evidence.matchingRowNumber}`;
+    return `Source row ${evidence.matchingRowNumber}`;
   }
   if (evidence.matchingMemberRef) return evidence.matchingMemberRef;
   if (evidence.sourceKind === "existing_member") {

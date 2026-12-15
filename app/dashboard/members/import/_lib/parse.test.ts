@@ -329,6 +329,15 @@ async function main() {
     assert.deepEqual(sheet.headers, ["Šifra", "Prezime i ime"]);
     assert.equal(sheet.rowCount, 1);
     assert.equal(sheet.rows[0]!["Prezime i ime"], "Horvat Ana");
+    // Leading blank is record 1; header 2; data 3 — not dense index+2.
+    assert.deepEqual(sheet.sourceRowNumbers, [3]);
+  });
+
+  await pass("CSV blank data rows keep original source row numbers", () => {
+    const csv = "Šifra,Prezime i ime\n1001,Horvat Ana\n\n1002,Kovač Ivan\n";
+    const sheet = parseCsvBuffer(Buffer.from(csv, "utf8"));
+    assert.equal(sheet.rowCount, 2);
+    assert.deepEqual(sheet.sourceRowNumbers, [2, 4]);
   });
 
   await pass("CSV quoted newlines stay in one record", () => {
@@ -359,6 +368,23 @@ async function main() {
     const sheet = await parseImportFile(u8, "members.xlsx");
     assert.equal(sheet.format, "xlsx");
     assert.equal(sheet.rows[0]!["Šifra"], "1001");
+    assert.deepEqual(sheet.sourceRowNumbers, [2]);
+  });
+
+  await pass("XLSX skipped blank rows keep real worksheet row numbers", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Members");
+    ws.getRow(1).values = [undefined, "Šifra", "Prezime i ime"];
+    ws.getRow(2).values = [undefined, "1001", "Horvat Ana"];
+    // Leave row 3 empty; put next member on Excel row 4.
+    ws.getRow(4).values = [undefined, "1002", "Kovač Ivan"];
+    const ab = await wb.xlsx.writeBuffer();
+    const sheet = await parseImportFile(
+      new Uint8Array(ab as ArrayBuffer),
+      "members.xlsx"
+    );
+    assert.equal(sheet.rowCount, 2);
+    assert.deepEqual(sheet.sourceRowNumbers, [2, 4]);
   });
 
   console.log("\nAll parse tests passed.");
