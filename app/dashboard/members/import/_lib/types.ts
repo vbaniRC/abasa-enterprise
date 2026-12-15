@@ -294,6 +294,10 @@ export type PreflightRecheckResult = {
  * Production member inserts are NOT authorised for this development milestone.
  * Execution always returns dry-run results unless explicitly overridden in
  * isolated synthetic tests (never against production).
+ *
+ * EMAIL: members_email_key is NOT in schema.sql / checked-in migrations.
+ * If production still has a global unique email constraint, treat as a
+ * reported blocker — never strip email to succeed (see persist-members.ts).
  */
 export const IMPORT_PRODUCTION_WRITES_ENABLED = false;
 
