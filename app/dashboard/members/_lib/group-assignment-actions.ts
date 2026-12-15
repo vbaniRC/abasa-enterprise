@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import type { MemberGroupAssignmentActionResult } from "@/app/dashboard/members/_lib/types";
 
 const memberIdSchema = z.coerce.number().int().positive();
@@ -52,12 +53,16 @@ export async function updateMemberGroupAssignments(
 
   const uniqueSelected = Array.from(new Set(selectedGroupIds)).sort();
 
-  const { supabase, clubId } = await requireUserClubId();
+  // Manager gate inside the action — page ManagerOnlyGate is not enough.
+  const access = await requireClubManager();
+  // Server-derived club only — never accept a client club_id.
+  const clubId = access.clubId;
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
   }
 
+  const supabase = getMembersAdminClient();
   const { data: member, error: memberError } = await supabase
     .from("members")
     .select("id")

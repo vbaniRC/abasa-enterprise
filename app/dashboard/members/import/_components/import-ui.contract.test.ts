@@ -25,7 +25,8 @@ const membersPage = read("app/dashboard/members/page.tsx");
 
 pass("page is a server shell with dry-run banner and ImportWizard", () => {
   assert.match(page, /export default async function MembersImportPage/);
-  assert.match(page, /requireMembersUser/);
+  assert.match(page, /requireClubManager/);
+  assert.doesNotMatch(page, /requireMembersUser/);
   assert.match(
     page,
     /Production writes are disabled for Import 1\.0 development\. Dry-run only\./
