@@ -149,6 +149,9 @@ export default async function MembersPage({ searchParams }: PageProps) {
             <p className="font-semibold text-heading">{result.count} members</p>
             <p className="mt-1">Single-club member directory</p>
           </ModuleChip>
+          <Link href="/dashboard/members/import" className={ui.btnSecondary}>
+            Import Members
+          </Link>
           <Link href="/dashboard/members/add" className={ui.btnPrimary}>
             <PlusIcon className="h-5 w-5" />
             Add Member
