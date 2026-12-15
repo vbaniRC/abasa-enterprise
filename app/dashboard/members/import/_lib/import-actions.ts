@@ -45,6 +45,29 @@ export type LoadImportExistingMembersResult =
 const MAX_SELECTED_ROWS_JSON_CHARS = 2_000_000;
 const MAX_EXISTING_MEMBERS = 5000;
 
+/** Roster incomplete / INVALID — never skip, even on retry. */
+function isHardPreflightBlockReason(reason: string): boolean {
+  return (
+    /validation errors/i.test(reason) ||
+    /Roster incomplete|fail-closed/i.test(reason)
+  );
+}
+
+/**
+ * Block reasons expected after a prior successful insert of the same rows
+ * (strong or soft identity hits). Retry with the prior runId may proceed to
+ * RPC ledger replay for these; first attempts still refuse.
+ */
+function isPostImportCollisionBlockReason(reason: string): boolean {
+  return (
+    /exact match/i.test(reason) ||
+    /possible duplicate/i.test(reason) ||
+    /needs review/i.test(reason) ||
+    /update-existing is unavailable/i.test(reason) ||
+    /planned action is/i.test(reason)
+  );
+}
+
 type ExistingMemberRow = {
   id: number;
   first_name: string;
@@ -394,10 +417,22 @@ export async function runMemberImportLive(
     };
   }
 
-  const nonExactMatchBlocks = preflight.blockedRows.filter(
-    (block) => !/exact match/i.test(block.reason)
+  const hardBlocks = preflight.blockedRows.filter((block) =>
+    isHardPreflightBlockReason(block.reason)
   );
-  if (nonExactMatchBlocks.length > 0) {
+  if (hardBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const nonReplayableBlocks = preflight.blockedRows.filter(
+    (block) => !isPostImportCollisionBlockReason(block.reason)
+  );
+  if (nonReplayableBlocks.length > 0) {
     return {
       ok: false,
       persisted: false,
@@ -420,8 +455,9 @@ export async function runMemberImportLive(
         message: "Preflight blocked one or more rows; refusing live import.",
       };
     }
-    // EXACT_MATCH-only after a prior commit: rebuild the original fingerprint
-    // payload set and let import_members_batch replay the stored result.
+    // Post-import collision classes (exact / soft duplicate / review / no
+    // update-existing) after a prior commit: rebuild the fingerprint payload
+    // set and let import_members_batch replay the stored result.
     items = planImportMemberLiveRetryItems({ clubId, rows });
   } else {
     const plan = persistImportMembersBatch({

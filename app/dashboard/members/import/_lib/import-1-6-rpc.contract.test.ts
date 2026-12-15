@@ -160,8 +160,9 @@ describe("Import 1.6 app gate + live path wiring", () => {
     assert.match(actions, /isValidImportRunId/);
     assert.match(actions, /isClientRetry/);
     assert.match(actions, /planImportMemberLiveRetryItems/);
-    assert.match(actions, /nonExactMatchBlocks/);
-    assert.match(actions, /exact match/i);
+    assert.match(actions, /isPostImportCollisionBlockReason/);
+    assert.match(actions, /isHardPreflightBlockReason/);
+    assert.match(actions, /possible duplicate/i);
     assert.match(actions, /loadImportExistingMembers/);
     assert.match(actions, /preflight\.blockedRows\.length/);
     assert.match(actions, /findDuplicateImportRowNumbers/);
