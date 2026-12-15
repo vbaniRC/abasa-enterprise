@@ -61,6 +61,17 @@ pass("member parents page no longer uses browser supabaseClient", () => {
   assert.match(memberParentsPanel, /temporarily unavailable/i);
 });
 
+pass("member parents page distinguishes missing member from load failures", () => {
+  assert.match(memberParentsPage, /isMissingMemberResult/);
+  assert.match(memberParentsPage, /Member not found/);
+  assert.match(memberParentsPage, /ModuleAlert/);
+  assert.match(memberParentsPage, /tone="danger"/);
+  assert.match(actions, /status: "error"/);
+  assert.match(actions, /status: "missing"/);
+  assert.match(actions, /Unable to load member/);
+  assert.match(actions, /Unable to load linked parents/);
+});
+
 pass("parents directory/edit/children pages do not query parents client-side", () => {
   for (const source of [parentsListPage, parentEditPage, parentChildrenPage]) {
     assert.doesNotMatch(source, /supabaseClient/);

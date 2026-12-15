@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -9,6 +9,10 @@ import { resolve } from "node:path";
  *
  * Production: RLS on, FORCE RLS off, zero policies; access via service_role +
  * app club checks. See docs/security/members-parents-rls-zero-policy.md.
+ *
+ * CI may quarantine supabase/migrations → supabase/migrations.repo before the
+ * isolated DB suite. Prefer scanning migrations.repo when present so the full
+ * history is still covered.
  */
 
 const FORBIDDEN_TABLES = new Set([
@@ -19,14 +23,32 @@ const FORBIDDEN_TABLES = new Set([
 
 const schema = readFileSync(resolve("schema.sql"), "utf8");
 
-const migrationDir = resolve("supabase/migrations");
-const migrationFiles = readdirSync(migrationDir)
-  .filter((name) => name.endsWith(".sql"))
-  .sort();
-const migrations = migrationFiles.map((name) => ({
-  name,
-  sql: readFileSync(resolve(migrationDir, name), "utf8"),
-}));
+function loadMigrationSources(): { name: string; sql: string }[] {
+  const dirs = ["supabase/migrations.repo", "supabase/migrations"]
+    .map((rel) => resolve(rel))
+    .filter((dir) => existsSync(dir));
+
+  assert.ok(
+    dirs.length > 0,
+    "expected supabase/migrations or supabase/migrations.repo"
+  );
+
+  const byName = new Map<string, string>();
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".sql"))) {
+      // Prefer the first directory that has the file (migrations.repo first).
+      if (!byName.has(name)) {
+        byName.set(name, readFileSync(resolve(dir, name), "utf8"));
+      }
+    }
+  }
+
+  return Array.from(byName.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, sql]) => ({ name, sql }));
+}
+
+const migrations = loadMigrationSources();
 
 function pass(label: string, fn: () => void) {
   fn();

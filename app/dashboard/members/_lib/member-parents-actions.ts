@@ -36,11 +36,18 @@ export type MemberParentsListResult =
 
 type AdminClient = ReturnType<typeof getMembersAdminClient>;
 
+type ClubMemberRow = { id: number; first_name: string; last_name: string };
+
+type ClubMemberLookup =
+  | { status: "ok"; member: ClubMemberRow }
+  | { status: "missing" }
+  | { status: "error" };
+
 async function requireClubScopedMember(
   supabase: AdminClient,
   memberId: number,
   clubId: string
-): Promise<{ id: number; first_name: string; last_name: string } | null> {
+): Promise<ClubMemberLookup> {
   const { data, error } = await supabase
     .from("members")
     .select("id, first_name, last_name, club_id")
@@ -54,10 +61,14 @@ async function requireClubScopedMember(
       clubId,
       code: error.code,
     });
-    return null;
+    return { status: "error" };
   }
 
-  return data;
+  if (!data) {
+    return { status: "missing" };
+  }
+
+  return { status: "ok", member: data };
 }
 
 /**
@@ -80,15 +91,21 @@ export async function listMemberParents(
   }
 
   const supabase = getMembersAdminClient();
-  const member = await requireClubScopedMember(
+  const lookup = await requireClubScopedMember(
     supabase,
     parsedMemberId.data,
     access.clubId
   );
 
-  if (!member) {
+  if (lookup.status === "error") {
+    return { ok: false, message: "Unable to load member." };
+  }
+
+  if (lookup.status === "missing") {
     return { ok: false, message: "Member not found." };
   }
+
+  const member = lookup.member;
 
   const { data, error } = await supabase
     .from("members_parents")
@@ -164,13 +181,17 @@ export async function unlinkMemberParent(
   }
 
   const supabase = getMembersAdminClient();
-  const member = await requireClubScopedMember(
+  const lookup = await requireClubScopedMember(
     supabase,
     parsedMemberId.data,
     access.clubId
   );
 
-  if (!member) {
+  if (lookup.status === "error") {
+    return { ok: false, message: "Unable to load member." };
+  }
+
+  if (lookup.status === "missing") {
     return { ok: false, message: "Member not found." };
   }
 
@@ -220,13 +241,17 @@ export async function linkMemberParent(
   }
 
   const supabase = getMembersAdminClient();
-  const member = await requireClubScopedMember(
+  const lookup = await requireClubScopedMember(
     supabase,
     parsedMemberId.data,
     access.clubId
   );
 
-  if (!member) {
+  if (lookup.status === "error") {
+    return { ok: false, message: "Unable to load member." };
+  }
+
+  if (lookup.status === "missing") {
     return { ok: false, message: "Member not found." };
   }
 

@@ -71,6 +71,13 @@ jobs:
       - name: Install psql client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
+      - name: Scan full migration history for members/parents USING (true)
+        run: |
+          set -euo pipefail
+          # Must run before quarantine so supabase/migrations still holds the
+          # complete repo history (contract also accepts migrations.repo).
+          npx --yes tsx app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts
+
       - name: Quarantine repo migrations for controlled baseline
         run: |
           set -euo pipefail
