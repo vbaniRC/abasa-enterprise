@@ -5,7 +5,7 @@ import { createSupabaseSessionClient } from "@/lib/supabase/server";
 
 export const POST = withApiHandler(async (request) => {
   const { client, applyCookies } = createSupabaseSessionClient(request);
-  const { error } = await client.auth.signOut();
+  const { error } = await client.auth.signOut({ scope: "local" });
 
   throwIfSupabaseError(error);
 

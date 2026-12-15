@@ -4,8 +4,6 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { clearPasswordRecoveryAuthorization } from "@/app/auth/reset/actions";
-import { supabase } from "@/lib/supabase";
 
 export default function LogoutPage() {
   const router = useRouter();
@@ -13,12 +11,15 @@ export default function LogoutPage() {
   useEffect(() => {
     async function logout() {
       try {
-        await clearPasswordRecoveryAuthorization();
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          credentials: "include",
+        });
       } catch {
-        // Best-effort recovery cookie cleanup.
+        // Best-effort logout; still send the user to login.
       }
-      await supabase.auth.signOut();
-      router.push("/login");
+      router.push("/auth/login");
+      router.refresh();
     }
 
     logout();

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import type { NavLinkKey } from "@/app/dashboard/_lib/authz-shared";
+import LogoutButton from "@/components/LogoutButton";
 
 export type SidebarLink = {
   key: NavLinkKey;
@@ -62,7 +63,7 @@ export const ALL_SIDEBAR_LINKS: SidebarLink[] = [
   { key: "payments", name: "Payments", href: "/dashboard/payments", icon: CreditCard },
   { key: "settings", name: "Club Settings", href: "/dashboard/settings", icon: Settings },
   { key: "access", name: "Access", href: "/dashboard/access", icon: User },
-  { key: "logout", name: "Logout", href: "/auth/logout", icon: LogOut },
+  { key: "logout", name: "Logout", href: "#logout", icon: LogOut },
 ];
 
 const LINK_BY_KEY: Partial<Record<NavLinkKey, SidebarLink>> = Object.fromEntries(
@@ -253,17 +254,32 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
             isCollapsed ? "px-3" : "px-4"
           )}
         >
-          {links.map((item) => (
-            <SidebarItem
-              key={item.key}
-              name={item.name}
-              href={item.href}
-              icon={item.icon}
-              isActive={isRouteActive(pathname, item.href)}
-              isCollapsed={isCollapsed}
-              onNavigate={handleNavigate}
-            />
-          ))}
+          {links.map((item) =>
+            item.key === "logout" ? (
+              <LogoutButton
+                key={item.key}
+                icon={item.icon}
+                label={item.name}
+                isCollapsed={isCollapsed}
+                onNavigate={handleNavigate}
+                className={clsx(
+                  "group relative flex h-11 w-full items-center gap-3 rounded-lg border-l-[3px] text-sm transition-all duration-[180ms] ease-in-out",
+                  isCollapsed ? "justify-center px-0" : "px-4",
+                  "border-transparent text-content-muted hover:border-accent/40 hover:bg-accent/10 hover:text-content"
+                )}
+              />
+            ) : (
+              <SidebarItem
+                key={item.key}
+                name={item.name}
+                href={item.href}
+                icon={item.icon}
+                isActive={isRouteActive(pathname, item.href)}
+                isCollapsed={isCollapsed}
+                onNavigate={handleNavigate}
+              />
+            )
+          )}
         </nav>
       </aside>
     </>
