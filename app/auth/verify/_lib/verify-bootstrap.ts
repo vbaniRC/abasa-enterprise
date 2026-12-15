@@ -33,6 +33,8 @@ type InFlight = {
 };
 
 let inFlight: InFlight | null = null;
+/** Remounts after URL strip (Strict Mode) reuse the last verification result. */
+let lastCompleted: Promise<VerifyBootstrapResult> | null = null;
 
 function readSearch(): string {
   if (typeof window === "undefined") return "";
@@ -52,6 +54,22 @@ function alreadyConfirmedUser(
   user: { email_confirmed_at?: string | null } | null
 ): boolean {
   return Boolean(user?.email_confirmed_at);
+}
+
+function verificationKey(
+  parsed: ParsedSignupVerifyParams,
+  search: string
+): string {
+  if (parsed.kind === "token_hash") {
+    return `token_hash:${parsed.type}:${parsed.tokenHash}`;
+  }
+  if (parsed.kind === "pkce_code") {
+    return `code:${parsed.code}`;
+  }
+  if (parsed.kind === "auth_error") {
+    return `error:${parsed.message}`;
+  }
+  return `none:${search}`;
 }
 
 async function runVerification(
@@ -158,14 +176,24 @@ async function runVerification(
 export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
   const search = readSearch();
   const parsed = parseSignupVerifySearchParams(search);
-  const key =
-    parsed.kind === "token_hash"
-      ? `token_hash:${parsed.type}:${parsed.tokenHash}`
-      : parsed.kind === "pkce_code"
-        ? `code:${parsed.code}`
-        : parsed.kind === "auth_error"
-          ? `error:${parsed.message}`
-          : `none:${search}`;
+
+  // After the first mount strips auth params, remounts see kind "none".
+  // Join the pending verification (or its completed result) instead of
+  // falling through to the waiting / getUser path.
+  if (parsed.kind === "none") {
+    if (inFlight) {
+      return inFlight.promise;
+    }
+    if (lastCompleted) {
+      return lastCompleted;
+    }
+  }
+
+  const key = verificationKey(parsed, search);
+
+  if (inFlight && inFlight.key === key) {
+    return inFlight.promise;
+  }
 
   // Strip auth params synchronously before any browser client can observe
   // `code` / `token_hash` and auto-exchange via detectSessionInUrl.
@@ -175,10 +203,6 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
     parsed.kind === "auth_error"
   ) {
     clearSensitiveQueryParams();
-  }
-
-  if (inFlight && inFlight.key === key) {
-    return inFlight.promise;
   }
 
   const promise = runVerification(parsed).catch((): VerifyBootstrapResult => {
@@ -192,6 +216,7 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
   });
 
   inFlight = { key, promise };
+  lastCompleted = promise;
   void promise.finally(() => {
     if (inFlight?.promise === promise) {
       inFlight = null;
@@ -203,4 +228,5 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
 /** Test / teardown helper — not used in production UI. */
 export function clearVerifyBootstrapCache() {
   inFlight = null;
+  lastCompleted = null;
 }

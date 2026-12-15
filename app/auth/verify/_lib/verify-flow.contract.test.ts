@@ -130,8 +130,12 @@ pass("legacy PKCE: strip URL before exchange; no browser client race", () => {
   const runIdx = bootFn.indexOf("runVerification(parsed)");
   assert.ok(clearIdx >= 0 && runIdx > clearIdx);
 
-  const pkceStart = bootstrap.indexOf('if (parsed.kind === "pkce_code")');
-  const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 500);
+  const runStart = bootstrap.indexOf("async function runVerification");
+  const pkceStart = bootstrap.indexOf(
+    'if (parsed.kind === "pkce_code")',
+    runStart
+  );
+  const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 700);
   assert.match(pkceBlock, /consumeAuthCodeOnce/);
   assert.doesNotMatch(pkceBlock, /createClient\(/);
 
@@ -147,6 +151,19 @@ pass("legacy PKCE: strip URL before exchange; no browser client race", () => {
     firstCreateClient > bootstrapCall,
     "page must not createClient before bootstrapSignupVerify"
   );
+});
+
+pass("remount after URL strip joins in-flight / lastCompleted verification", () => {
+  assert.match(bootstrap, /lastCompleted/);
+  const bootFn = bootstrap.slice(
+    bootstrap.indexOf("export function bootstrapSignupVerify")
+  );
+  const noneJoin = bootFn.indexOf('if (parsed.kind === "none")');
+  const clearIdx = bootFn.indexOf("clearSensitiveQueryParams()");
+  assert.ok(noneJoin >= 0 && noneJoin < clearIdx);
+  const noneBlock = bootFn.slice(noneJoin, clearIdx);
+  assert.match(noneBlock, /inFlight/);
+  assert.match(noneBlock, /lastCompleted/);
 });
 
 pass("login regression: password sign-in untouched", () => {

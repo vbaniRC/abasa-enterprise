@@ -147,8 +147,12 @@ describe("verify page + bootstrap wiring contracts", () => {
   it("handles legacy PKCE code via consumeAuthCodeOnce", () => {
     assert.match(bootstrap, /consumeAuthCodeOnce/);
     assert.match(bootstrap, /pkce_code/);
-    const pkceStart = bootstrap.indexOf('if (parsed.kind === "pkce_code")');
-    const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 500);
+    const runStart = bootstrap.indexOf("async function runVerification");
+    const pkceStart = bootstrap.indexOf(
+      'if (parsed.kind === "pkce_code")',
+      runStart
+    );
+    const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 700);
     assert.doesNotMatch(pkceBlock, /createClient\(/);
   });
 
@@ -201,7 +205,15 @@ describe("verify page + bootstrap wiring contracts", () => {
 
   it("single-flights verification to avoid token replay on remount", () => {
     assert.match(bootstrap, /inFlight/);
+    assert.match(bootstrap, /lastCompleted/);
     assert.match(bootstrap, /promise\.finally/);
+    const bootFn = bootstrap.slice(
+      bootstrap.indexOf("export function bootstrapSignupVerify")
+    );
+    assert.ok(
+      bootFn.indexOf('if (parsed.kind === "none")') <
+        bootFn.indexOf("clearSensitiveQueryParams()")
+    );
   });
 
   it("accepts email and signup OTP types only", () => {
