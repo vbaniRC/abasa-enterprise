@@ -147,11 +147,21 @@ describe("verify page + bootstrap wiring contracts", () => {
   it("handles legacy PKCE code via consumeAuthCodeOnce", () => {
     assert.match(bootstrap, /consumeAuthCodeOnce/);
     assert.match(bootstrap, /pkce_code/);
+    const pkceStart = bootstrap.indexOf('if (parsed.kind === "pkce_code")');
+    const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 500);
+    assert.doesNotMatch(pkceBlock, /createClient\(/);
   });
 
-  it("strips sensitive params after processing", () => {
+  it("strips sensitive params before browser clients observe them", () => {
     assert.match(bootstrap, /stripSensitiveAuthSearch/);
     assert.match(bootstrap, /history\.replaceState/);
+    const bootFn = bootstrap.slice(
+      bootstrap.indexOf("export function bootstrapSignupVerify")
+    );
+    assert.ok(
+      bootFn.indexOf("clearSensitiveQueryParams()") <
+        bootFn.indexOf("runVerification(parsed)")
+    );
   });
 
   it("does not log sensitive query values", () => {

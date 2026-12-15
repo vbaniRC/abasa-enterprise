@@ -121,6 +121,34 @@ pass("existing confirmation links: legacy PKCE code still handled", () => {
   assert.match(bootstrap, /consumeAuthCodeOnce/);
 });
 
+pass("legacy PKCE: strip URL before exchange; no browser client race", () => {
+  const bootFnStart = bootstrap.indexOf(
+    "export function bootstrapSignupVerify"
+  );
+  const bootFn = bootstrap.slice(bootFnStart);
+  const clearIdx = bootFn.indexOf("clearSensitiveQueryParams()");
+  const runIdx = bootFn.indexOf("runVerification(parsed)");
+  assert.ok(clearIdx >= 0 && runIdx > clearIdx);
+
+  const pkceStart = bootstrap.indexOf('if (parsed.kind === "pkce_code")');
+  const pkceBlock = bootstrap.slice(pkceStart, pkceStart + 500);
+  assert.match(pkceBlock, /consumeAuthCodeOnce/);
+  assert.doesNotMatch(pkceBlock, /createClient\(/);
+
+  assert.match(
+    page,
+    /Create the browser client only after bootstrap has cleared auth params/
+  );
+  const pageBodyStart = page.indexOf("export default function VerifyPage");
+  const bootstrapCall = page.indexOf("bootstrapSignupVerify()");
+  const firstCreateClient = page.indexOf("createClient()", pageBodyStart);
+  assert.ok(bootstrapCall > pageBodyStart);
+  assert.ok(
+    firstCreateClient > bootstrapCall,
+    "page must not createClient before bootstrapSignupVerify"
+  );
+});
+
 pass("login regression: password sign-in untouched", () => {
   assert.match(login, /signInWithPassword/);
   assert.match(login, /resetPasswordForEmail/);

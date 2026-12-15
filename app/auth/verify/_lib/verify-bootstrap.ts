@@ -57,10 +57,7 @@ function alreadyConfirmedUser(
 async function runVerification(
   parsed: ParsedSignupVerifyParams
 ): Promise<VerifyBootstrapResult> {
-  const supabase = createClient();
-
   if (parsed.kind === "auth_error") {
-    clearSensitiveQueryParams();
     return {
       status: "error",
       message: parsed.message,
@@ -70,11 +67,12 @@ async function runVerification(
   }
 
   if (parsed.kind === "token_hash") {
+    // URL was already stripped in bootstrapSignupVerify before any client.
+    const supabase = createClient();
     const { data, error } = await supabase.auth.verifyOtp({
       token_hash: parsed.tokenHash,
       type: parsed.type,
     });
-    clearSensitiveQueryParams();
 
     if (error) {
       // Do not treat an unrelated already-confirmed browser session as success
@@ -106,12 +104,12 @@ async function runVerification(
   }
 
   if (parsed.kind === "pkce_code") {
+    // Do not create a browser client while exchanging — createBrowserClient
+    // defaults to detectSessionInUrl and would race this one-time code.
+    // Sensitive params were already stripped before this async work started.
     const result = await consumeAuthCodeOnce(parsed.code);
-    clearSensitiveQueryParams();
 
     if (result.ok === false) {
-      // Same rule as token_hash: a pre-existing confirmed session must not
-      // mask a failed exchange for this confirmation link.
       return {
         status: "error",
         message: mapVerifyOtpError(result.message),
@@ -131,7 +129,7 @@ async function runVerification(
   }
 
   // No verification params — preserve waiting / already-confirmed behaviour.
-  clearSensitiveQueryParams();
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -168,6 +166,16 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
         : parsed.kind === "auth_error"
           ? `error:${parsed.message}`
           : `none:${search}`;
+
+  // Strip auth params synchronously before any browser client can observe
+  // `code` / `token_hash` and auto-exchange via detectSessionInUrl.
+  if (
+    parsed.kind === "pkce_code" ||
+    parsed.kind === "token_hash" ||
+    parsed.kind === "auth_error"
+  ) {
+    clearSensitiveQueryParams();
+  }
 
   if (inFlight && inFlight.key === key) {
     return inFlight.promise;

@@ -9,7 +9,6 @@ import { bootstrapSignupVerify } from "@/app/auth/verify/_lib/verify-bootstrap";
 import { resolveSignupVerifySuccessPath } from "@/app/auth/verify/_lib/verify-signup";
 
 export default function VerifyPage() {
-  const supabase = createClient();
   const router = useRouter();
 
   const [loading, setLoading] = useState(true);
@@ -21,6 +20,7 @@ export default function VerifyPage() {
     let cancelled = false;
 
     async function checkVerification() {
+      // Bootstrap strips auth query params before creating any browser client.
       const result = await bootstrapSignupVerify();
       if (cancelled) return;
 
@@ -45,6 +45,9 @@ export default function VerifyPage() {
     setError("");
     setResent(false);
 
+    // Create the browser client only after bootstrap has cleared auth params
+    // so detectSessionInUrl cannot race a one-time PKCE code.
+    const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
