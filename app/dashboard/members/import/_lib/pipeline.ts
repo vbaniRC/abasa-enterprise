@@ -62,7 +62,8 @@ export function importTargetFieldLabels(): Array<{
     { field: "phone", label: "Phone" },
     { field: "address", label: "Address (preview only)" },
     { field: "email", label: "Email" },
-    { field: "active", label: "Active" },
+    // Active is not mapped in Import 1.0 — new members default to active via
+    // createMember; exposing a dead mapping target was misleading.
     { field: "skip", label: "Skip column" },
   ];
 }

@@ -107,6 +107,18 @@ pass("invalid email is error; future DOB is error", () => {
   assert.equal(hasBlockingErrors(r.issues), true);
 });
 
+pass("unparseable DOB raw text is impossible error not empty info", () => {
+  const r = validateMappedRow(baseMapped({ date_of_birth: "not-a-date" }), {
+    now,
+  });
+  assert.ok(r.issues.some((i) => i.code === "dob_impossible"));
+  assert.equal(
+    r.issues.some((i) => i.code === "dob_empty"),
+    false
+  );
+  assert.equal(hasBlockingErrors(r.issues), true);
+});
+
 pass("normalizes unambiguous HR phone but keeps original", () => {
   const r = validateMappedRow(baseMapped({ phone: "091 111 2222" }), { now });
   assert.equal(r.normalized.phoneOriginal, "091 111 2222");

@@ -30,10 +30,16 @@ const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
 
 function rowMatchesFilter(row: ImportRow, filter: PreviewFilter): boolean {
   const hasError = row.issues.some((i) => i.severity === "error");
-  const hasWarning = row.issues.some((i) => i.severity === "warning");
+  const hasWarning =
+    row.issues.some((i) => i.severity === "warning") ||
+    row.parentPlan.status === "review";
   switch (filter) {
     case "valid":
-      return !hasError && row.duplicateClass !== "INVALID";
+      return (
+        !hasError &&
+        row.duplicateClass !== "INVALID" &&
+        row.parentPlan.status !== "review"
+      );
     case "warnings":
       return hasWarning;
     case "errors":
@@ -53,8 +59,15 @@ function statusLabel(row: ImportRow): string {
   if (row.duplicateClass === "POSSIBLE_DUPLICATE") return "Duplicate";
   if (row.duplicateClass === "EXACT_MATCH") return "Exact match";
   if (row.duplicateClass === "NEEDS_REVIEW") return "Review";
+  if (row.parentPlan.status === "review") return "Parent review";
   if (row.issues.some((i) => i.severity === "warning")) return "Warning";
   return "Valid";
+}
+
+function parentHint(row: ImportRow): string | null {
+  if (row.parentPlan.status === "none") return null;
+  if (row.parentPlan.status === "deferred") return "Parent deferred";
+  return row.parentPlan.note || "Parent needs review";
 }
 
 export function ImportPreviewStep({
@@ -171,6 +184,9 @@ export function ImportPreviewStep({
                 Status
               </th>
               <th className={ui.th} scope="col">
+                Parents
+              </th>
+              <th className={ui.th} scope="col">
                 Action
               </th>
             </tr>
@@ -178,7 +194,7 @@ export function ImportPreviewStep({
           <tbody>
             {visible.length === 0 ? (
               <tr className={ui.tr}>
-                <td className={ui.td} colSpan={8}>
+                <td className={ui.td} colSpan={9}>
                   No rows match this filter.
                 </td>
               </tr>
@@ -205,6 +221,7 @@ export function ImportPreviewStep({
                   <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
                   <td className={ui.td}>{row.mapped.email ?? "—"}</td>
                   <td className={ui.td}>{statusLabel(row)}</td>
+                  <td className={ui.td}>{parentHint(row) ?? "—"}</td>
                   <td className={ui.td}>{row.plannedAction}</td>
                 </tr>
               ))

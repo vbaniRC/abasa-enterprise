@@ -29,8 +29,9 @@ const HEADER_ALIASES: Array<{ match: string; field: ImportTargetField }> = [
   { match: "sifra", field: "external_code" },
   { match: "code", field: "external_code" },
   { match: "member code", field: "external_code" },
+  // Surname-first combined column only ("Prezime i ime"). Do NOT alias
+  // "Ime i prezime" here — that order is given-name-first and would swap names.
   { match: "prezime i ime", field: "last_name" },
-  { match: "ime i prezime", field: "last_name" },
   { match: "ime", field: "first_name" },
   { match: "prezime", field: "last_name" },
   { match: "ime i prezime roditelja", field: "parent_names_raw" },
@@ -88,9 +89,9 @@ export function suggestColumnMapping(headers: string[]): ColumnMapping {
     if (!original) continue;
     mapping[field] = original;
     if (field === "last_name" && !mapping.first_name) {
-      // Combined name columns also feed first_name via the splitter.
+      // Only surname-first combined headers also feed first_name.
       const norm = normalizeHeader(original);
-      if (norm.includes("prezime i ime") || norm.includes("ime i prezime")) {
+      if (norm === "prezime i ime" || norm.startsWith("prezime i ime ")) {
         mapping.first_name = original;
       }
     }
@@ -119,21 +120,20 @@ export function applyColumnMapping(
   row: Record<string, ParsedImportCell>,
   mapping: ColumnMapping
 ): MappedImportValues {
-  const nameHeader =
+  // Combined Croatian "Prezime i ime" only when both targets share one header.
+  const combinedNameHeader =
     mapping.last_name &&
     mapping.first_name &&
     mapping.last_name === mapping.first_name
       ? mapping.last_name
-      : mapping.last_name && !mapping.first_name
-        ? mapping.last_name
-        : null;
+      : null;
 
   let first_name: string | null = null;
   let last_name: string | null = null;
   let nameParse: MappedImportValues["nameParse"] = null;
 
-  if (nameHeader) {
-    const rawName = cellOf(row, nameHeader) ?? "";
+  if (combinedNameHeader) {
+    const rawName = cellOf(row, combinedNameHeader) ?? "";
     nameParse = splitCroatianFullName(rawName);
     first_name = nameParse.firstName;
     last_name = nameParse.lastName;
@@ -143,13 +143,17 @@ export function applyColumnMapping(
   }
 
   const dobRaw = cellOf(row, mapping.date_of_birth);
+  // Keep unparseable non-empty DOB text so validateDob can flag it as error
+  // instead of treating it as an empty cell.
+  const date_of_birth =
+    dobRaw == null ? null : parseImportDate(dobRaw) ?? dobRaw;
 
   return {
     external_code: cellOf(row, mapping.external_code),
     first_name,
     last_name,
     parent_names_raw: cellOf(row, mapping.parent_names_raw),
-    date_of_birth: dobRaw != null ? parseImportDate(dobRaw) : null,
+    date_of_birth,
     gender: cellOf(row, mapping.gender),
     oib: cellOf(row, mapping.oib),
     phone: cellOf(row, mapping.phone),

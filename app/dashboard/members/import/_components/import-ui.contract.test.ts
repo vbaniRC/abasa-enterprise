@@ -56,6 +56,7 @@ pass("upload step uses accessible file label and ModuleShell ui classes", () => 
   assert.match(upload, /Roster file/);
   assert.match(upload, /ui\.btnPrimary/);
   assert.match(upload, /accept=/);
+  assert.match(upload, /inputRef\.current\.value = ""/);
 });
 
 pass("mapping step exposes labeled selects for target fields", () => {
@@ -80,6 +81,9 @@ pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () =>
   assert.match(preview, /maskOib/);
   assert.doesNotMatch(preview, /row\.mapped\.oib\s*\?\?/ );
   assert.match(preview, /maskOib\(row\.mapped\.oib\)/);
+  assert.match(preview, /parentPlan\.status === "review"/);
+  assert.match(preview, /Parent review/);
+  assert.match(preview, /parentHint/);
 });
 
 pass("confirm requires explicit Import selected members with count", () => {

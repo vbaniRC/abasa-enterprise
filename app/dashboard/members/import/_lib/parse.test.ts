@@ -293,6 +293,65 @@ async function main() {
     );
   });
 
+  await pass("parseImportDate accepts slash/dash textual dates", () => {
+    assert.equal(parseImportDate("15/05/2011"), "2011-05-15");
+    assert.equal(parseImportDate("15-05-2011"), "2011-05-15");
+    assert.equal(parseImportDate("2011/05/15"), "2011-05-15");
+  });
+
+  await pass("unparseable DOB is kept as raw text for validation", () => {
+    const mapped = applyColumnMapping(
+      { DOB: "not-a-date", Name: "Horvat Ana" },
+      { date_of_birth: "DOB", last_name: "Name", first_name: "Name" }
+    );
+    assert.equal(mapped.date_of_birth, "not-a-date");
+  });
+
+  await pass("ime i prezime is not auto-mapped as surname-first combined", () => {
+    const mapping = suggestColumnMapping(["Ime i prezime", "OIB"]);
+    assert.equal(mapping.last_name, undefined);
+    assert.equal(mapping.first_name, undefined);
+  });
+
+  await pass("separate Prezime/Ime columns do not run combined splitter", () => {
+    const mapped = applyColumnMapping(
+      { Prezime: "Horvat", Ime: "Ana" },
+      { last_name: "Prezime", first_name: "Ime" }
+    );
+    assert.equal(mapped.last_name, "Horvat");
+    assert.equal(mapped.first_name, "Ana");
+    assert.equal(mapped.nameParse, null);
+  });
+
+  await pass("CSV leading blank line still finds header", () => {
+    const csv = "\nŠifra,Prezime i ime\n1001,Horvat Ana\n";
+    const sheet = parseCsvBuffer(Buffer.from(csv, "utf8"));
+    assert.deepEqual(sheet.headers, ["Šifra", "Prezime i ime"]);
+    assert.equal(sheet.rowCount, 1);
+    assert.equal(sheet.rows[0]!["Prezime i ime"], "Horvat Ana");
+  });
+
+  await pass("CSV quoted newlines stay in one record", () => {
+    const csv =
+      'Šifra,Adresa,Prezime i ime\n1001,"Ulica 1\nZagreb",Horvat Ana\n';
+    const sheet = parseCsvBuffer(Buffer.from(csv, "utf8"));
+    assert.equal(sheet.rowCount, 1);
+    assert.equal(sheet.rows[0]!["Adresa"], "Ulica 1\nZagreb");
+    assert.equal(sheet.rows[0]!["Prezime i ime"], "Horvat Ana");
+  });
+
+  await pass("XLSX loads from Uint8Array without Node Buffer.from", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Members");
+    ws.addRow(["Šifra", "Prezime i ime"]);
+    ws.addRow(["1001", "Horvat Ana"]);
+    const ab = await wb.xlsx.writeBuffer();
+    const u8 = new Uint8Array(ab as ArrayBuffer);
+    const sheet = await parseImportFile(u8, "members.xlsx");
+    assert.equal(sheet.format, "xlsx");
+    assert.equal(sheet.rows[0]!["Šifra"], "1001");
+  });
+
   console.log("\nAll parse tests passed.");
 }
 

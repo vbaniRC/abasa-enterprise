@@ -90,12 +90,22 @@ export function parseImportDate(value: unknown): string | null {
     return formatUtcYmd(y, m, d);
   }
 
-  // DD.MM.YYYY (Croatian)
-  const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(raw);
+  // DD.MM.YYYY / DD/MM/YYYY / DD-MM-YYYY (Croatian and common text exports)
+  const dmy = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(raw);
   if (dmy) {
     const d = Number(dmy[1]);
     const m = Number(dmy[2]);
     const y = Number(dmy[3]);
+    if (!isValidYmd(y, m, d)) return null;
+    return formatUtcYmd(y, m, d);
+  }
+
+  // YYYY/MM/DD or YYYY.MM.DD (text exports)
+  const ymdAlt = /^(\d{4})[./](\d{1,2})[./](\d{1,2})$/.exec(raw);
+  if (ymdAlt) {
+    const y = Number(ymdAlt[1]);
+    const m = Number(ymdAlt[2]);
+    const d = Number(ymdAlt[3]);
     if (!isValidYmd(y, m, d)) return null;
     return formatUtcYmd(y, m, d);
   }
@@ -223,15 +233,18 @@ async function parseXlsxBuffer(
   buffer: Buffer | Uint8Array
 ): Promise<ParsedImportSheet> {
   const workbook = new ExcelJS.Workbook();
-  // exceljs expects Buffer — copy into a fresh Buffer so Node 22 Buffer generics
-  // satisfy exceljs' load(buffer: Buffer) under target es5.
-  const nodeBuffer = Buffer.from(
-    buffer.buffer,
-    buffer.byteOffset,
-    buffer.byteLength
+  // Use a plain Uint8Array so this path works in the browser wizard without
+  // Node's Buffer global. exceljs accepts ArrayBuffer-like input at runtime.
+  const bytes =
+    buffer instanceof Uint8Array
+      ? buffer
+      : new Uint8Array(buffer as ArrayBuffer);
+  const ab = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength
   );
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Node 22 Buffer generics vs exceljs Buffer
-  await workbook.xlsx.load(nodeBuffer as any);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- exceljs typings require Buffer
+  await workbook.xlsx.load(ab as any);
 
   const sheet = workbook.worksheets.find((ws) => {
     // Skip completely empty sheets.

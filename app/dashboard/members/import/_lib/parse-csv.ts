@@ -36,6 +36,44 @@ export function detectCsvDelimiter(sample: string): CsvDelimiter {
   return ",";
 }
 
+/**
+ * Split CSV text into logical records, respecting quoted newlines.
+ */
+export function splitCsvRecords(text: string): string[] {
+  const records: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '"') {
+      cur += ch;
+      if (inQuotes && text[i + 1] === '"') {
+        cur += text[i + 1]!;
+        i++;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      continue;
+    }
+
+    if (!inQuotes && (ch === "\n" || ch === "\r")) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      records.push(cur);
+      cur = "";
+      continue;
+    }
+
+    cur += ch;
+  }
+
+  if (cur.length > 0 || text.length > 0) {
+    records.push(cur);
+  }
+
+  return records;
+}
+
 function parseCsvLine(line: string, delimiter: CsvDelimiter): string[] {
   const out: string[] = [];
   let cur = "";
@@ -81,7 +119,12 @@ export function parseCsvBuffer(
   const maxRows = options.maxRows ?? 2000;
   const text = stripBom(new TextDecoder("utf-8").decode(buffer));
   const delimiter = detectCsvDelimiter(text);
-  const rawLines = text.split(/\r?\n/);
+  const rawLines = splitCsvRecords(text);
+
+  // Drop leading blank lines (header may not be the first physical line).
+  while (rawLines.length > 0 && rawLines[0]!.trim() === "") {
+    rawLines.shift();
+  }
 
   // Drop trailing empty lines from EOF.
   while (rawLines.length > 0 && rawLines[rawLines.length - 1]!.trim() === "") {

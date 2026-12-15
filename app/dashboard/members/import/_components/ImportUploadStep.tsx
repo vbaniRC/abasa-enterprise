@@ -25,6 +25,10 @@ export function ImportUploadStep({
     if (!file) return;
     setFileName(file.name);
     onFileSelected(file);
+    // Allow re-selecting the same file after a failed parse.
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
   }
 
   return (

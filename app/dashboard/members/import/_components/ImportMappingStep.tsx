@@ -30,17 +30,36 @@ export function ImportMappingStep({
   const formId = useId();
   const fields = importTargetFieldLabels().filter((item) => item.field !== "skip");
 
+  function isCombinedSurnameFirstHeader(header: string): boolean {
+    const norm = header
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s+/g, " ");
+    return norm === "prezime i ime" || norm.startsWith("prezime i ime ");
+  }
+
   function setField(field: ImportTargetField, header: string) {
     const value = header === "" ? null : header;
     const next: ColumnMapping = { ...mapping, [field]: value };
 
-    // Keep first/last name locked to the same combined source when both point
-    // at the Croatian "Prezime i ime" style column.
-    if (field === "last_name" && value) {
+    // Only auto-link first_name when the chosen header is surname-first combined.
+    if (field === "last_name" && value && isCombinedSurnameFirstHeader(value)) {
       const currentFirst = mapping.first_name;
       if (!currentFirst || currentFirst === mapping.last_name) {
         next.first_name = value;
       }
+    }
+
+    // Clearing a combined last_name also clears the mirrored first_name.
+    if (
+      field === "last_name" &&
+      !value &&
+      mapping.first_name &&
+      mapping.first_name === mapping.last_name
+    ) {
+      next.first_name = null;
     }
 
     onChange(next);
