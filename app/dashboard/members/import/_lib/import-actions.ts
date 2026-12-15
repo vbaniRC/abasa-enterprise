@@ -1,7 +1,11 @@
 "use server";
 
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
+import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 
+import {
+  type ExistingMemberCandidate,
+} from "./duplicates";
 import { executeMemberImport } from "./execute";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
@@ -13,10 +17,87 @@ export type RunMemberImportDryRunResult =
   | { ok: true; result: ImportExecutionResult }
   | { ok: false; message: string };
 
+export type LoadImportExistingMembersResult =
+  | { ok: true; members: ExistingMemberCandidate[] }
+  | { ok: false; message: string };
+
 const MAX_SELECTED_ROWS_JSON_CHARS = 2_000_000;
+const MAX_EXISTING_MEMBERS = 5000;
+
+type ExistingMemberRow = {
+  id: number;
+  first_name: string;
+  last_name: string;
+  email: string | null;
+  phone: string | null;
+  date_of_birth: string | null;
+  oib: string | null;
+  external_code: string | null;
+};
 
 /**
- * Club-manager dry-run for Members Import 1.0.
+ * Club-manager load of existing members for Import 1.2 duplicate matching.
+ *
+ * Authz: getDashboardAccess → canManageClub + server clubId.
+ * Caps at MAX_EXISTING_MEMBERS. Aggregate-only logging (no PII).
+ */
+export async function loadImportExistingMembers(): Promise<LoadImportExistingMembersResult> {
+  const access = await getDashboardAccess();
+
+  if (!access.canManageClub || !access.clubId) {
+    return {
+      ok: false,
+      message: "You do not have permission to import members for this club.",
+    };
+  }
+
+  const clubId = access.clubId;
+  const supabase = getMembersAdminClient();
+
+  // Identity columns may be absent from generated Database types until Agent 1
+  // / type regen lands — select as string and cast rows.
+  const { data, error } = await supabase
+    .from("members")
+    .select(
+      "id, first_name, last_name, email, phone, date_of_birth, oib, external_code" as "id, first_name, last_name, email, phone, date_of_birth"
+    )
+    .eq("club_id", clubId)
+    .limit(MAX_EXISTING_MEMBERS);
+
+  if (error) {
+    console.info("[members-import] loadImportExistingMembers failed", {
+      clubIdPresent: Boolean(clubId),
+      errorCode: error.code ?? null,
+    });
+    return {
+      ok: false,
+      message: "Could not load existing members for duplicate detection.",
+    };
+  }
+
+  const rows = (data ?? []) as unknown as ExistingMemberRow[];
+  const members: ExistingMemberCandidate[] = rows.map((row) => ({
+    id: row.id,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    email: row.email,
+    phone: row.phone,
+    date_of_birth: row.date_of_birth,
+    oib: row.oib ?? null,
+    external_code: row.external_code ?? null,
+  }));
+
+  console.info("[members-import] loadImportExistingMembers", {
+    clubIdPresent: Boolean(clubId),
+    memberCount: members.length,
+    capped: members.length >= MAX_EXISTING_MEMBERS,
+  });
+
+  return { ok: true, members };
+}
+
+/**
+ * Club-manager dry-run for Members Import.
  *
  * Authz: getDashboardAccess → canManageClub + server clubId.
  * Client-supplied club identifiers inside the payload are ignored.

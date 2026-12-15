@@ -12,6 +12,7 @@ import {
 import { ImportMappingStep } from "@/app/dashboard/members/import/_components/ImportMappingStep";
 import { ImportResultStep } from "@/app/dashboard/members/import/_components/ImportResultStep";
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
+import { loadImportExistingMembers } from "@/app/dashboard/members/import/_lib/import-actions";
 import {
   buildImportRows,
   executeMemberImportDryRun,
@@ -100,12 +101,29 @@ export function ImportWizard() {
     }
   }
 
-  function handleMappingContinue() {
+  async function handleMappingContinue() {
     if (!sheet) return;
-    const built = buildImportRows(sheet, mapping);
-    setRows(built);
-    setFilter("all");
-    setStep("preview");
+    setBusy(true);
+    setError(null);
+    try {
+      const loaded = await loadImportExistingMembers();
+      if (loaded.ok !== true) {
+        setError(loaded.message);
+        return;
+      }
+      const built = buildImportRows(sheet, mapping, loaded.members);
+      setRows(built);
+      setFilter("all");
+      setStep("preview");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load existing members for duplicate detection."
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   function toggleRow(rowNumber: number, selected: boolean) {
@@ -206,6 +224,7 @@ export function ImportWizard() {
           onChange={setMapping}
           onContinue={handleMappingContinue}
           onBack={handleStartOver}
+          busy={busy}
         />
       ) : null}
 
