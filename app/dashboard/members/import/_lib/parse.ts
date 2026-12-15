@@ -223,9 +223,15 @@ async function parseXlsxBuffer(
   buffer: Buffer | Uint8Array
 ): Promise<ParsedImportSheet> {
   const workbook = new ExcelJS.Workbook();
-  // exceljs expects Buffer / ArrayBuffer / stream — Uint8Array is fine via Buffer.from
-  const nodeBuffer = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  await workbook.xlsx.load(nodeBuffer);
+  // exceljs expects Buffer — copy into a fresh Buffer so Node 22 Buffer generics
+  // satisfy exceljs' load(buffer: Buffer) under target es5.
+  const nodeBuffer = Buffer.from(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength
+  );
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Node 22 Buffer generics vs exceljs Buffer
+  await workbook.xlsx.load(nodeBuffer as any);
 
   const sheet = workbook.worksheets.find((ws) => {
     // Skip completely empty sheets.

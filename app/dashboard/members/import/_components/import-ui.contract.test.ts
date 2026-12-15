@@ -103,14 +103,19 @@ pass("result shows dry-run aggregates and persisted=false messaging", () => {
   assert.match(result, /Back to members/);
 });
 
-pass("pipeline composes expected sibling entrypoints for Agent 7", () => {
+pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execute)", () => {
+  assert.match(pipeline, /from "\.\/parse"/);
+  assert.match(pipeline, /from "\.\/column-mapping"/);
+  assert.match(pipeline, /from "\.\/validate"/);
+  assert.match(pipeline, /from "\.\/duplicates"/);
+  assert.match(pipeline, /from "\.\/parents"/);
+  assert.match(pipeline, /from "\.\/execute"/);
   assert.match(pipeline, /export async function parseImportFile/);
-  assert.match(pipeline, /export function suggestColumnMapping/);
-  assert.match(pipeline, /export function validateMappedRow/);
+  assert.match(pipeline, /export \{ suggestColumnMapping, applyColumnMapping \}/);
+  assert.match(pipeline, /export \{ validateMappedRow, planParentImport \}/);
   assert.match(pipeline, /export function classifyImportRows/);
-  assert.match(pipeline, /export function planParentImport/);
   assert.match(pipeline, /export function executeMemberImportDryRun/);
-  assert.match(pipeline, /TODO\(agent-7\)/);
+  assert.doesNotMatch(pipeline, /TODO\(agent-7\)/);
   assert.match(pipeline, /maskOib/);
   assert.match(pipeline, /\*\* \*\*\* \*\*/);
 });

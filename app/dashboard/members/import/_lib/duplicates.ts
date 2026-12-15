@@ -340,7 +340,7 @@ export function classifyImportRows(
     keyToIndexes.set(key, list);
   });
 
-  for (const indexes of keyToIndexes.values()) {
+  for (const indexes of Array.from(keyToIndexes.values())) {
     if (indexes.length < 2) continue;
 
     for (const index of indexes) {

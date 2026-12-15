@@ -1,35 +1,36 @@
 /**
- * Members Import 1.0 — UI-facing pipeline composition.
+ * Members Import 1.0 — UI pipeline composing Agents 1–6 modules.
  *
- * This worktree ships placeholder helpers that match the shared type contracts
- * so the Import wizard can run end-to-end (CSV dry-run) without sibling modules.
- *
- * TODO(agent-7): replace local helpers with real imports from:
- *   ./parse (parseImportFile)
- *   ./column-mapping (suggestColumnMapping, applyColumnMapping)
- *   ./validate (validateMappedRow)
- *   ./duplicates (classifyImportRows)
- *   ./parents (planParentImport)
- *   ./execute (executeMemberImport → dry-run)
+ * Production writes remain gated off (executeMemberImport dry-run only).
  */
 
 import {
-  DEFAULT_COLUMN_MAPPING,
+  applyColumnMapping,
+  suggestColumnMapping,
+} from "./column-mapping";
+import {
+  classifyImportRows as classifyDuplicateRows,
+  type ExistingMemberCandidate,
+} from "./duplicates";
+import { executeMemberImport } from "./execute";
+import { planParentImport } from "./parents";
+import {
+  parseImportFile as parseImportBuffer,
+  isAllowedImportMime,
+} from "./parse";
+import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   SCHEMA_UNSUPPORTED_FIELDS,
   type ColumnMapping,
-  type DuplicateClass,
   type ImportExecutionResult,
   type ImportPreviewSummary,
   type ImportRow,
   type ImportTargetField,
   type MappedImportValues,
-  type NameParseResult,
-  type ParentImportPlan,
   type ParsedImportSheet,
-  type PlannedAction,
   type ValidationIssue,
 } from "./types";
+import { validateMappedRow } from "./validate";
 
 const TARGET_FIELDS: ImportTargetField[] = [
   "external_code",
@@ -75,380 +76,72 @@ export function maskOib(raw: string | null | undefined): string {
   return `** *** **${last2}`;
 }
 
-function splitCroatianFullName(raw: string): NameParseResult {
-  const trimmed = (raw ?? "").trim().replace(/\s+/g, " ");
-  if (!trimmed) {
-    return {
-      firstName: null,
-      lastName: null,
-      ambiguous: true,
-      reason: "empty_name",
-      raw: raw ?? "",
-    };
-  }
-  const tokens = trimmed.split(" ");
-  if (tokens.length === 1) {
-    return {
-      firstName: null,
-      lastName: tokens[0] ?? null,
-      ambiguous: true,
-      reason: "single_token",
-      raw: trimmed,
-    };
-  }
-  if (tokens.length === 2) {
-    return {
-      firstName: tokens[1]!,
-      lastName: tokens[0]!,
-      ambiguous: false,
-      raw: trimmed,
-    };
-  }
-  return {
-    firstName: tokens[tokens.length - 1]!,
-    lastName: tokens.slice(0, -1).join(" "),
-    ambiguous: true,
-    reason: "multi_token",
-    raw: trimmed,
-  };
-}
-
-function parseCsvText(text: string): {
-  headers: string[];
-  rows: Record<string, string>[];
-} {
-  const lines = text
-    .replace(/^\uFEFF/, "")
-    .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0);
-  if (lines.length === 0) {
-    return { headers: [], rows: [] };
-  }
-
-  const parseLine = (line: string): string[] => {
-    const cells: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i]!;
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          current += '"';
-          i += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (ch === "," && !inQuotes) {
-        cells.push(current);
-        current = "";
-      } else {
-        current += ch;
-      }
-    }
-    cells.push(current);
-    return cells.map((c) => c.trim());
-  };
-
-  const headers = parseLine(lines[0]!);
-  const rows = lines.slice(1).map((line) => {
-    const cells = parseLine(line);
-    const row: Record<string, string> = {};
-    headers.forEach((header, index) => {
-      row[header] = cells[index] ?? "";
-    });
-    return row;
-  });
-
-  return { headers, rows };
-}
-
 /**
- * Parse an uploaded import file.
- * TODO(agent-7): delegate to ./parse parseImportFile (xlsx + csv).
+ * Browser File → ParsedImportSheet via exceljs/CSV parsers.
  */
 export async function parseImportFile(file: File): Promise<ParsedImportSheet> {
-  const name = file.name.toLowerCase();
-  const warnings: string[] = [];
-
-  if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
-    // Placeholder: real xlsx parsing lands with Agent 1 / Agent 7 wiring.
-    warnings.push(
-      "XLSX parsing is pending Agent 1 wiring — upload CSV for local UI dry-run."
-    );
-    return {
-      sheetName: file.name,
-      headers: [],
-      rows: [],
-      rowCount: 0,
-      format: "xlsx",
-      warnings,
-    };
+  if (!isAllowedImportMime(file.type)) {
+    // Extension check inside parseImportBuffer remains authoritative.
   }
-
-  const text = await file.text();
-  const { headers, rows } = parseCsvText(text);
-  if (headers.length === 0) {
-    warnings.push("No header row detected.");
-  }
-
-  return {
-    sheetName: file.name,
-    headers,
-    rows,
-    rowCount: rows.length,
-    format: "csv",
-    warnings,
-  };
+  const buffer = new Uint8Array(await file.arrayBuffer());
+  return parseImportBuffer(buffer, file.name);
 }
 
+export { suggestColumnMapping, applyColumnMapping };
+
+export function validateMappedRowIssues(
+  mapped: MappedImportValues
+): ValidationIssue[] {
+  return validateMappedRow(mapped).issues;
+}
+
+/** Re-export for contract tests / UI helpers. */
+export { validateMappedRow, planParentImport };
+
 /**
- * Suggest column mapping from headers.
- * TODO(agent-7): replace with ./column-mapping suggestColumnMapping.
+ * Build ImportRow[] from a parsed sheet + mapping.
+ * Club roster matches are empty in the browser wizard (preview uses in-file
+ * duplicate detection); a future server preview can pass existingMembers.
  */
-export function suggestColumnMapping(headers: string[]): ColumnMapping {
-  const mapping: ColumnMapping = {};
-  const normalized = new Map(
-    headers.map((h) => [h.trim().toLowerCase(), h] as const)
+export function buildImportRows(
+  sheet: ParsedImportSheet,
+  mapping: ColumnMapping,
+  existingMembers: ExistingMemberCandidate[] = []
+): ImportRow[] {
+  const prepared = sheet.rows.map((source, index) => {
+    const mapped = applyColumnMapping(source, mapping);
+    const validation = validateMappedRow(mapped);
+    const parentPlan = planParentImport(
+      mapped.parent_names_raw,
+      mapped.email,
+      mapped.phone
+    );
+    const schemaUnsupported = SCHEMA_UNSUPPORTED_FIELDS.filter((field) =>
+      Boolean(mapped[field])
+    ) as ImportRow["schemaUnsupported"];
+
+    return {
+      rowNumber: index + 2,
+      source,
+      mapped,
+      issues: validation.issues,
+      parentPlan,
+      schemaUnsupported,
+    };
+  });
+
+  const classifications = classifyDuplicateRows(
+    prepared.map((entry) => ({
+      ...entry.mapped,
+      issues: entry.issues,
+    })),
+    existingMembers
   );
 
-  for (const [field, defaultHeader] of Object.entries(DEFAULT_COLUMN_MAPPING) as Array<
-    [ImportTargetField, string | null | undefined]
-  >) {
-    if (!defaultHeader) continue;
-    const exact = headers.find((h) => h.trim() === defaultHeader);
-    if (exact) {
-      mapping[field] = exact;
-      continue;
-    }
-    const fuzzy = normalized.get(defaultHeader.toLowerCase());
-    if (fuzzy) mapping[field] = fuzzy;
-  }
-
-  if (mapping.last_name && !mapping.first_name) {
-    mapping.first_name = mapping.last_name;
-  }
-
-  return mapping;
-}
-
-function cellOf(
-  row: Record<string, string>,
-  header: string | null | undefined
-): string | null {
-  if (!header) return null;
-  const raw = row[header];
-  if (raw == null) return null;
-  const t = String(raw).trim();
-  return t === "" ? null : t;
-}
-
-export function applyColumnMapping(
-  row: Record<string, string>,
-  mapping: ColumnMapping
-): MappedImportValues {
-  const sharedName =
-    mapping.last_name &&
-    mapping.first_name &&
-    mapping.last_name === mapping.first_name
-      ? mapping.last_name
-      : mapping.last_name && !mapping.first_name
-        ? mapping.last_name
-        : null;
-
-  let first_name: string | null = null;
-  let last_name: string | null = null;
-  let nameParse: NameParseResult | null = null;
-
-  if (sharedName) {
-    const rawName = cellOf(row, sharedName) ?? "";
-    nameParse = splitCroatianFullName(rawName);
-    first_name = nameParse.firstName;
-    last_name = nameParse.lastName;
-  } else {
-    first_name = cellOf(row, mapping.first_name);
-    last_name = cellOf(row, mapping.last_name);
-  }
-
-  return {
-    external_code: cellOf(row, mapping.external_code),
-    first_name,
-    last_name,
-    parent_names_raw: cellOf(row, mapping.parent_names_raw),
-    date_of_birth: cellOf(row, mapping.date_of_birth),
-    gender: cellOf(row, mapping.gender),
-    oib: cellOf(row, mapping.oib),
-    phone: cellOf(row, mapping.phone),
-    address: cellOf(row, mapping.address),
-    email: cellOf(row, mapping.email),
-    nameParse,
-  };
-}
-
-/**
- * Validate one mapped row.
- * TODO(agent-7): replace with ./validate validateMappedRow.
- */
-export function validateMappedRow(mapped: MappedImportValues): ValidationIssue[] {
-  const issues: ValidationIssue[] = [];
-
-  if (!mapped.first_name && !mapped.last_name) {
-    issues.push({
-      field: "row",
-      severity: "error",
-      code: "name_required",
-      message: "First or last name is required.",
-    });
-  } else if (mapped.nameParse?.ambiguous) {
-    issues.push({
-      field: "first_name",
-      severity: "warning",
-      code: "name_ambiguous",
-      message: "Name split is ambiguous — review before import.",
-    });
-  }
-
-  if (mapped.email) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mapped.email)) {
-      issues.push({
-        field: "email",
-        severity: "error",
-        code: "email_invalid",
-        message: "Email format looks invalid.",
-      });
-    }
-  }
-
-  if (mapped.oib) {
-    const digits = mapped.oib.replace(/\D/g, "");
-    if (digits.length > 0 && digits.length !== 11) {
-      issues.push({
-        field: "oib",
-        severity: "warning",
-        code: "oib_format",
-        message: "OIB should be 11 digits (preview only; not persisted).",
-      });
-    }
-  }
-
-  if (mapped.date_of_birth) {
-    const normalized = mapped.date_of_birth.includes(".")
-      ? mapped.date_of_birth.split(".").reverse().join("-")
-      : mapped.date_of_birth;
-    if (Number.isNaN(Date.parse(normalized))) {
-      issues.push({
-        field: "date_of_birth",
-        severity: "warning",
-        code: "dob_unparsed",
-        message: "Date of birth could not be parsed.",
-      });
-    }
-  }
-
-  for (const field of SCHEMA_UNSUPPORTED_FIELDS) {
-    if (mapped[field]) {
-      issues.push({
-        field,
-        severity: "info",
-        code: "schema_unsupported",
-        message: `${field} cannot be persisted without a schema migration.`,
-      });
-    }
-  }
-
-  return issues;
-}
-
-/**
- * Plan parent handling for one row.
- * TODO(agent-7): replace with ./parents planParentImport.
- */
-export function planParentImport(
-  rawParentNames: string | null | undefined
-): ParentImportPlan {
-  const raw =
-    rawParentNames == null || !String(rawParentNames).trim()
-      ? null
-      : String(rawParentNames).trim().replace(/\s+/g, " ");
-
-  if (!raw) {
-    return {
-      raw: null,
-      status: "none",
-      note: "No parent names provided. Import 1.0 never creates Auth users.",
-      willCreateAuthUser: false,
-    };
-  }
-
-  if (/\s+i\s+|[,;/&]/i.test(raw) || raw.split(" ").length !== 2) {
-    return {
-      raw,
-      status: "review",
-      note: "Parent names need manual review; no Auth user will be created.",
-      willCreateAuthUser: false,
-    };
-  }
-
-  return {
-    raw,
-    status: "deferred",
-    note: "Parent linking deferred; no Auth user or invite in Import 1.0.",
-    willCreateAuthUser: false,
-  };
-}
-
-/**
- * Classify rows for duplicates / planned actions.
- * TODO(agent-7): replace with ./duplicates classifyImportRows (club-scoped matches).
- */
-export function classifyImportRows(
-  mappedRows: Array<{
-    rowNumber: number;
-    source: Record<string, string>;
-    mapped: MappedImportValues;
-    issues: ValidationIssue[];
-    parentPlan: ParentImportPlan;
-    schemaUnsupported: ImportRow["schemaUnsupported"];
-  }>
-): ImportRow[] {
-  const seenKeys = new Map<string, number>();
-
-  return mappedRows.map((entry) => {
+  return prepared.map((entry, index) => {
+    const classification = classifications[index]!;
     const hasError = entry.issues.some((i) => i.severity === "error");
-    const key = [
-      (entry.mapped.last_name ?? "").toLowerCase(),
-      (entry.mapped.first_name ?? "").toLowerCase(),
-      entry.mapped.date_of_birth ?? "",
-      entry.mapped.oib ?? "",
-    ].join("|");
-
-    let duplicateClass: DuplicateClass;
-    let plannedAction: PlannedAction;
-    const matches: ImportRow["matches"] = [];
-
-    if (hasError) {
-      duplicateClass = "INVALID";
-      plannedAction = "skip";
-    } else if (seenKeys.has(key) && key.replace(/\|/g, "").length > 0) {
-      duplicateClass = "POSSIBLE_DUPLICATE";
-      plannedAction = "review_existing";
-      const prior = seenKeys.get(key)!;
-      matches.push({
-        id: prior,
-        first_name: entry.mapped.first_name ?? "",
-        last_name: entry.mapped.last_name ?? "",
-        email: entry.mapped.email,
-        phone: entry.mapped.phone,
-        date_of_birth: entry.mapped.date_of_birth,
-        matchReasons: ["same_name_dob_or_oib_in_file"],
-      });
-    } else {
-      duplicateClass = "NEW";
-      plannedAction = "import_as_new";
-      if (key.replace(/\|/g, "").length > 0) {
-        seenKeys.set(key, entry.rowNumber);
-      }
-    }
-
+    const plannedAction = classification.plannedAction;
     const selected =
       plannedAction === "import_as_new" &&
       !hasError &&
@@ -459,8 +152,8 @@ export function classifyImportRows(
       source: entry.source,
       mapped: entry.mapped,
       issues: entry.issues,
-      duplicateClass,
-      matches,
+      duplicateClass: classification.class,
+      matches: classification.matches,
       plannedAction,
       parentPlan: entry.parentPlan,
       schemaUnsupported: entry.schemaUnsupported,
@@ -469,30 +162,58 @@ export function classifyImportRows(
   });
 }
 
-/** Build ImportRow[] from a parsed sheet + mapping. */
-export function buildImportRows(
-  sheet: ParsedImportSheet,
-  mapping: ColumnMapping
+/** Thin alias used by contract tests. */
+export function classifyImportRows(
+  mappedRows: Array<{
+    rowNumber: number;
+    source: Record<string, string>;
+    mapped: MappedImportValues;
+    issues: ValidationIssue[];
+    parentPlan: ImportRow["parentPlan"];
+    schemaUnsupported: ImportRow["schemaUnsupported"];
+  }>,
+  existingMembers: ExistingMemberCandidate[] = []
 ): ImportRow[] {
-  const prepared = sheet.rows.map((source, index) => {
-    const mapped = applyColumnMapping(source, mapping);
-    const issues = validateMappedRow(mapped);
-    const parentPlan = planParentImport(mapped.parent_names_raw);
-    const schemaUnsupported = SCHEMA_UNSUPPORTED_FIELDS.filter(
-      (field) => Boolean(mapped[field])
-    ) as ImportRow["schemaUnsupported"];
+  const sheetLike: ParsedImportSheet = {
+    sheetName: "composed",
+    headers: [],
+    rows: mappedRows.map((r) => r.source),
+    rowCount: mappedRows.length,
+    format: "csv",
+    warnings: [],
+  };
+  // Prefer direct composition when rows are already mapped.
+  void sheetLike;
+  const classifications = classifyDuplicateRows(
+    mappedRows.map((entry) => ({
+      ...entry.mapped,
+      issues: entry.issues,
+    })),
+    existingMembers
+  );
+
+  return mappedRows.map((entry, index) => {
+    const classification = classifications[index]!;
+    const hasError = entry.issues.some((i) => i.severity === "error");
+    const plannedAction = classification.plannedAction;
+    const selected =
+      plannedAction === "import_as_new" &&
+      !hasError &&
+      entry.parentPlan.status !== "review";
 
     return {
-      rowNumber: index + 2, // 1-based data rows after header
-      source,
-      mapped,
-      issues,
-      parentPlan,
-      schemaUnsupported,
+      rowNumber: entry.rowNumber,
+      source: entry.source,
+      mapped: entry.mapped,
+      issues: entry.issues,
+      duplicateClass: classification.class,
+      matches: classification.matches,
+      plannedAction,
+      parentPlan: entry.parentPlan,
+      schemaUnsupported: entry.schemaUnsupported,
+      selected,
     };
   });
-
-  return classifyImportRows(prepared);
 }
 
 export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
@@ -536,67 +257,18 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
 }
 
 /**
- * Dry-run execution only — never persists.
- * TODO(agent-7): replace with ./execute executeMemberImport.
+ * Client-side dry-run using the secure execute layer (never persists).
  */
 export function executeMemberImportDryRun(
   rows: ImportRow[],
   clubId = "ui-dry-run"
 ): ImportExecutionResult {
   void IMPORT_PRODUCTION_WRITES_ENABLED;
-
-  let imported = 0;
-  let skipped = 0;
-  let failed = 0;
-  let needsReview = 0;
-
-  const rowResults = rows.map((row) => {
-    if (!row.selected) {
-      skipped += 1;
-      return {
-        rowNumber: row.rowNumber,
-        status: "skipped" as const,
-        detail: "Row not selected for import.",
-      };
-    }
-    if (row.duplicateClass === "INVALID" || row.plannedAction === "skip") {
-      failed += 1;
-      return {
-        rowNumber: row.rowNumber,
-        status: "failed" as const,
-        detail: "Row failed validation.",
-      };
-    }
-    if (
-      row.plannedAction === "review_existing" ||
-      row.duplicateClass === "POSSIBLE_DUPLICATE" ||
-      row.duplicateClass === "NEEDS_REVIEW"
-    ) {
-      needsReview += 1;
-      return {
-        rowNumber: row.rowNumber,
-        status: "needs_review" as const,
-        detail: "Needs review before import.",
-      };
-    }
-    imported += 1;
-    return {
-      rowNumber: row.rowNumber,
-      status: "dry_run" as const,
-      detail: "Would import as new member (dry run; not persisted).",
-    };
-  });
-
-  return {
+  return executeMemberImport({
+    clubId,
+    rows,
     mode: "dry_run",
-    imported,
-    skipped,
-    failed,
-    needsReview,
-    persisted: false,
-    message: `Production writes disabled. Dry-run for club ${clubId}: ${imported} would-import, ${skipped} skipped, ${failed} failed, ${needsReview} needs review.`,
-    rowResults,
-  };
+  });
 }
 
 export { TARGET_FIELDS };
