@@ -1,6 +1,15 @@
 # Members Schema Extension 1.1
 
+**PREPARED FOR OWNER REVIEW — NOT APPLIED TO PRODUCTION**
+
 Additive nullable identity / contact columns on `public.members`, plus club-scoped partial unique indexes for non-blank `external_code` and `oib`.
+
+## Status gates
+
+- Migration file prepared for review only
+- App gate: `MEMBERS_IDENTITY_COLUMNS_ENABLED = false`
+- Import writes: `IMPORT_PRODUCTION_WRITES_ENABLED = false`
+- Related: `docs/migrations/members-schema-extension-1-1-app-compat.md`, `docs/migrations/members-schema-extension-1-1-test-report.md`
 
 ## Migration
 
@@ -9,6 +18,8 @@ Additive nullable identity / contact columns on `public.members`, plus club-scop
 - Contract: `app/dashboard/_lib/members-schema-extension-1-1-contract.test.ts`
 
 **Do not auto-apply to production.** Repo CI (`.github/workflows/rls-security-tests.yml`) runs isolated local Supabase checks only: no production credentials, no `supabase db push` / deploy jobs. Owner reviews SQL and applies manually (e.g. Supabase SQL Editor) after approval.
+
+**Verified:** merging this PR does **not** automatically apply SQL to production Supabase.
 
 ## Columns (all `text NULL`)
 
@@ -76,3 +87,20 @@ alter table public.members drop column if exists address;
 ```
 
 Dropping columns discards any data written into them after apply. Prefer forward-fix over rollback in production once writers depend on the columns.
+
+## Controlled release sequence (NOT authorised now)
+
+A. Pre-migration verification (staging / isolated)  
+B. Backup + rollback readiness  
+C. Owner approval  
+D. Production schema migration  
+E. Post-migration verification  
+F. Compatible application deploy (flip `MEMBERS_IDENTITY_COLUMNS_ENABLED` in a later PR)  
+G. Import Wizard integration for persistence  
+H. Real workbook dry-run  
+
+Stages **C–H are not authorised** by this document.
+
+## Backup readiness (owner)
+
+Before production apply: take a Supabase project backup / PITR snapshot and record the migration SHA. Rollback SQL above is destructive for any values written into the new columns after apply.

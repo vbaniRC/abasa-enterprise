@@ -30,7 +30,7 @@ function baseMapped(over: Partial<MappedImportValues> = {}): MappedImportValues 
     phone: null,
     address: null,
     email: null,
-    active: true,
+    nameParse: null,
     ...over,
   };
 }

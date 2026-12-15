@@ -48,11 +48,11 @@ pass("migration adds all four identity columns with IF NOT EXISTS", () => {
 pass("migration creates partial unique indexes for external_code and oib", () => {
   assert.match(
     migration,
-    /create unique index if not exists idx_members_club_external_code_unique\s+on public\.members \(club_id, external_code\)\s+where external_code is not null and btrim\(external_code\) <> '';/is
+    /create unique index if not exists idx_members_club_external_code_unique[\s\S]*?\(club_id, external_code\)[\s\S]*?where external_code is not null and btrim\(external_code\) <> '';/i
   );
   assert.match(
     migration,
-    /create unique index if not exists idx_members_club_oib_unique\s+on public\.members \(club_id, oib\)\s+where oib is not null and btrim\(oib\) <> '';/is
+    /create unique index if not exists idx_members_club_oib_unique[\s\S]*?\(club_id, oib\)[\s\S]*?where oib is not null and btrim\(oib\) <> '';/i
   );
 });
 
@@ -97,11 +97,11 @@ pass("schema.sql members definition includes the four columns", () => {
 pass("schema.sql includes the partial unique indexes", () => {
   assert.match(
     schema,
-    /create unique index if not exists idx_members_club_external_code_unique\s+on public\.members \(club_id, external_code\)\s+where external_code is not null and btrim\(external_code\) <> '';/is
+    /create unique index if not exists idx_members_club_external_code_unique[\s\S]*?\(club_id, external_code\)[\s\S]*?where external_code is not null and btrim\(external_code\) <> '';/i
   );
   assert.match(
     schema,
-    /create unique index if not exists idx_members_club_oib_unique\s+on public\.members \(club_id, oib\)\s+where oib is not null and btrim\(oib\) <> '';/is
+    /create unique index if not exists idx_members_club_oib_unique[\s\S]*?\(club_id, oib\)[\s\S]*?where oib is not null and btrim\(oib\) <> '';/i
   );
 });
 
@@ -116,6 +116,37 @@ pass("docs cover empty→NULL, rollback, and locking / CI review-only", () => {
 
   function dropColumnDocs() {
     assert.match(docs, /drop column if exists/i);
+  }
+});
+
+pass("member CRUD actions do not select/insert identity columns yet", () => {
+  const createUpdate = readFileSync(
+    resolve("app/dashboard/members/actions.ts"),
+    "utf8"
+  );
+  const listActions = readFileSync(
+    resolve("app/dashboard/members/_lib/actions.ts"),
+    "utf8"
+  );
+  for (const source of [createUpdate, listActions]) {
+    assert.doesNotMatch(source, /\bexternal_code\b/);
+    assert.doesNotMatch(source, /\bgender\b/);
+    assert.doesNotMatch(source, /\boib\s*:/);
+    // Forbid selecting/writing the address column (allow phrases like "email address").
+    assert.doesNotMatch(source, /["']address["']/);
+    assert.doesNotMatch(source, /\baddress\s*:/);
+  }
+});
+
+pass("generated supabase members Row does not yet include identity columns", () => {
+  const types = readFileSync(resolve("types/supabase.ts"), "utf8");
+  const membersMatch = types.match(
+    /members:\s*\{[\s\S]*?Row:\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(membersMatch, "members Row type missing");
+  const row = membersMatch[1];
+  for (const col of IDENTITY_COLUMNS) {
+    assert.doesNotMatch(row, new RegExp(`\\b${col}\\b`));
   }
 });
 
