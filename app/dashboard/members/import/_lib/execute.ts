@@ -1,13 +1,15 @@
 /**
- * Members Import 1.0 — dry-run / disabled production execution.
+ * Members Import 1.4 — dry-run / disabled production execution.
  *
  * SECURITY / LIMITATIONS
  * ----------------------
  * - IMPORT_PRODUCTION_WRITES_ENABLED is false: no inserts/updates to
  *   public.members or public.parents. persisted is always false.
- * - Idempotency: public.members has neither oib nor external_code columns, so
- *   we cannot key re-imports safely. Strong idempotency is unavailable; this
- *   module therefore refuses any persisted=true result.
+ * - Persist planning may call persistImportMembersBatch for would-be payloads;
+ *   that helper also refuses writes while the gate is false and never uses
+ *   createMember / Auth.
+ * - Identity columns (oib / external_code) exist for future idempotency;
+ *   writes remain gated separately.
  * - Update-existing is unavailable (plannedAction update_existing_unavailable).
  * - Parents are never inserted in this milestone (parentPlan stays deferred).
  * - Never log PII (names, emails, OIB, phones, addresses).
@@ -16,6 +18,7 @@
  */
 
 import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
+import { persistImportMembersBatch } from "./persist-members";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
@@ -36,7 +39,7 @@ const PRODUCTION_WRITES_DISABLED =
   "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false).";
 
 const PARENTS_NOT_INSERTED =
-  "Parent rows are not inserted in Import 1.0; parent linking stays deferred.";
+  "Parent rows are not inserted in Import 1.4; parent linking stays deferred.";
 
 const UPDATE_EXISTING_UNAVAILABLE =
   "Update-existing is unavailable in this milestone.";
@@ -49,16 +52,22 @@ type RowClassification = {
   detail?: string;
 };
 
-function resolveSafeMode(requested: ImportExecutionMode): ImportExecutionMode {
+/**
+ * Coerce requested mode while the write gate is false.
+ * `live` → `dry_run`; `disabled_production` stays; never expose live execution.
+ */
+export function resolveSafeMode(
+  requested: ImportExecutionMode
+): ImportExecutionMode {
   if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
     return requested === "disabled_production"
       ? "disabled_production"
       : "dry_run";
   }
-  // Import writes still have no persist implementation in this milestone.
-  // Without identity columns, strong idempotency is also unavailable.
+  // Gate unexpectedly true: still refuse live execution until persist wiring
+  // and idempotency are owner-approved.
   void MEMBERS_IDENTITY_COLUMNS_ENABLED;
-  return "dry_run";
+  return requested === "live" ? "dry_run" : requested;
 }
 
 function rowHasBlockingErrors(row: ImportRow): boolean {
@@ -125,9 +134,10 @@ function classifyRow(row: ImportRow): RowClassification {
 /**
  * Simulate member import for the given rows. Never writes to the database.
  *
- * `request.clubId` is accepted for API symmetry with a future write path but
+ * `request.clubId` is accepted for API symmetry / persist planning payloads but
  * is not used for authorization here — callers must resolve club_id via
  * getDashboardAccess / requireUserClubId before invoking this function.
+ * A future live path must use that server club_id only.
  */
 export function executeMemberImport(
   request: ImportExecutionRequest
@@ -171,12 +181,24 @@ export function executeMemberImport(
     });
   }
 
+  // Persist planning only — still never inserts while the gate is false.
+  // Uses dedicated persist-members helpers (not createMember).
+  const persistPlan = persistImportMembersBatch({
+    clubId: request.clubId,
+    rows,
+    mode,
+  });
+
   // Structural guarantee: this milestone never persists.
-  // Refuse persisted=true — write flag is false; identity columns gated separately.
   const persisted = false;
   void IMPORT_PRODUCTION_WRITES_ENABLED;
-  // request.clubId intentionally unused for authz / writes (server resolves it).
-  void request.clubId;
+
+  if (persistPlan.persisted) {
+    // Fail closed if a future change ever returns persisted=true while gated.
+    throw new Error(
+      "Refusing executeMemberImport result with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+    );
+  }
 
   const message = [
     PRODUCTION_WRITES_DISABLED,
@@ -184,6 +206,7 @@ export function executeMemberImport(
     PARENTS_NOT_INSERTED,
     UPDATE_EXISTING_UNAVAILABLE,
     `Dry-run summary: ${imported} would-import, ${skipped} skipped, ${failed} failed, ${needsReview} needs review.`,
+    `Persist plan: ${persistPlan.outcomes.filter((o) => o.status === "dry_run").length} would-be member payloads (persisted=${persistPlan.persisted}).`,
   ].join(" ");
 
   // Log only aggregate counts — never row-level PII.
@@ -195,6 +218,9 @@ export function executeMemberImport(
     failed,
     needsReview,
     rowCount: rows.length,
+    persistPlanWouldInsert: persistPlan.outcomes.filter(
+      (o) => o.status === "dry_run"
+    ).length,
   });
 
   return {
