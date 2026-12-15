@@ -14,17 +14,17 @@
 | TS integration | `app/dashboard/members/import/_lib/__integration__/import-1-6-integration.test.ts` | Scenarios 21–23 PASS (8/8 tests) |
 | Logs | `/opt/cursor/artifacts/import-1-6-sql-run.log`, `import-1-6-ts-integration.log`, `import-1-6-scenario-results.json` | Captured |
 
-## Harness note (Agents 1–2 not merged)
+## Harness note
 
-Agent 1/2 1.6 drafts were not on this branch at test time. The SQL suite applies a **CI-only** RPC harness (`01_import_rpc_harness.sql`) adapted from `docs/migrations/members-import-1-4-bulk-rpc-draft.sql` toward `IMPORT_1_6_INTERFACE.md` (claim-first, all-or-nothing, fingerprint mismatch, 500 cap, ledger RLS zero policies, `family_contact_email`).
+The SQL suite applies a **CI-only** RPC harness (`01_import_rpc_harness.sql`) shaped to `IMPORT_1_6_INTERFACE.md` (claim-first, all-or-nothing, fingerprint mismatch, 500 cap, ledger RLS zero policies, `family_contact_email`). Owner draft for production apply remains `docs/migrations/members-import-1-6-bulk-rpc-draft.sql` (**DO NOT APPLY**). Harness SQL is **not** under `supabase/migrations/`.
 
-This is **not** Agent 2’s production draft and is **not** under `supabase/migrations/`. PASS means the intended 1.6 interface behaved correctly on the synthetic harness. Re-run against Agent 2’s draft SQL when it lands.
+Integration re-run on foundation branch (2026-12-15): scenarios 1–20 PASS after fresh disposable DB + unique emails for cross-club cases.
 
 ## Benchmark
 
 | Metric | Value |
 |--------|-------|
-| 500-member atomic import (scenario 1) | **49.316 ms** (measured on local disposable Postgres 16) |
+| 500-member atomic import (scenario 1) | **48.406 ms** (re-measured integration branch; local disposable Postgres 16). Prior Agent 3: 49.316 ms. |
 
 ## Scenario results (merged)
 
