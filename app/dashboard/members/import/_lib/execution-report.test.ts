@@ -165,7 +165,7 @@ describe("buildExecutionReport — privacy + formula sanitize", () => {
 
     const bytes = await buildExecutionReport(dryRunResult(), rows);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Buffer.from(bytes));
+    await workbook.xlsx.load(Buffer.from(bytes) as never);
 
     const summarySheet = workbook.getWorksheet("Summary");
     assert.ok(summarySheet);
@@ -217,7 +217,7 @@ describe("buildExecutionReport — privacy + formula sanitize", () => {
 
     const bytes = await buildExecutionReport(result, rows);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Buffer.from(bytes));
+    await workbook.xlsx.load(Buffer.from(bytes) as never);
     const detail = workbook.getWorksheet("Row results");
     assert.ok(detail);
     const nameCell = detail.getRow(2).getCell(2).value;

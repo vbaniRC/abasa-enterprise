@@ -26,8 +26,9 @@ export function ImportConfirmStep({
   onConfirm,
   onBack,
 }: ImportConfirmStepProps) {
-  // Gate is module constant — no client prop/override can enable live writes.
-  const liveImportAvailable = IMPORT_PRODUCTION_WRITES_ENABLED === true;
+  // Gate is a module constant (`false`). Read via Boolean so TypeScript does
+  // not collapse the comparison while still blocking any client override path.
+  const liveImportAvailable = Boolean(IMPORT_PRODUCTION_WRITES_ENABLED);
 
   return (
     <div className="flex flex-col gap-5">

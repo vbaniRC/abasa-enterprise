@@ -49,8 +49,10 @@ pass("wizard owns upload→mapping→preview→confirm→result flow", () => {
   assert.match(wizard, /suggestColumnMapping/);
   assert.match(wizard, /buildImportRows/);
   assert.match(wizard, /loadImportExistingMembers/);
-  assert.match(wizard, /executeMemberImportDryRun/);
-  assert.match(wizard, /Explicit user action only — no auto-import/);
+  assert.match(wizard, /runMemberImportDryRun/);
+  assert.doesNotMatch(wizard, /executeMemberImportDryRun/);
+  assert.match(wizard, /Explicit user action only/);
+  assert.match(wizard, /server dry-run with preflight recheck/);
 });
 
 pass("upload step uses accessible file label and ModuleShell ui classes", () => {
