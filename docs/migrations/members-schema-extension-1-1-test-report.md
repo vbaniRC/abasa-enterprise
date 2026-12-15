@@ -1,28 +1,43 @@
 # Members Schema Extension 1.1 — Test report
 
+Synthetic data only. No production SQL apply. No import writes enabled.
+
 ## Environment
 
 - Synthetic unit/contract tests: local agent VM
-- Isolated Postgres migration apply: optional via `scripts/ci-members-identity-isolated.sh` (skipped when no loopback `SUPABASE_DB_URL` / `DATABASE_URL`)
+- Isolated Postgres: `scripts/members-identity-fields-isolated-migration-check.sh` (self-contained temp DB; refuses production host `grvomwpejsgokxcandkr`)
+- Optional harness: `scripts/ci-members-identity-isolated.sh` (skips without loopback URL)
 - Production credentials: **not used**
 - Production migration: **not applied**
+
+## What was run
+
+| Check | Result |
+| --- | --- |
+| `members-schema-extension-1-1.contract.test.ts` (validation suite) | PASS |
+| `members-schema-extension-1-1-contract.test.ts` (migration shape) | PASS |
+| `schema-extension.contract.test.ts` / `schema-extension.test.ts` | PASS |
+| `oib.test.ts` / `validate.test.ts` / `gender.test.ts` / `execute.test.ts` | PASS |
+| Isolated migration (ambient env with production Supabase URL) | FAIL expected — `refused_production_host_…` |
+| Isolated migration (production env unset; local Postgres) | PASS (Agent 3 + re-run after integration) |
+| Docker / supabase CLI local stack | NOT RUN |
 
 ## Cases
 
 | # | Case | Result |
 | --- | --- | --- |
-| 1 | Existing members without new fields | PASS (`schema-extension.test` / validate) |
-| 2 | Valid OIB | PASS (`oib.ts`) |
+| 1 | Existing members without new fields | PASS |
+| 2 | Valid OIB | PASS |
 | 3 | Leading-zero OIB as text | PASS |
 | 4 | Invalid OIB | PASS |
 | 5 | Foreign / empty OIB | PASS |
-| 6 | Duplicate OIB within one club | Covered by partial unique + isolated SQL (when DB available) |
-| 7 | Same OIB across different clubs | Allowed by index design + isolated SQL |
-| 8 | Duplicate external_code within one club | Same as 6 |
-| 9 | Same external_code across clubs | Allowed |
+| 6 | Duplicate OIB within one club | PASS (isolated SQL unique violation) |
+| 7 | Same OIB across different clubs | PASS (allowed) |
+| 8 | Duplicate external_code within one club | PASS (isolated SQL) |
+| 9 | Same external_code across clubs | PASS (allowed) |
 | 10 | Empty optional values | PASS (normalized to NULL) |
-| 11 | Existing member CRUD compatibility | PASS (contract: no select/insert of new columns) |
-| 12 | Import Wizard compatibility | PASS (`IMPORT_PRODUCTION_WRITES_ENABLED=false`, `schemaUnsupported`) |
+| 11 | Existing member CRUD compatibility | PASS (no select/insert of new columns) |
+| 12 | Import Wizard compatibility | PASS (writes off + schemaUnsupported) |
 
 ## Constraint behaviour
 

@@ -39,3 +39,7 @@ export function membersIdentityUnsupportedFields(): readonly MembersIdentityColu
     ? []
     : MEMBERS_IDENTITY_COLUMN_FIELDS;
 }
+
+/** Alias used by validation / contract suites. */
+export const getSchemaUnsupportedIdentityFields =
+  membersIdentityUnsupportedFields;

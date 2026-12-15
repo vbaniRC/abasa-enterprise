@@ -28,6 +28,15 @@ pass("normalizes spaces and keeps digits as text", () => {
   assert.equal(normalizeOibInput("123-456-789-03"), "12345678903");
 });
 
+pass("leading-zero OIB preserved as string", () => {
+  const raw = "00000000001";
+  assert.equal(normalizeOibInput(raw), raw);
+  assert.equal(typeof normalizeOibInput(raw), "string");
+  assert.equal(validateOib(raw).normalized, raw);
+  assert.equal(validateOib(raw).checksumValid, true);
+  assert.notEqual(String(Number(raw)), raw);
+});
+
 pass("malformed non-11-digit OIB fails format", () => {
   const short = validateOib("123");
   assert.equal(short.empty, false);
