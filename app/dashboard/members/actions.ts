@@ -6,7 +6,10 @@ import type { User } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "@/app/dashboard/members/_lib/schema-extension";
 import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import { mapGender } from "@/app/dashboard/members/import/_lib/gender";
+import { validateOib } from "@/app/dashboard/members/import/_lib/oib";
 import type { Database } from "@/types/supabase";
 
 type MemberInsert = Database["public"]["Tables"]["members"]["Insert"];
@@ -27,6 +30,10 @@ export type MemberFormValues = {
   date_of_birth: string;
   active: boolean;
   club_role: "member" | "admin";
+  external_code: string;
+  oib: string;
+  gender: string;
+  address: string;
 };
 
 const memberFormSchema = z.object({
@@ -49,6 +56,80 @@ const memberFormSchema = z.object({
     }),
   active: z.coerce.boolean().default(true),
   club_role: z.enum(["member", "admin"]).default("member"),
+  external_code: z
+    .string()
+    .trim()
+    .max(64, "External code must be under 64 characters.")
+    .optional()
+    .transform((value) => value ?? ""),
+  oib: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value ?? "")
+    .superRefine((value, ctx) => {
+      if (!value) {
+        return;
+      }
+
+      const result = validateOib(value);
+      if (!result.formatValid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OIB must be exactly 11 digits.",
+        });
+        return;
+      }
+      if (!result.checksumValid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OIB checksum is invalid.",
+        });
+      }
+    })
+    .transform((value) => {
+      if (!value) {
+        return "";
+      }
+      return validateOib(value).normalized ?? "";
+    }),
+  gender: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value ?? "")
+    .superRefine((value, ctx) => {
+      if (!value) {
+        return;
+      }
+
+      if (value === "Muški" || value === "Ženski") {
+        return;
+      }
+
+      const mapped = mapGender(value);
+      if (!mapped.recognized || !mapped.preview || mapped.preview === "Ostalo") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Choose Muški or Ženski, or leave empty.",
+        });
+      }
+    })
+    .transform((value) => {
+      if (!value) {
+        return "";
+      }
+      if (value === "Muški" || value === "Ženski") {
+        return value;
+      }
+      return mapGender(value).preview ?? "";
+    }),
+  address: z
+    .string()
+    .trim()
+    .max(500, "Address must be under 500 characters.")
+    .optional()
+    .transform((value) => value ?? ""),
 });
 
 const memberIdSchema = z.coerce.number().int().positive();
@@ -69,6 +150,10 @@ function parseMemberForm(formData: FormData) {
     date_of_birth: getString(formData, "date_of_birth"),
     active: formData.get("active") === "true",
     club_role: getString(formData, "club_role") || "member",
+    external_code: getString(formData, "external_code"),
+    oib: getString(formData, "oib"),
+    gender: getString(formData, "gender"),
+    address: getString(formData, "address"),
   });
 }
 
@@ -86,6 +171,10 @@ function formError(error: z.ZodError<ParsedMemberFormValues>): MemberFormState {
       date_of_birth: flattened.date_of_birth?.[0],
       active: flattened.active?.[0],
       club_role: flattened.club_role?.[0],
+      external_code: flattened.external_code?.[0],
+      oib: flattened.oib?.[0],
+      gender: flattened.gender?.[0],
+      address: flattened.address?.[0],
     },
   };
 }
@@ -94,6 +183,61 @@ function cleanOptional(value: string) {
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function uniqueIdentityFieldError(error: {
+  code?: string;
+  message?: string;
+  details?: string;
+}): MemberFormState | null {
+  if (error.code !== "23505") {
+    return null;
+  }
+
+  const blob = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+
+  if (blob.includes("oib")) {
+    return {
+      ok: false,
+      message: "A member with this OIB already exists in this club.",
+      fieldErrors: {
+        oib: "A member with this OIB already exists in this club.",
+      },
+    };
+  }
+
+  if (blob.includes("external_code")) {
+    return {
+      ok: false,
+      message: "A member with this external code already exists in this club.",
+      fieldErrors: {
+        external_code:
+          "A member with this external code already exists in this club.",
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    message: "A member with these identity details already exists in this club.",
+  };
+}
+
+function withIdentityFields<T extends MemberInsert | MemberUpdate>(
+  payload: T,
+  data: ParsedMemberFormValues
+): T {
+  if (!MEMBERS_IDENTITY_COLUMNS_ENABLED) {
+    return payload;
+  }
+
+  return {
+    ...payload,
+    external_code: cleanOptional(data.external_code),
+    oib: cleanOptional(data.oib),
+    gender: cleanOptional(data.gender),
+    address: cleanOptional(data.address),
+  };
 }
 
 async function findAuthUserIdByEmail(
@@ -225,20 +369,28 @@ export async function createMember(
     };
   }
 
-  const payload: MemberInsert = {
-    club_id: clubId,
-    first_name: parsed.data.first_name,
-    last_name: parsed.data.last_name,
-    email: parsed.data.email,
-    phone: cleanOptional(parsed.data.phone),
-    date_of_birth: cleanOptional(parsed.data.date_of_birth),
-    active: parsed.data.active,
-  };
+  const payload = withIdentityFields<MemberInsert>(
+    {
+      club_id: clubId,
+      first_name: parsed.data.first_name,
+      last_name: parsed.data.last_name,
+      email: parsed.data.email,
+      phone: cleanOptional(parsed.data.phone),
+      date_of_birth: cleanOptional(parsed.data.date_of_birth),
+      active: parsed.data.active,
+    },
+    parsed.data
+  );
 
   const { error } = await supabase.from("members").insert(payload);
 
   if (error) {
-    return { ok: false, message: error.message };
+    return (
+      uniqueIdentityFieldError(error) ?? {
+        ok: false,
+        message: error.message,
+      }
+    );
   }
 
   if (profileUserId) {
@@ -293,14 +445,17 @@ export async function updateMember(
   }
 
   const supabase = getMembersAdminClient();
-  const payload: MemberUpdate = {
-    first_name: parsed.data.first_name,
-    last_name: parsed.data.last_name,
-    email: parsed.data.email,
-    phone: cleanOptional(parsed.data.phone),
-    date_of_birth: cleanOptional(parsed.data.date_of_birth),
-    active: parsed.data.active,
-  };
+  const payload = withIdentityFields<MemberUpdate>(
+    {
+      first_name: parsed.data.first_name,
+      last_name: parsed.data.last_name,
+      email: parsed.data.email,
+      phone: cleanOptional(parsed.data.phone),
+      date_of_birth: cleanOptional(parsed.data.date_of_birth),
+      active: parsed.data.active,
+    },
+    parsed.data
+  );
 
   const { error } = await supabase
     .from("members")
@@ -309,7 +464,12 @@ export async function updateMember(
     .eq("club_id", clubId);
 
   if (error) {
-    return { ok: false, message: error.message };
+    return (
+      uniqueIdentityFieldError(error) ?? {
+        ok: false,
+        message: error.message,
+      }
+    );
   }
 
   revalidatePath("/dashboard/members");

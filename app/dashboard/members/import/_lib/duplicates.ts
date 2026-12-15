@@ -1,28 +1,32 @@
 /**
- * Members Import 1.0 — duplicate classification (Agent 2).
+ * Members Import 1.2 — duplicate classification (Agent 2).
  *
- * SCHEMA MATCHING LIMITATION
- * --------------------------
- * `public.members` has NO `oib` and NO `external_code`. Identity matching is
- * therefore limited to club-scoped soft/exact signals on:
- *   first_name, last_name, email, phone, date_of_birth
+ * IDENTITY COLUMNS
+ * ----------------
+ * `public.members` now includes `oib` and `external_code`. Matching uses them
+ * as durable club-scoped identity keys when present on the import row.
  *
- * OIB / Šifra from the source file are preview-only (`schemaUnsupported`) and
- * MUST NOT be treated as durable identity keys in this milestone.
+ * CLASSIFICATION PRIORITY
+ * -----------------------
+ * 1. Valid 11-digit OIB (normalizeOibInput / validateOib): match existing where
+ *    normalizeOibInput(member.oib) === normalized.
+ *    → EXACT_MATCH if exactly one; NEEDS_REVIEW if multiple OIB hits, or OIB
+ *      matches A while name+DOB strongly matches a different member B.
+ * 2. Else non-blank external_code (trim): match existing club external_code
+ *    case-sensitive / trim-equal. Same EXACT / NEEDS rules.
+ * 3. Else name+DOB / soft email/phone rules (legacy Import 1.0 behaviour).
+ * 4. Within-file: also detect duplicate OIB / external_code among rows
+ *    (same treatment as name+dob collisions).
  *
- * CLASSIFICATION RULES
- * --------------------
- * 1. INVALID — row already has validation `error` issues → plannedAction `skip`.
- * 2. EXACT_MATCH — first_name + last_name + date_of_birth are all present and
- *    equal (normalized) to exactly one existing member.
- *    Default plannedAction: `review_existing` (operator may choose `skip`).
- *    Email alone is NEVER exact identity (parents often share one address).
- * 3. POSSIBLE_DUPLICATE — normalized name matches an existing member AND at
- *    least one of dob / email / phone soft-matches that same member; OR the
- *    same name+dob appears more than once within the import file.
- * 4. NEW — no existing or within-file evidence.
- * 5. NEEDS_REVIEW — conflicting evidence (e.g. name+dob points at member A
- *    while email/phone points at member B, or multiple exact name+dob hits).
+ * HARD RULES
+ * ----------
+ * - Shared email alone is NEVER EXACT_MATCH (parents often share one address).
+ * - Name alone is never definitive.
+ * - Never auto-update; plannedAction for matches stays `review_existing`.
+ *
+ * Also:
+ * INVALID — row already has validation `error` issues → plannedAction `skip`.
+ * NEW — no existing or within-file evidence.
  *
  * UPDATE EXISTING (MVP)
  * ---------------------
@@ -34,6 +38,7 @@
  * Pure functions only — no DB / network I/O.
  */
 
+import { normalizeOibInput, validateOib } from "./oib";
 import type {
   DuplicateClass,
   ExistingMemberMatch,
@@ -152,12 +157,31 @@ function phoneSoftMatch(
   return na === nb;
 }
 
+/** Trim-equal external code; empty after trim → null. Case preserved. */
+export function normalizeExternalCode(
+  value: string | null | undefined
+): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function nameDobKey(row: MappedImportValues): string | null {
   const first = normalizeNamePart(row.first_name);
   const last = normalizeNamePart(row.last_name);
   const dob = normalizeDob(row.date_of_birth);
   if (!first || !last || !dob) return null;
   return `${last}|${first}|${dob}`;
+}
+
+function oibKey(row: MappedImportValues): string | null {
+  const result = validateOib(row.oib);
+  if (!result.formatValid || !result.normalized) return null;
+  return result.normalized;
+}
+
+function externalCodeKey(row: MappedImportValues): string | null {
+  return normalizeExternalCode(row.external_code);
 }
 
 function plannedActionFor(cls: DuplicateClass): PlannedAction {
@@ -181,7 +205,7 @@ function plannedActionFor(cls: DuplicateClass): PlannedAction {
 }
 
 /**
- * When an operator explicitly requests "update existing", Import 1.0 must
+ * When an operator explicitly requests "update existing", Import must
  * surface this action instead of performing a write.
  */
 export function unavailableUpdateAction(): PlannedAction {
@@ -193,6 +217,17 @@ type ScoredMatch = {
   reasons: string[];
   exactIdentity: boolean;
 };
+
+function nameDobExactIdentity(
+  row: MappedImportValues,
+  member: ExistingMemberCandidate
+): boolean {
+  return (
+    namesMatch(row, member) &&
+    Boolean(normalizeDob(row.date_of_birth)) &&
+    dobSoftMatch(row.date_of_birth, member.date_of_birth)
+  );
+}
 
 function scoreAgainstExisting(
   row: MappedImportValues,
@@ -215,11 +250,7 @@ function scoreAgainstExisting(
     // Name alone is insufficient — need at least one soft identity signal.
     if (!dob && !email && !phone) continue;
 
-    const exactIdentity =
-      Boolean(normalizeNamePart(row.first_name)) &&
-      Boolean(normalizeNamePart(row.last_name)) &&
-      Boolean(normalizeDob(row.date_of_birth)) &&
-      dob;
+    const exactIdentity = nameDobExactIdentity(row, member);
 
     scored.push({ member, reasons, exactIdentity });
   }
@@ -235,6 +266,8 @@ function toExistingMemberMatch(scored: ScoredMatch): ExistingMemberMatch {
     email: scored.member.email,
     phone: scored.member.phone,
     date_of_birth: scored.member.date_of_birth,
+    oib: scored.member.oib ?? null,
+    external_code: scored.member.external_code ?? null,
     matchReasons: [...scored.reasons],
   };
 }
@@ -275,10 +308,118 @@ function classifyFromScored(scored: ScoredMatch[]): {
 }
 
 /**
+ * Strong identity via OIB. Returns null when the row has no valid 11-digit OIB
+ * or when OIB is present but matches nobody (fall through to lower priorities).
+ */
+function classifyByOib(
+  row: MappedImportValues,
+  existing: ExistingMemberCandidate[]
+): {
+  class: Exclude<DuplicateClass, "INVALID">;
+  matches: ExistingMemberMatch[];
+} | null {
+  const oibResult = validateOib(row.oib);
+  if (!oibResult.formatValid || !oibResult.normalized) {
+    return null;
+  }
+
+  const normalized = oibResult.normalized;
+  const oibHits: ScoredMatch[] = [];
+
+  for (const member of existing) {
+    if (normalizeOibInput(member.oib) === normalized) {
+      oibHits.push({
+        member,
+        reasons: ["oib"],
+        exactIdentity: true,
+      });
+    }
+  }
+
+  if (oibHits.length === 0) {
+    return null;
+  }
+
+  const oibIds = new Set(oibHits.map((h) => h.member.id));
+  const conflictingNameDob: ScoredMatch[] = [];
+
+  for (const member of existing) {
+    if (oibIds.has(member.id)) continue;
+    if (!nameDobExactIdentity(row, member)) continue;
+    conflictingNameDob.push({
+      member,
+      reasons: ["name", "date_of_birth"],
+      exactIdentity: true,
+    });
+  }
+
+  const merged = [...oibHits, ...conflictingNameDob];
+  const matches = merged.map(toExistingMemberMatch);
+
+  if (oibHits.length > 1 || conflictingNameDob.length > 0) {
+    return { class: "NEEDS_REVIEW", matches };
+  }
+
+  return { class: "EXACT_MATCH", matches };
+}
+
+/**
+ * Strong identity via external_code. Returns null when blank or no hits.
+ */
+function classifyByExternalCode(
+  row: MappedImportValues,
+  existing: ExistingMemberCandidate[]
+): {
+  class: Exclude<DuplicateClass, "INVALID">;
+  matches: ExistingMemberMatch[];
+} | null {
+  const code = normalizeExternalCode(row.external_code);
+  if (!code) return null;
+
+  const codeHits: ScoredMatch[] = [];
+
+  for (const member of existing) {
+    const memberCode = normalizeExternalCode(member.external_code);
+    if (memberCode != null && memberCode === code) {
+      codeHits.push({
+        member,
+        reasons: ["external_code"],
+        exactIdentity: true,
+      });
+    }
+  }
+
+  if (codeHits.length === 0) {
+    return null;
+  }
+
+  const codeIds = new Set(codeHits.map((h) => h.member.id));
+  const conflictingNameDob: ScoredMatch[] = [];
+
+  for (const member of existing) {
+    if (codeIds.has(member.id)) continue;
+    if (!nameDobExactIdentity(row, member)) continue;
+    conflictingNameDob.push({
+      member,
+      reasons: ["name", "date_of_birth"],
+      exactIdentity: true,
+    });
+  }
+
+  const merged = [...codeHits, ...conflictingNameDob];
+  const matches = merged.map(toExistingMemberMatch);
+
+  if (codeHits.length > 1 || conflictingNameDob.length > 0) {
+    return { class: "NEEDS_REVIEW", matches };
+  }
+
+  return { class: "EXACT_MATCH", matches };
+}
+
+/**
  * Classify a single mapped import row against existing club members.
  *
- * Matching uses only first_name, last_name, email, phone, date_of_birth —
- * never oib or external_code (columns absent on `public.members`).
+ * Priority: OIB → external_code → name+DOB / soft email/phone.
  */
 export function classifyDuplicate(
   row: DuplicateClassificationInput,
@@ -293,6 +434,35 @@ export function classifyDuplicate(
     };
   }
 
+  const byOib = classifyByOib(row, existing);
+  if (byOib) {
+    return {
+      class: byOib.class,
+      matches: byOib.matches,
+      plannedAction: plannedActionFor(byOib.class),
+    };
+  }
+
+  const byCode = classifyByExternalCode(row, existing);
+  if (byCode) {
+    return {
+      class: byCode.class,
+      matches: byCode.matches,
+      plannedAction: plannedActionFor(byCode.class),
+    };
+  }
+
+  // Row carries a valid OIB/code that matched nobody: do not let name+DOB
+  // EXACT_MATCH a member who already has a different identity value.
+  const identityConflict = classifyIdentityConflictFallthrough(row, existing);
+  if (identityConflict) {
+    return {
+      class: identityConflict.class,
+      matches: identityConflict.matches,
+      plannedAction: plannedActionFor(identityConflict.class),
+    };
+  }
+
   const { class: cls, matches } = classifyFromScored(
     scoreAgainstExisting(row, existing)
   );
@@ -301,6 +471,69 @@ export function classifyDuplicate(
     class: cls,
     matches,
     plannedAction: plannedActionFor(cls),
+  };
+}
+
+/**
+ * When the import row has a valid OIB (or non-blank external_code) that did not
+ * match any existing member, still flag NEEDS_REVIEW if name+DOB points at a
+ * member who already stores a *different* OIB / external_code.
+ */
+function classifyIdentityConflictFallthrough(
+  row: MappedImportValues,
+  existing: ExistingMemberCandidate[]
+): {
+  class: Exclude<DuplicateClass, "INVALID">;
+  matches: ExistingMemberMatch[];
+} | null {
+  const rowOib = validateOib(row.oib);
+  const rowHasValidOib = Boolean(rowOib.formatValid && rowOib.normalized);
+  const rowCode = normalizeExternalCode(row.external_code);
+
+  if (!rowHasValidOib && !rowCode) {
+    return null;
+  }
+
+  const nameDobHits = existing.filter((member) =>
+    nameDobExactIdentity(row, member)
+  );
+  if (nameDobHits.length === 0) {
+    return null;
+  }
+
+  const conflicts: ScoredMatch[] = [];
+  for (const member of nameDobHits) {
+    const reasons: string[] = ["name", "date_of_birth"];
+    let conflicted = false;
+
+    if (rowHasValidOib && rowOib.normalized) {
+      const memberOib = normalizeOibInput(member.oib);
+      if (memberOib && memberOib !== rowOib.normalized) {
+        reasons.push("oib_conflict");
+        conflicted = true;
+      }
+    }
+
+    if (rowCode) {
+      const memberCode = normalizeExternalCode(member.external_code);
+      if (memberCode && memberCode !== rowCode) {
+        reasons.push("external_code_conflict");
+        conflicted = true;
+      }
+    }
+
+    if (conflicted) {
+      conflicts.push({ member, reasons, exactIdentity: true });
+    }
+  }
+
+  if (conflicts.length === 0) {
+    return null;
+  }
+
+  return {
+    class: "NEEDS_REVIEW",
+    matches: conflicts.map(toExistingMemberMatch),
   };
 }
 
@@ -316,24 +549,21 @@ function withinFileMatch(
     email: other.email,
     phone: other.phone,
     date_of_birth: other.date_of_birth,
+    oib: other.oib,
+    external_code: other.external_code,
     matchReasons: [reason, rowNumber > 0 ? `import_row:${rowNumber}` : "import_row"],
   };
 }
 
-/**
- * Classify every import row against existing members, then flag within-file
- * duplicates (same normalized name+dob appearing twice or more) as
- * POSSIBLE_DUPLICATE (INVALID rows stay INVALID; NEEDS_REVIEW is preserved).
- */
-export function classifyImportRows(
+function applyWithinFileCollisions(
   rows: DuplicateClassificationInput[],
-  existingMembers: ExistingMemberCandidate[]
-): DuplicateClassification[] {
-  const results = rows.map((row) => classifyDuplicate(row, existingMembers));
-
+  results: DuplicateClassification[],
+  keyOf: (row: MappedImportValues) => string | null,
+  reason: string
+): void {
   const keyToIndexes = new Map<string, number[]>();
   rows.forEach((row, index) => {
-    const key = nameDobKey(row);
+    const key = keyOf(row);
     if (!key) return;
     const list = keyToIndexes.get(key) ?? [];
     list.push(index);
@@ -349,7 +579,7 @@ export function classifyImportRows(
 
       const peerMatches = indexes
         .filter((peer) => peer !== index)
-        .map((peer) => withinFileMatch(rows[peer], "within_file_name_dob"));
+        .map((peer) => withinFileMatch(rows[peer], reason));
 
       const mergedMatches = [...current.matches, ...peerMatches];
       const seen = new Set<number>();
@@ -368,8 +598,6 @@ export function classifyImportRows(
         continue;
       }
 
-      // Within-file name+dob collision → POSSIBLE_DUPLICATE (including rows
-      // that were NEW or EXACT_MATCH against the club roster).
       results[index] = {
         class: "POSSIBLE_DUPLICATE",
         matches: dedupedMatches,
@@ -377,6 +605,27 @@ export function classifyImportRows(
       };
     }
   }
+}
+
+/**
+ * Classify every import row against existing members, then flag within-file
+ * duplicates (same OIB, external_code, or name+dob appearing twice or more).
+ * INVALID rows stay INVALID; NEEDS_REVIEW is preserved.
+ */
+export function classifyImportRows(
+  rows: DuplicateClassificationInput[],
+  existingMembers: ExistingMemberCandidate[]
+): DuplicateClassification[] {
+  const results = rows.map((row) => classifyDuplicate(row, existingMembers));
+
+  applyWithinFileCollisions(rows, results, oibKey, "within_file_oib");
+  applyWithinFileCollisions(
+    rows,
+    results,
+    externalCodeKey,
+    "within_file_external_code"
+  );
+  applyWithinFileCollisions(rows, results, nameDobKey, "within_file_name_dob");
 
   return results;
 }

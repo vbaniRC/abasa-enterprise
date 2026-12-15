@@ -101,8 +101,8 @@ export { validateMappedRow, planParentImport };
 
 /**
  * Build ImportRow[] from a parsed sheet + mapping.
- * Club roster matches are empty in the browser wizard (preview uses in-file
- * duplicate detection); a future server preview can pass existingMembers.
+ * Pass club roster from loadImportExistingMembers so classifyImportRows can
+ * apply OIB / external_code / name+DOB matching.
  */
 export function buildImportRows(
   sheet: ParsedImportSheet,

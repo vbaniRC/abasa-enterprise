@@ -1,12 +1,11 @@
 /**
- * App-compat gate for Members Schema Extension 1.1 (Agent 2).
+ * App-compat gate for Members Schema Extension 1.1 / Import 1.2.
  * Run: npx --yes tsx app/dashboard/members/_lib/schema-extension.contract.test.ts
  */
 
 import assert from "node:assert/strict";
 
 import {
-  MEMBERS_IDENTITY_COLUMN_FIELDS,
   MEMBERS_IDENTITY_COLUMNS_ENABLED,
   membersIdentityUnsupportedFields,
 } from "./schema-extension";
@@ -22,39 +21,34 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("MEMBERS_IDENTITY_COLUMNS_ENABLED remains false until owner migration", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("MEMBERS_IDENTITY_COLUMNS_ENABLED is true after production migration", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
 });
 
 pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
   assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
 });
 
-pass("schemaUnsupported lists the four identity fields while flag is false", () => {
-  assert.deepEqual(
-    [...membersIdentityUnsupportedFields()],
-    [...MEMBERS_IDENTITY_COLUMN_FIELDS]
-  );
-  assert.deepEqual(
-    [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
-    ["address", "external_code", "gender", "oib"].sort()
-  );
+pass("schemaUnsupported is empty while identity columns are enabled", () => {
+  assert.deepEqual([...membersIdentityUnsupportedFields()], []);
+  assert.deepEqual([...SCHEMA_UNSUPPORTED_FIELDS], []);
 });
 
-pass("mapGender.schemaUnsupported is true while flag is false", () => {
-  assert.equal(mapGender("M").schemaUnsupported, true);
-  assert.equal(mapGender("Ž").schemaUnsupported, true);
-  assert.equal(mapGender(null).schemaUnsupported, true);
+pass("mapGender.schemaUnsupported is false while flag is true", () => {
+  assert.equal(mapGender("M").schemaUnsupported, false);
+  assert.equal(mapGender("Ž").schemaUnsupported, false);
+  assert.equal(mapGender(null).schemaUnsupported, false);
 });
 
-pass("execute idempotency messaging still cites missing oib/external_code", () => {
+pass("execute idempotency messaging cites enabled identity columns", () => {
   const result = executeMemberImport({
     clubId: "club",
     mode: "dry_run",
     rows: [],
   });
   assert.equal(result.persisted, false);
-  assert.match(result.message, /lacks oib and external_code/i);
+  assert.match(result.message, /Identity columns enabled/i);
+  assert.match(result.message, /oib\/external_code/i);
   assert.match(result.message, /IMPORT_PRODUCTION_WRITES_ENABLED=false/);
 });
 

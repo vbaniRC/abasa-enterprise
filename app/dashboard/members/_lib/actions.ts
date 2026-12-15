@@ -199,19 +199,27 @@ function toMemberStatus(active: boolean): MemberStatus {
 
 function toMemberRecord(member: {
   active: boolean;
+  address?: string | null;
   club_id: string;
   created_at: string | null;
   date_of_birth?: string | null;
   email: string | null;
+  external_code?: string | null;
   first_name: string;
+  gender?: string | null;
   id: number;
   last_name: string;
+  oib?: string | null;
   phone: string | null;
   photo_path: string | null;
 }): MemberRecord {
   return {
     ...member,
+    address: member.address ?? null,
     date_of_birth: member.date_of_birth ?? null,
+    external_code: member.external_code ?? null,
+    gender: member.gender ?? null,
+    oib: member.oib ?? null,
     photo_path: member.photo_path ?? null,
     status: toMemberStatus(member.active),
   };
@@ -277,7 +285,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
   let membersQuery = supabase
     .from("members")
     .select(
-      "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path",
+      "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path, external_code, oib, gender, address",
       { count: "exact" }
     )
     .eq("club_id", clubId);
@@ -336,7 +344,7 @@ export async function getMemberById(memberId: number | string) {
   const { data, error } = await supabase
     .from("members")
     .select(
-      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at, photo_path"
+      "id, club_id, first_name, last_name, email, phone, date_of_birth, active, created_at, photo_path, external_code, oib, gender, address"
     )
     .eq("id", parsedMemberId)
     .eq("club_id", clubId)

@@ -35,8 +35,8 @@ function baseMapped(over: Partial<MappedImportValues> = {}): MappedImportValues 
   };
 }
 
-pass("identity columns remain disabled", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("identity columns enabled; import writes remain disabled", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
   assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
 });
 
@@ -68,11 +68,8 @@ pass("empty OIB allowed for foreign members", () => {
   assert.ok(r.issues.every((i) => i.code !== "oib_malformed"));
 });
 
-pass("schemaUnsupported still lists four identity fields", () => {
-  assert.deepEqual(
-    [...membersIdentityUnsupportedFields()],
-    ["external_code", "oib", "gender", "address"]
-  );
+pass("schemaUnsupported is empty once identity columns are enabled", () => {
+  assert.deepEqual([...membersIdentityUnsupportedFields()], []);
   const r = validateMappedRow(
     baseMapped({
       oib: "12345678903",
@@ -82,10 +79,7 @@ pass("schemaUnsupported still lists four identity fields", () => {
     }),
     { now: new Date("2024-01-01") }
   );
-  assert.deepEqual(
-    [...r.schemaUnsupported].sort(),
-    ["address", "external_code", "gender", "oib"].sort()
-  );
+  assert.deepEqual([...r.schemaUnsupported], []);
 });
 
 pass("empty optional values stay null-safe", () => {

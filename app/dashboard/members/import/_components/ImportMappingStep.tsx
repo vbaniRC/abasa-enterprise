@@ -18,6 +18,7 @@ type ImportMappingStepProps = {
   onChange: (next: ColumnMapping) => void;
   onContinue: () => void;
   onBack: () => void;
+  busy?: boolean;
 };
 
 export function ImportMappingStep({
@@ -26,6 +27,7 @@ export function ImportMappingStep({
   onChange,
   onContinue,
   onBack,
+  busy = false,
 }: ImportMappingStepProps) {
   const formId = useId();
   const fields = importTargetFieldLabels().filter((item) => item.field !== "skip");
@@ -133,16 +135,21 @@ export function ImportMappingStep({
       ) : null}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-        <button type="button" className={ui.btnSecondary} onClick={onBack}>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          onClick={onBack}
+          disabled={busy}
+        >
           Back
         </button>
         <button
           type="submit"
           form={formId}
           className={ui.btnPrimary}
-          disabled={!hasNameMapping || sheet.rowCount === 0}
+          disabled={busy || !hasNameMapping || sheet.rowCount === 0}
         >
-          Continue to preview
+          {busy ? "Checking duplicates…" : "Continue to preview"}
         </button>
       </div>
     </div>
