@@ -1,19 +1,26 @@
 /**
  * Gender mapping for import preview labels only.
- * public.members has NO gender column — always schemaUnsupported.
+ * While MEMBERS_IDENTITY_COLUMNS_ENABLED is false, always schemaUnsupported
+ * (production has no gender column). Flip the gate after migration.
  */
+
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
 
 export type GenderPreview = "Muški" | "Ženski" | "Ostalo" | null;
 
 export type GenderValidation = {
   raw: string | null;
-  /** Preview label; never persisted in Import 1.0. */
+  /** Preview label; never persisted while identity columns are disabled. */
   preview: GenderPreview;
   recognized: boolean;
   empty: boolean;
-  /** Always true — members schema cannot store gender. */
-  schemaUnsupported: true;
+  /** True while members schema cannot store gender (flag false). */
+  schemaUnsupported: boolean;
 };
+
+function genderSchemaUnsupported(): boolean {
+  return !MEMBERS_IDENTITY_COLUMNS_ENABLED;
+}
 
 const MALE = new Set([
   "m",
@@ -57,13 +64,15 @@ function foldHr(value: string): string {
  * Unrecognized non-empty values keep recognized=false (caller may warn).
  */
 export function mapGender(raw: string | null | undefined): GenderValidation {
+  const schemaUnsupported = genderSchemaUnsupported();
+
   if (raw == null) {
     return {
       raw: null,
       preview: null,
       recognized: false,
       empty: true,
-      schemaUnsupported: true,
+      schemaUnsupported,
     };
   }
 
@@ -74,7 +83,7 @@ export function mapGender(raw: string | null | undefined): GenderValidation {
       preview: null,
       recognized: false,
       empty: true,
-      schemaUnsupported: true,
+      schemaUnsupported,
     };
   }
 
@@ -93,7 +102,7 @@ export function mapGender(raw: string | null | undefined): GenderValidation {
       preview: "Muški",
       recognized: true,
       empty: false,
-      schemaUnsupported: true,
+      schemaUnsupported,
     };
   }
 
@@ -103,7 +112,7 @@ export function mapGender(raw: string | null | undefined): GenderValidation {
       preview: "Ženski",
       recognized: true,
       empty: false,
-      schemaUnsupported: true,
+      schemaUnsupported,
     };
   }
 
@@ -113,7 +122,7 @@ export function mapGender(raw: string | null | undefined): GenderValidation {
       preview: "Ostalo",
       recognized: true,
       empty: false,
-      schemaUnsupported: true,
+      schemaUnsupported,
     };
   }
 
@@ -122,6 +131,6 @@ export function mapGender(raw: string | null | undefined): GenderValidation {
     preview: null,
     recognized: false,
     empty: false,
-    schemaUnsupported: true,
+    schemaUnsupported,
   };
 }

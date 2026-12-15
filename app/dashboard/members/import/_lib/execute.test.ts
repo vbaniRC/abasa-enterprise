@@ -8,8 +8,10 @@ import {
   executeMemberImport,
   plannedActionAllowsFuturePersist,
 } from "./execute";
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
+  SCHEMA_UNSUPPORTED_FIELDS,
   type ImportRow,
   type ParentImportPlan,
 } from "./types";
@@ -67,6 +69,17 @@ function makeRow(partial: Partial<ImportRow> & { rowNumber: number }): ImportRow
 
 pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
   assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+});
+
+pass("MEMBERS_IDENTITY_COLUMNS_ENABLED remains false", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+});
+
+pass("SCHEMA_UNSUPPORTED_FIELDS lists four identity fields while flag is false", () => {
+  assert.deepEqual(
+    [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
+    ["address", "external_code", "gender", "oib"].sort()
+  );
 });
 
 pass("dry_run never sets persisted=true", () => {

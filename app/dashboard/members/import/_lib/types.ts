@@ -1,8 +1,9 @@
 /**
  * Members Import 1.0 — shared contracts for Agents 1–6.
  *
- * SCHEMA LIMITATIONS (no migrations in this milestone):
- * - public.members has: first_name, last_name, email, phone, date_of_birth,
+ * SCHEMA LIMITATIONS (until owner applies members identity migration AND
+ * MEMBERS_IDENTITY_COLUMNS_ENABLED is flipped):
+ * - public.members today: first_name, last_name, email, phone, date_of_birth,
  *   active, photo_path, club_id — NOT oib, gender, address, or external code.
  * - public.parents has name/email/phone only (no club_id).
  *
@@ -10,7 +11,15 @@
  * preview/report and marked as schemaUnsupported — never silently discarded.
  *
  * PRODUCTION WRITES: gated off. See execute.ts / IMPORT_PRODUCTION_WRITES.
+ * Staged rollout: docs/migrations/members-schema-extension-1-1-app-compat.md
  */
+
+import {
+  MEMBERS_IDENTITY_COLUMNS_ENABLED,
+  membersIdentityUnsupportedFields,
+} from "../../_lib/schema-extension";
+
+export { MEMBERS_IDENTITY_COLUMNS_ENABLED };
 
 export const IMPORT_SOURCE_COLUMNS = [
   "Šifra",
@@ -44,6 +53,12 @@ export type ImportTargetField =
   | "oib"
   | "address"
   | "skip";
+
+export type SchemaUnsupportedField =
+  | "external_code"
+  | "oib"
+  | "gender"
+  | "address";
 
 export type ColumnMapping = Partial<
   Record<ImportTargetField, string | null>
@@ -133,7 +148,7 @@ export type ImportRow = {
   plannedAction: PlannedAction;
   parentPlan: ParentImportPlan;
   /** Fields present in the file that cannot be persisted without a migration. */
-  schemaUnsupported: Array<"external_code" | "oib" | "gender" | "address">;
+  schemaUnsupported: SchemaUnsupportedField[];
   selected: boolean;
 };
 
@@ -202,9 +217,9 @@ export const PERSISTABLE_MEMBER_FIELDS: PersistableMemberField[] = [
   "active",
 ];
 
-export const SCHEMA_UNSUPPORTED_FIELDS = [
-  "external_code",
-  "oib",
-  "gender",
-  "address",
-] as const;
+/**
+ * Identity fields remain unsupported until MEMBERS_IDENTITY_COLUMNS_ENABLED
+ * is flipped after the owner-applied production migration.
+ */
+export const SCHEMA_UNSUPPORTED_FIELDS: readonly SchemaUnsupportedField[] =
+  membersIdentityUnsupportedFields();
