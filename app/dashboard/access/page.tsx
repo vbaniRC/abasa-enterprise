@@ -6,6 +6,7 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
+import LogoutButton from "@/components/LogoutButton";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -26,9 +27,12 @@ export default async function DashboardAccessPage() {
               Dashboard metrics and Club modules cannot load until your profile
               has a club assignment.
             </p>
-            <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+            <LogoutButton
+              label="Sign out"
+              className={`${ui.btnSecondary} inline-flex`}
+            >
               Sign out
-            </Link>
+            </LogoutButton>
           </ModuleCard>
         </ModuleShell>
       );
@@ -69,9 +73,12 @@ export default async function DashboardAccessPage() {
             Assigned Training Sessions will appear here after the next Coach
             Session Assignment release.
           </p>
-          <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+          <LogoutButton
+            label="Sign out"
+            className={`${ui.btnSecondary} inline-flex`}
+          >
             Sign out
-          </Link>
+          </LogoutButton>
         </ModuleCard>
       </ModuleShell>
     );
@@ -88,9 +95,12 @@ export default async function DashboardAccessPage() {
           Your account does not have permission to open administrative Club
           modules.
         </p>
-        <Link href="/auth/logout" className={`${ui.btnSecondary} inline-flex`}>
+        <LogoutButton
+          label="Sign out"
+          className={`${ui.btnSecondary} inline-flex`}
+        >
           Sign out
-        </Link>
+        </LogoutButton>
       </ModuleCard>
     </ModuleShell>
   );
