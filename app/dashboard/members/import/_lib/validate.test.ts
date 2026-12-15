@@ -3,13 +3,27 @@
  */
 import assert from "node:assert/strict";
 
-import type { MappedImportValues } from "./types";
+import {
+  IMPORT_PRODUCTION_WRITES_ENABLED,
+  SCHEMA_UNSUPPORTED_FIELDS,
+  type MappedImportValues,
+} from "./types";
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
 import { hasBlockingErrors, validateMappedRow } from "./validate";
 
 function pass(label: string, fn: () => void) {
   fn();
   console.log(`PASS ${label}`);
 }
+
+pass("identity columns flag false keeps SCHEMA_UNSUPPORTED_FIELDS populated", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+  assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+  assert.deepEqual(
+    [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
+    ["address", "external_code", "gender", "oib"].sort()
+  );
+});
 
 function baseMapped(
   overrides: Partial<MappedImportValues> = {}
