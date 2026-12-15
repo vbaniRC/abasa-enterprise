@@ -104,6 +104,8 @@ describe("persist-members gate + payload shape", () => {
     assert.equal(payload.last_name, "Đurić");
     assert.equal(payload.address, "Čakovec, Kaštelanska 2");
     assert.equal(payload.email, null);
+    assert.equal(payload.family_contact_email, null);
+    assert.equal(payload.email_disposition, "none");
     assert.equal(payload.phone, null);
     assert.equal(payload.active, true);
     assert.deepEqual(Object.keys(payload).sort(), [
@@ -112,13 +114,71 @@ describe("persist-members gate + payload shape", () => {
       "club_id",
       "date_of_birth",
       "email",
+      "email_disposition",
       "external_code",
+      "family_contact_email",
       "first_name",
       "gender",
       "last_name",
       "oib",
       "phone",
     ]);
+  });
+
+  it("batch shared email → family_contact disposition on dry-run payloads", () => {
+    const shared = "parent.shared@example.test";
+    const rows = [
+      makeRow({
+        rowNumber: 1,
+        mapped: baseMapped({
+          email: shared,
+          first_name: "Ana",
+          last_name: "Sibling",
+          external_code: "S-1",
+          oib: "10000000001",
+        }),
+      }),
+      makeRow({
+        rowNumber: 2,
+        mapped: baseMapped({
+          email: shared,
+          first_name: "Marko",
+          last_name: "Sibling",
+          external_code: "S-2",
+          oib: "10000000002",
+        }),
+      }),
+      makeRow({
+        rowNumber: 3,
+        mapped: baseMapped({
+          email: "solo.member@example.test",
+          first_name: "Iva",
+          last_name: "Solo",
+          external_code: "S-3",
+          oib: "10000000003",
+        }),
+      }),
+    ];
+
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows,
+      mode: "dry_run",
+    });
+
+    assert.equal(result.persisted, false);
+    assert.equal(result.outcomes[0]?.payload?.email_disposition, "family_contact");
+    assert.equal(result.outcomes[0]?.payload?.email, null);
+    assert.equal(
+      result.outcomes[0]?.payload?.family_contact_email,
+      shared
+    );
+    assert.equal(result.outcomes[1]?.payload?.email_disposition, "family_contact");
+    assert.equal(result.outcomes[1]?.payload?.email, null);
+    assert.equal(result.outcomes[2]?.payload?.email_disposition, "member_email");
+    assert.equal(result.outcomes[2]?.payload?.email, "solo.member@example.test");
+    assert.equal(result.outcomes[2]?.payload?.family_contact_email, null);
+    assert.match(result.outcomes[0]?.detail ?? "", /not a silent discard/i);
   });
 
   it("persistImportMembersBatch dry-runs with persisted:false and would-be payloads", () => {
@@ -198,7 +258,7 @@ describe("unique constraint mapping (never strip email)", () => {
       message: "duplicate key value violates unique constraint",
     });
     assert.equal(email?.constraint, "email");
-    assert.match(email?.message ?? "", /blocker/i);
+    assert.match(email?.message ?? "", /members_email_key/i);
     assert.match(email?.message ?? "", /not stripped/i);
 
     const other = mapUniqueConstraintError({

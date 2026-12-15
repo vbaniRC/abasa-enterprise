@@ -59,7 +59,8 @@ pass("missing email is warning noting createMember limitation", () => {
   const emailIssue = r.issues.find((i) => i.code === "missing_email");
   assert.ok(emailIssue);
   assert.equal(emailIssue?.severity, "warning");
-  assert.match(emailIssue?.message ?? "", /email/i);
+  assert.match(emailIssue?.message ?? "", /disposition=none/i);
+  assert.match(emailIssue?.message ?? "", /createMember/i);
   assert.equal(hasBlockingErrors(r.issues), false);
 });
 

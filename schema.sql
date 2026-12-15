@@ -118,6 +118,10 @@ create table if not exists public.members (
   club_id uuid not null references public.club(id) on delete cascade,
   first_name text not null,
   last_name text not null,
+  -- Production may enforce members_email_key (global unique). Import 1.6 stores
+  -- shared family contacts on family_contact_email instead of silently NULLing
+  -- email — see docs/migrations/members-import-1-6-family-contact-email-draft.sql
+  -- (DO NOT APPLY until owner-approved; column not mirrored here until applied).
   email text,
   phone text,
   date_of_birth date,

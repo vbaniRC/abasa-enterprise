@@ -12,12 +12,17 @@
  * was flagged. UI and XLSX report consume these codes — do not invent new ones
  * outside Import 1.3/1.4 interface docs.
  *
+ * EMAIL (Import 1.6): production has members_email_key (global unique on
+ * members.email). Within-batch shared emails use family_contact disposition →
+ * members.family_contact_email (non-unique); never silently NULL email to
+ * bypass uniqueness. See IMPORT_1_6_INTERFACE.md + email-disposition.ts.
+ *
  * Source fields that remain unsupported for persistence (while the flag is
  * false) are retained on ImportRow as schemaUnsupported — never silently
  * discarded. public.parents has name/email/phone only (no club_id).
  *
  * PRODUCTION WRITES: gated off. See execute.ts / IMPORT_PRODUCTION_WRITES.
- * See: IMPORT_1_4_INTERFACE.md
+ * See: IMPORT_1_4_INTERFACE.md, IMPORT_1_6_INTERFACE.md
  */
 
 import {
@@ -225,6 +230,29 @@ export type ParentImportPlan = {
   willCreateAuthUser: false;
 };
 
+/**
+ * Import 1.6 — how a source email maps onto members columns.
+ * Preserve source email in reporting for every disposition (never silent discard).
+ */
+export type ImportEmailDisposition =
+  | "member_email" // unique in batch → members.email
+  | "family_contact" // shared in batch → members.family_contact_email; email null (explicit)
+  | "review" // ambiguous → do not auto-assign either column
+  | "none"; // no source email
+
+/** Per-row disposition report attached by the pipeline / persist planner. */
+export type ImportRowEmailDisposition = {
+  disposition: ImportEmailDisposition;
+  /** Trimmed source email string; null only when disposition is none. */
+  sourceEmail: string | null;
+  /** Normalized key used for within-batch sharing (lowercased). */
+  normalizedEmail: string | null;
+  /** How many batch rows share normalizedEmail (0 when none / empty). */
+  sharedBatchCount: number;
+  /** Explicit human-readable disposition note (no silent discard). */
+  reportNote: string;
+};
+
 export type ImportRow = {
   rowNumber: number;
   source: Record<string, ParsedImportCell>;
@@ -239,6 +267,8 @@ export type ImportRow = {
   selected: boolean;
   /** Import 1.3 explainable duplicate evidence (always set by pipeline). */
   duplicateTransparency?: DuplicateTransparency;
+  /** Import 1.6 email column disposition (set by pipeline / persist planner). */
+  emailDisposition?: ImportRowEmailDisposition;
 };
 
 export type ImportPreviewSummary = {
@@ -270,7 +300,10 @@ export type ImportMemberPersistPayload = {
   club_id: string;
   first_name: string;
   last_name: string;
+  /** Member own email only when email_disposition=member_email. */
   email: string | null;
+  /** Non-unique family/shared contact; requires draft column migration. */
+  family_contact_email: string | null;
   phone: string | null;
   date_of_birth: string | null;
   external_code: string | null;
@@ -278,6 +311,7 @@ export type ImportMemberPersistPayload = {
   gender: string | null;
   address: string | null;
   active: true;
+  email_disposition: ImportEmailDisposition;
 };
 
 /** Opaque import-run id for future idempotency (writes still disabled). */
@@ -295,9 +329,11 @@ export type PreflightRecheckResult = {
  * Execution always returns dry-run results unless explicitly overridden in
  * isolated synthetic tests (never against production).
  *
- * EMAIL: members_email_key is NOT in schema.sql / checked-in migrations.
- * If production still has a global unique email constraint, treat as a
- * reported blocker — never strip email to succeed (see persist-members.ts).
+ * EMAIL: production HAS members_email_key (global unique on members.email;
+ * owner-confirmed). Import uses email disposition so shared family contacts
+ * go to family_contact_email (non-unique) rather than silently NULLing
+ * members.email. Never drop members_email_key in this milestone.
+ * See email-disposition.ts + docs/migrations/members-import-1-6-family-contact-email-draft.sql.
  */
 export const IMPORT_PRODUCTION_WRITES_ENABLED = false;
 
