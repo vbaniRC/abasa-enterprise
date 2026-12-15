@@ -45,6 +45,15 @@ pass("LogoutButton prevents double-submit and shows generic failure only", () =>
   assert.doesNotMatch(logoutButton, /access_token|refresh_token|session\./i);
 });
 
+pass("LogoutButton closes mobile nav only after successful logout", () => {
+  const clickFn = logoutButton.slice(logoutButton.indexOf("const handleClick"));
+  const onNavigateIdx = clickFn.indexOf("onNavigate?.()");
+  const pushIdx = clickFn.indexOf('router.push("/auth/login")');
+  const failIdx = clickFn.indexOf("setError(GENERIC_ERROR)");
+  assert.ok(onNavigateIdx >= 0 && pushIdx > onNavigateIdx);
+  assert.ok(failIdx >= 0 && onNavigateIdx > failIdx);
+});
+
 pass("Sidebar logout no longer links to /auth/logout", () => {
   assert.match(sidebar, /from "@\/components\/LogoutButton"/);
   assert.match(sidebar, /item\.key === "logout"/);

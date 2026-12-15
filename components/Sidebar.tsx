@@ -169,21 +169,19 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
     };
   }, [isMobileOpen]);
 
-  const isSidebarHidden = isMobileViewport && !isMobileOpen;
-  const isExpanded = !isSidebarHidden && !isCollapsed;
+  const isExpanded = !isCollapsed;
   const triggerGlyph = isTriggerHovered
-    ? isSidebarHidden || isCollapsed
+    ? (!isMobileOpen && isMobileViewport) || isCollapsed
       ? ">"
       : "<"
     : "|";
 
-  const handleTriggerClick = () => {
-    if (isSidebarHidden) {
-      setIsMobileOpen(true);
-      setIsCollapsed(false);
-      return;
-    }
+  const handleOpenMobile = () => {
+    setIsMobileOpen(true);
+    setIsCollapsed(false);
+  };
 
+  const handleToggleCollapsed = () => {
     setIsCollapsed((current) => !current);
   };
 
@@ -193,10 +191,9 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
     }
   };
 
-  const triggerInteractionProps = {
+  const triggerHoverProps = {
     onBlur: () => setIsTriggerHovered(false),
     onFocus: () => setIsTriggerHovered(true),
-    onClick: handleTriggerClick,
     onMouseEnter: () => setIsTriggerHovered(true),
     onMouseLeave: () => setIsTriggerHovered(false),
   };
@@ -215,16 +212,22 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
         />
       ) : null}
 
-      {/* Mobile-only: keep an open control when the drawer is off-canvas */}
-      {isSidebarHidden ? (
+      {/*
+        Mobile open control uses CSS (lg:hidden) so it is available on first
+        paint before the viewport matchMedia effect runs. Do not gate it on
+        isMobileViewport — that caused a late-appearing opener while the
+        drawer was already off-canvas.
+      */}
+      {!isMobileOpen ? (
         <button
           type="button"
           aria-label="Expand sidebar"
           aria-expanded={false}
-          {...triggerInteractionProps}
+          {...triggerHoverProps}
+          onClick={handleOpenMobile}
           className={clsx(
             triggerSurfaceClassName,
-            "fixed left-0 top-1/2 z-[60] -translate-y-1/2 rounded-r-md border-l-0"
+            "fixed left-0 top-1/2 z-[60] -translate-y-1/2 rounded-r-md border-l-0 lg:hidden"
           )}
         >
           <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
@@ -296,21 +299,24 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
           )}
         </nav>
 
-        {/* Desktop / visible drawer: compact control on the sidebar’s right edge */}
-        {!isSidebarHidden ? (
-          <button
-            type="button"
-            aria-label={isExpanded ? "Collapse sidebar" : "Expand sidebar"}
-            aria-expanded={isExpanded}
-            {...triggerInteractionProps}
-            className={clsx(
-              triggerSurfaceClassName,
-              "absolute right-0 top-1/2 z-10 -translate-y-1/2 translate-x-1/2 rounded-md"
-            )}
-          >
-            <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
-          </button>
-        ) : null}
+        {/*
+          Right-edge collapse control: always on desktop (lg+). On mobile it is
+          only useful while the drawer is open (aside on-screen).
+        */}
+        <button
+          type="button"
+          aria-label={isExpanded ? "Collapse sidebar" : "Expand sidebar"}
+          aria-expanded={isExpanded}
+          {...triggerHoverProps}
+          onClick={handleToggleCollapsed}
+          className={clsx(
+            triggerSurfaceClassName,
+            "absolute right-0 top-1/2 z-10 -translate-y-1/2 translate-x-1/2 rounded-md",
+            !isMobileOpen && "max-lg:hidden"
+          )}
+        >
+          <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
+        </button>
       </aside>
     </>
   );

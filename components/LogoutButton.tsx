@@ -35,7 +35,6 @@ export default function LogoutButton({
 
     setPending(true);
     setError(null);
-    onNavigate?.();
 
     try {
       const response = await fetch("/api/auth/logout", {
@@ -49,6 +48,9 @@ export default function LogoutButton({
         return;
       }
 
+      // Close the mobile drawer only after logout succeeds so failure
+      // messages stay visible while the session is still active.
+      onNavigate?.();
       router.push("/auth/login");
       router.refresh();
     } catch {

@@ -12,7 +12,10 @@ function pass(label: string, fn: () => void) {
 pass("exposes Collapse and Expand sidebar aria-labels", () => {
   assert.match(source, /"Collapse sidebar"/);
   assert.match(source, /"Expand sidebar"/);
-  assert.match(source, /aria-label=\{isExpanded \? "Collapse sidebar" : "Expand sidebar"\}/);
+  assert.match(
+    source,
+    /aria-label=\{isExpanded \? "Collapse sidebar" : "Expand sidebar"\}/
+  );
   assert.match(source, /aria-label="Expand sidebar"/);
 });
 
@@ -27,24 +30,30 @@ pass("primary desktop toggle is a button on the aside right edge", () => {
 });
 
 pass("primary desktop toggle is not fixed left-0", () => {
-  // Mobile-only open control may use fixed left-0 when the drawer is hidden;
-  // the aside-attached primary toggle must not.
-  const asideToggleMatch = source.match(
-    /\{!isSidebarHidden \? \([\s\S]*?<button[\s\S]*?className=\{clsx\([\s\S]*?\)\}[\s\S]*?<\/button>[\s\S]*?\) : null\}/
+  const rightToggle = source.match(
+    /Right-edge collapse control[\s\S]*?<button[\s\S]*?<\/button>/
   );
-  assert.ok(asideToggleMatch, "expected aside-attached collapse control");
-  assert.doesNotMatch(asideToggleMatch[0], /fixed left-0/);
-  assert.match(asideToggleMatch[0], /absolute right-0/);
+  assert.ok(rightToggle, "expected aside-attached collapse control");
+  assert.doesNotMatch(rightToggle[0], /fixed left-0/);
+  assert.match(rightToggle[0], /absolute right-0/);
 });
 
-pass("mobile hidden state keeps a fixed left-edge Expand control", () => {
-  assert.match(source, /isSidebarHidden \? \(/);
+pass("mobile open control is CSS-gated for first paint", () => {
+  // Must not wait on isMobileViewport / isSidebarHidden before showing opener.
+  assert.match(source, /!isMobileOpen \? \(/);
   assert.match(source, /fixed left-0 top-1\/2 z-\[60\]/);
-  assert.match(source, /Mobile-only: keep an open control when the drawer is off-canvas/);
+  assert.match(source, /lg:hidden/);
+  assert.doesNotMatch(
+    source,
+    /isSidebarHidden \? \([\s\S]*fixed left-0/
+  );
+  assert.match(
+    source,
+    /before the viewport matchMedia effect runs/
+  );
 });
 
 pass("collapse controls stay below Club Information modal stacking", () => {
-  // Item tooltips may use z-[80]; collapse controls must stay lower.
   assert.match(source, /fixed left-0 top-1\/2 z-\[60\]/);
   assert.match(source, /absolute right-0 top-1\/2 z-10/);
   assert.doesNotMatch(
