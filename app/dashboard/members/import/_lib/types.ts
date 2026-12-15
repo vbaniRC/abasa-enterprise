@@ -1,14 +1,13 @@
 /**
- * Members Import 1.0 — shared contracts for Agents 1–6.
+ * Members Import 1.2 — shared contracts for Agents 1–6.
  *
- * SCHEMA LIMITATIONS (until owner applies members identity migration AND
- * MEMBERS_IDENTITY_COLUMNS_ENABLED is flipped):
- * - public.members today: first_name, last_name, email, phone, date_of_birth,
- *   active, photo_path, club_id — NOT oib, gender, address, or external code.
- * - public.parents has name/email/phone only (no club_id).
+ * IDENTITY COLUMNS: public.members now includes oib and external_code (plus
+ * gender/address behind MEMBERS_IDENTITY_COLUMNS_ENABLED). Duplicate matching
+ * uses oib / external_code when present; see duplicates.ts.
  *
- * Source fields without a destination column are retained on ImportRow for
- * preview/report and marked as schemaUnsupported — never silently discarded.
+ * Source fields that remain unsupported for persistence (while the flag is
+ * false) are retained on ImportRow as schemaUnsupported — never silently
+ * discarded. public.parents has name/email/phone only (no club_id).
  *
  * PRODUCTION WRITES: gated off. See execute.ts / IMPORT_PRODUCTION_WRITES.
  * Staged rollout: docs/migrations/members-schema-extension-1-1-app-compat.md
@@ -127,6 +126,9 @@ export type ExistingMemberMatch = {
   email: string | null;
   phone: string | null;
   date_of_birth: string | null;
+  /** Optional when roster load / within-file peers include identity columns. */
+  oib?: string | null;
+  external_code?: string | null;
   matchReasons: string[];
 };
 

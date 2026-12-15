@@ -10,6 +10,7 @@ import {
   classifyImportRows,
   normalizeDob,
   normalizeEmail,
+  normalizeExternalCode,
   normalizePhone,
   unavailableUpdateAction,
   type ExistingMemberCandidate,
@@ -39,6 +40,11 @@ function mapped(
   };
 }
 
+/** Synthetic valid OIB (checksum OK). */
+const SYNTHETIC_VALID_OIB = "12345678903";
+/** Leading-zero OIB preserved as text (checksum OK). */
+const SYNTHETIC_LEADING_ZERO_OIB = "00000000001";
+
 const existingAna: ExistingMemberCandidate = {
   id: 101,
   first_name: "Ana",
@@ -46,6 +52,8 @@ const existingAna: ExistingMemberCandidate = {
   email: "parent.ana@example.test",
   phone: "0911112222",
   date_of_birth: "2012-03-15",
+  oib: SYNTHETIC_VALID_OIB,
+  external_code: "M-1001",
 };
 
 const existingIvan: ExistingMemberCandidate = {
@@ -55,6 +63,8 @@ const existingIvan: ExistingMemberCandidate = {
   email: "ivan.kovac@example.test",
   phone: "+38598123456",
   date_of_birth: "2010-07-01",
+  oib: null,
+  external_code: "M-2002",
 };
 
 const existingAnaSiblingEmail: ExistingMemberCandidate = {
@@ -64,14 +74,29 @@ const existingAnaSiblingEmail: ExistingMemberCandidate = {
   email: "parent.ana@example.test",
   phone: "0990001111",
   date_of_birth: "2014-01-20",
+  oib: null,
+  external_code: null,
 };
 
-pass("normalize helpers: dob, email, phone", () => {
+const existingLeadingZeroOib: ExistingMemberCandidate = {
+  id: 404,
+  first_name: "Luka",
+  last_name: "Babić",
+  email: null,
+  phone: null,
+  date_of_birth: "2011-05-05",
+  oib: SYNTHETIC_LEADING_ZERO_OIB,
+  external_code: null,
+};
+
+pass("normalize helpers: dob, email, phone, external_code", () => {
   assert.equal(normalizeDob("15.03.2012"), "2012-03-15");
   assert.equal(normalizeDob("2012-03-15"), "2012-03-15");
   assert.equal(normalizeEmail("  Parent.Ana@Example.TEST "), "parent.ana@example.test");
   assert.equal(normalizePhone("+385 91 111 2222"), "911112222");
   assert.equal(normalizePhone("091 111 2222"), "911112222");
+  assert.equal(normalizeExternalCode("  M-1001  "), "M-1001");
+  assert.equal(normalizeExternalCode("   "), null);
 });
 
 pass("INVALID when validation errors present", () => {
@@ -91,7 +116,166 @@ pass("INVALID when validation errors present", () => {
   assert.equal(result.plannedAction, "skip");
 });
 
-pass("warnings alone do not invalidate", () => {
+pass("valid OIB match → EXACT_MATCH (review_existing, never auto-update)", () => {
+  const result = classifyDuplicate(
+    mapped({
+      first_name: "Different",
+      last_name: "Name",
+      oib: SYNTHETIC_VALID_OIB,
+      date_of_birth: "1999-01-01",
+    }),
+    [existingAna, existingIvan]
+  );
+  assert.equal(result.class, "EXACT_MATCH");
+  assert.equal(result.plannedAction, "review_existing");
+  assert.equal(result.matches.length, 1);
+  assert.equal(result.matches[0].id, existingAna.id);
+  assert.ok(result.matches[0].matchReasons.includes("oib"));
+  assert.equal(result.matches[0].oib, SYNTHETIC_VALID_OIB);
+});
+
+pass("leading-zero OIB preserved and matched as string", () => {
+  const result = classifyDuplicate(
+    mapped({
+      first_name: "X",
+      last_name: "Y",
+      oib: "000 000 000 01",
+    }),
+    [existingLeadingZeroOib]
+  );
+  assert.equal(result.class, "EXACT_MATCH");
+  assert.equal(result.matches[0].id, existingLeadingZeroOib.id);
+  assert.equal(result.matches[0].oib, SYNTHETIC_LEADING_ZERO_OIB);
+});
+
+pass("duplicate OIB within file → POSSIBLE_DUPLICATE", () => {
+  const rows = [
+    {
+      ...mapped({
+        first_name: "Ana",
+        last_name: "One",
+        oib: SYNTHETIC_VALID_OIB,
+      }),
+      rowNumber: 2,
+    },
+    {
+      ...mapped({
+        first_name: "Ana",
+        last_name: "Two",
+        oib: "123 456 789 03",
+      }),
+      rowNumber: 3,
+    },
+  ];
+  const results = classifyImportRows(rows, []);
+  assert.equal(results[0].class, "POSSIBLE_DUPLICATE");
+  assert.equal(results[1].class, "POSSIBLE_DUPLICATE");
+  assert.ok(
+    results[0].matches.some((m) => m.matchReasons.includes("within_file_oib"))
+  );
+});
+
+pass("external_code match → EXACT_MATCH (case-sensitive / trim-equal)", () => {
+  const result = classifyDuplicate(
+    mapped({
+      first_name: "Someone",
+      last_name: "Else",
+      external_code: "  M-2002  ",
+    }),
+    [existingAna, existingIvan]
+  );
+  assert.equal(result.class, "EXACT_MATCH");
+  assert.equal(result.plannedAction, "review_existing");
+  assert.equal(result.matches[0].id, existingIvan.id);
+  assert.ok(result.matches[0].matchReasons.includes("external_code"));
+
+  const caseMismatch = classifyDuplicate(
+    mapped({
+      first_name: "Someone",
+      last_name: "Else",
+      external_code: "m-2002",
+    }),
+    [existingIvan]
+  );
+  assert.equal(caseMismatch.class, "NEW");
+});
+
+pass("OIB matches A but name+DOB strongly match B → NEEDS_REVIEW", () => {
+  const memberB: ExistingMemberCandidate = {
+    id: 505,
+    first_name: "Petra",
+    last_name: "Novak",
+    email: null,
+    phone: null,
+    date_of_birth: "2015-05-05",
+    oib: null,
+    external_code: null,
+  };
+
+  const result = classifyDuplicate(
+    mapped({
+      first_name: "Petra",
+      last_name: "Novak",
+      date_of_birth: "2015-05-05",
+      oib: SYNTHETIC_VALID_OIB,
+    }),
+    [existingAna, memberB]
+  );
+  assert.equal(result.class, "NEEDS_REVIEW");
+  assert.ok(result.matches.some((m) => m.id === existingAna.id));
+  assert.ok(result.matches.some((m) => m.id === memberB.id));
+  assert.equal(result.plannedAction, "review_existing");
+});
+
+pass("name-only is never EXACT_MATCH / never definitive", () => {
+  const result = classifyDuplicate(
+    mapped({ first_name: "Ana", last_name: "Horvat" }),
+    [existingAna]
+  );
+  assert.equal(result.class, "NEW");
+  assert.equal(result.plannedAction, "import_as_new");
+  assert.equal(result.matches.length, 0);
+});
+
+pass("missing OIB falls back to name+DOB EXACT_MATCH", () => {
+  const memberNoOib: ExistingMemberCandidate = {
+    ...existingAna,
+    id: 606,
+    oib: null,
+    external_code: null,
+  };
+  const result = classifyDuplicate(
+    mapped({
+      first_name: "Ana",
+      last_name: "Horvat",
+      date_of_birth: "15.03.2012",
+      email: "different@example.test",
+      oib: null,
+      external_code: null,
+    }),
+    [memberNoOib]
+  );
+  assert.equal(result.class, "EXACT_MATCH");
+  assert.equal(result.plannedAction, "review_existing");
+  assert.ok(result.matches[0].matchReasons.includes("date_of_birth"));
+  assert.ok(!result.matches[0].matchReasons.includes("oib"));
+});
+
+pass("shared email alone never EXACT_MATCH", () => {
+  const emailOnlySibling = classifyDuplicate(
+    mapped({
+      first_name: "Petra",
+      last_name: "Novak",
+      email: "parent.ana@example.test",
+      date_of_birth: "2015-05-05",
+    }),
+    [existingAna, existingAnaSiblingEmail]
+  );
+  assert.equal(emailOnlySibling.class, "NEW");
+  assert.equal(emailOnlySibling.matches.length, 0);
+});
+
+pass("warnings alone do not invalidate; name+dob EXACT_MATCH", () => {
   const issues: ValidationIssue[] = [
     {
       field: "phone",
@@ -106,41 +290,14 @@ pass("warnings alone do not invalidate", () => {
         first_name: "Ana",
         last_name: "Horvat",
         date_of_birth: "2012-03-15",
+        oib: null,
+        external_code: null,
       }),
       issues,
     },
-    [existingAna]
+    [{ ...existingAna, oib: null, external_code: null }]
   );
   assert.equal(result.class, "EXACT_MATCH");
-});
-
-pass("EXACT_MATCH on first+last+dob (email alone is not exact)", () => {
-  const exact = classifyDuplicate(
-    mapped({
-      first_name: "Ana",
-      last_name: "Horvat",
-      date_of_birth: "15.03.2012",
-      email: "different@example.test",
-    }),
-    [existingAna]
-  );
-  assert.equal(exact.class, "EXACT_MATCH");
-  assert.equal(exact.plannedAction, "review_existing");
-  assert.equal(exact.matches.length, 1);
-  assert.ok(exact.matches[0].matchReasons.includes("date_of_birth"));
-
-  // Shared parent email + different child name must not be EXACT_MATCH.
-  const emailOnlySibling = classifyDuplicate(
-    mapped({
-      first_name: "Petra",
-      last_name: "Novak",
-      email: "parent.ana@example.test",
-      date_of_birth: "2015-05-05",
-    }),
-    [existingAna, existingAnaSiblingEmail]
-  );
-  assert.equal(emailOnlySibling.class, "NEW");
-  assert.equal(emailOnlySibling.matches.length, 0);
 });
 
 pass("POSSIBLE_DUPLICATE when name + email soft-match (no dob)", () => {
@@ -149,8 +306,10 @@ pass("POSSIBLE_DUPLICATE when name + email soft-match (no dob)", () => {
       first_name: "ana",
       last_name: "HORVAT",
       email: "PARENT.ANA@example.test",
+      oib: null,
+      external_code: null,
     }),
-    [existingAna]
+    [{ ...existingAna, oib: null, external_code: null }]
   );
   assert.equal(result.class, "POSSIBLE_DUPLICATE");
   assert.equal(result.plannedAction, "review_existing");
@@ -163,49 +322,27 @@ pass("POSSIBLE_DUPLICATE when name + phone soft-match", () => {
       first_name: "Ivan",
       last_name: "Kovač",
       phone: "098 123 456",
+      oib: null,
+      external_code: null,
     }),
-    [existingIvan]
+    [{ ...existingIvan, oib: null, external_code: null }]
   );
   assert.equal(result.class, "POSSIBLE_DUPLICATE");
   assert.ok(result.matches[0].matchReasons.includes("phone"));
 });
 
-pass("NEW when only name matches with no dob/email/phone signal", () => {
-  const result = classifyDuplicate(
-    mapped({
-      first_name: "Ana",
-      last_name: "Horvat",
-      phone: "0919998877",
-      email: "other@example.test",
-      date_of_birth: "2000-01-01",
-    }),
-    [existingAna]
-  );
-  // Name matches but dob/email/phone all disagree → no soft signal retained.
-  // score requires at least one soft match field equality.
-  assert.equal(result.class, "NEW");
-});
-
-pass("name-only with empty contact fields is NEW", () => {
-  const result = classifyDuplicate(
-    mapped({ first_name: "Ana", last_name: "Horvat" }),
-    [existingAna]
-  );
-  assert.equal(result.class, "NEW");
-  assert.equal(result.plannedAction, "import_as_new");
-});
-
 pass("NEEDS_REVIEW when soft signals point at different members", () => {
   const conflictTarget: ExistingMemberCandidate = {
-    id: 404,
+    id: 707,
     first_name: "Ana",
     last_name: "Horvat",
     email: "ana.unique@example.test",
     phone: "0911112222",
     date_of_birth: "1999-12-31",
+    oib: null,
+    external_code: null,
   };
 
-  // Name matches both; dob matches Ana(101), phone matches conflictTarget(404).
   const result = classifyDuplicate(
     mapped({
       first_name: "Ana",
@@ -213,8 +350,10 @@ pass("NEEDS_REVIEW when soft signals point at different members", () => {
       date_of_birth: "2012-03-15",
       phone: "091 111 2222",
       email: "ana.unique@example.test",
+      oib: null,
+      external_code: null,
     }),
-    [existingAna, conflictTarget]
+    [{ ...existingAna, oib: null, external_code: null }, conflictTarget]
   );
   assert.equal(result.class, "NEEDS_REVIEW");
   assert.ok(result.matches.length >= 2);
@@ -224,7 +363,9 @@ pass("NEEDS_REVIEW when soft signals point at different members", () => {
 pass("NEEDS_REVIEW when multiple exact name+dob members exist", () => {
   const twin: ExistingMemberCandidate = {
     ...existingAna,
-    id: 505,
+    id: 808,
+    oib: null,
+    external_code: null,
     email: "other-parent@example.test",
     phone: "0910000000",
   };
@@ -233,8 +374,10 @@ pass("NEEDS_REVIEW when multiple exact name+dob members exist", () => {
       first_name: "Ana",
       last_name: "Horvat",
       date_of_birth: "2012-03-15",
+      oib: null,
+      external_code: null,
     }),
-    [existingAna, twin]
+    [{ ...existingAna, oib: null, external_code: null }, twin]
   );
   assert.equal(result.class, "NEEDS_REVIEW");
 });
@@ -269,7 +412,6 @@ pass("classifyImportRows flags within-file name+dob duplicates", () => {
     },
   ];
 
-  // Empty club roster → within-file only for Ana rows.
   const results = classifyImportRows(rows, []);
   assert.equal(results[0].class, "POSSIBLE_DUPLICATE");
   assert.equal(results[1].class, "POSSIBLE_DUPLICATE");
@@ -277,6 +419,34 @@ pass("classifyImportRows flags within-file name+dob duplicates", () => {
     results[0].matches.some((m) => m.matchReasons.includes("within_file_name_dob"))
   );
   assert.equal(results[2].class, "NEW");
+});
+
+pass("within-file external_code duplicates", () => {
+  const rows = [
+    {
+      ...mapped({
+        first_name: "A",
+        last_name: "One",
+        external_code: "CODE-9",
+      }),
+      rowNumber: 2,
+    },
+    {
+      ...mapped({
+        first_name: "B",
+        last_name: "Two",
+        external_code: " CODE-9 ",
+      }),
+      rowNumber: 3,
+    },
+  ];
+  const results = classifyImportRows(rows, []);
+  assert.equal(results[0].class, "POSSIBLE_DUPLICATE");
+  assert.ok(
+    results[0].matches.some((m) =>
+      m.matchReasons.includes("within_file_external_code")
+    )
+  );
 });
 
 pass("within-file does not override INVALID", () => {
@@ -315,6 +485,8 @@ pass("EXACT_MATCH against DB becomes POSSIBLE_DUPLICATE when also in-file dup", 
         first_name: "Ana",
         last_name: "Horvat",
         date_of_birth: "2012-03-15",
+        oib: null,
+        external_code: null,
       }),
       rowNumber: 1,
     },
@@ -323,11 +495,15 @@ pass("EXACT_MATCH against DB becomes POSSIBLE_DUPLICATE when also in-file dup", 
         first_name: "Ana",
         last_name: "Horvat",
         date_of_birth: "2012-03-15",
+        oib: null,
+        external_code: null,
       }),
       rowNumber: 2,
     },
   ];
-  const results = classifyImportRows(rows, [existingAna]);
+  const results = classifyImportRows(rows, [
+    { ...existingAna, oib: null, external_code: null },
+  ]);
   assert.equal(results[0].class, "POSSIBLE_DUPLICATE");
   assert.equal(results[1].class, "POSSIBLE_DUPLICATE");
   assert.ok(results[0].matches.some((m) => m.id === existingAna.id));
@@ -337,30 +513,9 @@ pass("update existing is explicitly unavailable for MVP", () => {
   assert.equal(unavailableUpdateAction(), "update_existing_unavailable");
 });
 
-pass("oib / external_code are ignored for matching (schema limitation)", () => {
-  const withCodes = classifyDuplicate(
-    mapped({
-      first_name: "Zoran",
-      last_name: "Babić",
-      oib: "00000000000",
-      external_code: "1001",
-      email: null,
-      phone: null,
-      date_of_birth: null,
-    }),
-    [
-      {
-        id: 999,
-        first_name: "Other",
-        last_name: "Person",
-        email: null,
-        phone: null,
-        date_of_birth: null,
-        // If oib were matchable these would collide — they must not.
-      },
-    ]
-  );
-  assert.equal(withCodes.class, "NEW");
+pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", async () => {
+  const { IMPORT_PRODUCTION_WRITES_ENABLED } = await import("./types");
+  assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
 });
 
 console.log("\nAll duplicate classification tests passed.");

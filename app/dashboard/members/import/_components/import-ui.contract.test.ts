@@ -48,6 +48,7 @@ pass("wizard owns upload→mapping→preview→confirm→result flow", () => {
   assert.match(wizard, /parseImportFile/);
   assert.match(wizard, /suggestColumnMapping/);
   assert.match(wizard, /buildImportRows/);
+  assert.match(wizard, /loadImportExistingMembers/);
   assert.match(wizard, /executeMemberImportDryRun/);
   assert.match(wizard, /Explicit user action only — no auto-import/);
 });
