@@ -1,6 +1,6 @@
 /**
- * Members Import 1.3 — UI pipeline composing parse → validate → duplicates
- * (with MatchEvidence transparency) → parents → dry-run.
+ * Members Import 1.6 — UI pipeline composing parse → validate → duplicates
+ * (with MatchEvidence transparency) → email disposition → parents → dry-run.
  *
  * Production writes remain gated off (executeMemberImport dry-run only).
  */
@@ -13,17 +13,19 @@ import {
   classifyImportRows as classifyDuplicateRows,
   type ExistingMemberCandidate,
 } from "./duplicates";
-import { executeMemberImport } from "./execute";
+import {
+  classifyEmailDispositions,
+  emailDispositionIssues,
+  toRowEmailDisposition,
+} from "./email-disposition";
 import { planParentImport } from "./parents";
 import {
   parseImportFile as parseImportBuffer,
   isAllowedImportMime,
 } from "./parse";
 import {
-  IMPORT_PRODUCTION_WRITES_ENABLED,
   SCHEMA_UNSUPPORTED_FIELDS,
   type ColumnMapping,
-  type ImportExecutionResult,
   type ImportPreviewSummary,
   type ImportRow,
   type ImportTargetField,
@@ -113,11 +115,6 @@ export function buildImportRows(
   const prepared = sheet.rows.map((source, index) => {
     const mapped = applyColumnMapping(source, mapping);
     const validation = validateMappedRow(mapped);
-    const parentPlan = planParentImport(
-      mapped.parent_names_raw,
-      mapped.email,
-      mapped.phone
-    );
     const schemaUnsupported = SCHEMA_UNSUPPORTED_FIELDS.filter((field) =>
       Boolean(mapped[field])
     ) as ImportRow["schemaUnsupported"];
@@ -131,13 +128,44 @@ export function buildImportRows(
       source,
       mapped,
       issues: validation.issues,
-      parentPlan,
       schemaUnsupported,
     };
   });
 
-  const classifications = classifyDuplicateRows(
+  const emailDispositions = classifyEmailDispositions(
     prepared.map((entry) => ({
+      rowNumber: entry.rowNumber,
+      email: entry.mapped.email,
+    }))
+  );
+
+  const withParents = prepared.map((entry, index) => {
+    const assignment = emailDispositions[index]!;
+    const familyContactHint =
+      assignment.disposition === "family_contact"
+        ? assignment.normalizedEmail
+        : null;
+    const parentPlan = planParentImport(
+      entry.mapped.parent_names_raw,
+      entry.mapped.email,
+      entry.mapped.phone,
+      { familyContactHint }
+    );
+    const issues = [
+      ...entry.issues,
+      ...emailDispositionIssues(assignment),
+    ];
+
+    return {
+      ...entry,
+      issues,
+      parentPlan,
+      emailDisposition: toRowEmailDisposition(assignment),
+    };
+  });
+
+  const classifications = classifyDuplicateRows(
+    withParents.map((entry) => ({
       ...entry.mapped,
       issues: entry.issues,
       rowNumber: entry.rowNumber,
@@ -145,7 +173,7 @@ export function buildImportRows(
     existingMembers
   );
 
-  return prepared.map((entry, index) => {
+  return withParents.map((entry, index) => {
     const classification = classifications[index]!;
     const hasError = entry.issues.some((i) => i.severity === "error");
     const plannedAction = classification.plannedAction;
@@ -166,6 +194,7 @@ export function buildImportRows(
       schemaUnsupported: entry.schemaUnsupported,
       selected,
       duplicateTransparency: classification.transparency,
+      emailDisposition: entry.emailDisposition,
     };
   });
 }
@@ -193,6 +222,14 @@ export function classifyImportRows(
   };
   // Prefer direct composition when rows are already mapped.
   void sheetLike;
+
+  const emailDispositions = classifyEmailDispositions(
+    mappedRows.map((entry) => ({
+      rowNumber: entry.rowNumber,
+      email: entry.mapped.email,
+    }))
+  );
+
   const classifications = classifyDuplicateRows(
     mappedRows.map((entry) => ({
       ...entry.mapped,
@@ -204,7 +241,12 @@ export function classifyImportRows(
 
   return mappedRows.map((entry, index) => {
     const classification = classifications[index]!;
-    const hasError = entry.issues.some((i) => i.severity === "error");
+    const assignment = emailDispositions[index]!;
+    const issues = [
+      ...entry.issues,
+      ...emailDispositionIssues(assignment),
+    ];
+    const hasError = issues.some((i) => i.severity === "error");
     const plannedAction = classification.plannedAction;
     const selected =
       plannedAction === "import_as_new" &&
@@ -215,7 +257,7 @@ export function classifyImportRows(
       rowNumber: entry.rowNumber,
       source: entry.source,
       mapped: entry.mapped,
-      issues: entry.issues,
+      issues,
       duplicateClass: classification.class,
       matches: classification.matches,
       plannedAction,
@@ -223,6 +265,7 @@ export function classifyImportRows(
       schemaUnsupported: entry.schemaUnsupported,
       selected,
       duplicateTransparency: classification.transparency,
+      emailDisposition: toRowEmailDisposition(assignment),
     };
   });
 }
@@ -285,19 +328,7 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
   };
 }
 
-/**
- * Client-side dry-run using the secure execute layer (never persists).
- */
-export function executeMemberImportDryRun(
-  rows: ImportRow[],
-  clubId = "ui-dry-run"
-): ImportExecutionResult {
-  void IMPORT_PRODUCTION_WRITES_ENABLED;
-  return executeMemberImport({
-    clubId,
-    rows,
-    mode: "dry_run",
-  });
-}
+// Dry-run execution stays in execute.ts / import-actions (server) so this
+// module does not pull node:crypto into the ImportWizard client bundle.
 
 export { TARGET_FIELDS };

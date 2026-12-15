@@ -1,5 +1,5 @@
 /**
- * Synthetic tests for Members Import 1.4 idempotency helpers.
+ * Synthetic tests for Members Import 1.6 idempotency helpers.
  * Run: npx --yes tsx --test app/dashboard/members/import/_lib/idempotency.test.ts
  *
  * Pure functions only — no DB writes. Synthetic data only.
@@ -8,11 +8,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  IMPORT_MEMBERS_BATCH_MAX_ROWS,
+  buildCanonicalImportBatchDocument,
   buildImportPayloadFingerprint,
   createImportRunId,
   createImportRunIdentity,
+  isImportFingerprintMismatch,
   isSameImportRunAttempt,
   isValidImportRunId,
+  normalizeImportBatchFingerprintRow,
+  recomputeImportBatchFingerprint,
+  toPostgresJsonbText,
+  verifyImportBatchFingerprint,
 } from "./idempotency";
 import { IMPORT_PRODUCTION_WRITES_ENABLED } from "./types";
 
@@ -49,7 +56,7 @@ describe("isValidImportRunId", () => {
   });
 });
 
-describe("buildImportPayloadFingerprint", () => {
+describe("buildImportPayloadFingerprint (legacy 1.4)", () => {
   it("is stable for the same canonical input (order-independent rows)", () => {
     const base = {
       clubId: "11111111-1111-4111-8111-111111111111",
@@ -95,6 +102,122 @@ describe("buildImportPayloadFingerprint", () => {
   });
 });
 
+describe("1.6 canonical batch fingerprint (server recompute)", () => {
+  const clubId = "11111111-1111-4111-8111-111111111111";
+
+  const sampleRows = [
+    {
+      row_number: 2,
+      first_name: "Ana",
+      last_name: "Horvat",
+      email: "Ana@Example.TEST",
+      family_contact_email: null,
+      phone: null,
+      date_of_birth: "2012-03-15",
+      external_code: "M-1001",
+      oib: "12345678903",
+      gender: "F",
+      address: null,
+    },
+    {
+      row_number: 1,
+      first_name: "Šime",
+      last_name: "Đurić",
+      email: null,
+      family_contact_email: " family@example.test ",
+      phone: "+38591",
+      date_of_birth: null,
+      external_code: "  ",
+      oib: null,
+      gender: null,
+      address: "Zagreb",
+    },
+  ];
+
+  it("documents IMPORT_MEMBERS_BATCH_MAX_ROWS = 500", () => {
+    assert.equal(IMPORT_MEMBERS_BATCH_MAX_ROWS, 500);
+  });
+
+  it("normalizes blanks to null and lowercases emails", () => {
+    const normalized = normalizeImportBatchFingerprintRow(sampleRows[1]!);
+    assert.equal(normalized.external_code, null);
+    assert.equal(normalized.email, null);
+    assert.equal(normalized.family_contact_email, "family@example.test");
+    assert.equal(normalized.first_name, "Šime");
+  });
+
+  it("toPostgresJsonbText uses jsonb length-then-bytes key order", () => {
+    assert.equal(toPostgresJsonbText(null), "null");
+    // Same length → byte order (a before b).
+    assert.equal(toPostgresJsonbText({ b: 1, a: null }), '{"a": null, "b": 1}');
+    // Shorter keys first (matches Postgres jsonb::text).
+    assert.equal(
+      toPostgresJsonbText({ aa: 1, b: 2, ccc: 3 }),
+      '{"b": 2, "aa": 1, "ccc": 3}'
+    );
+    assert.equal(
+      toPostgresJsonbText({ clubId: "x", rows: [], v: 1 }),
+      '{"v": 1, "rows": [], "clubId": "x"}'
+    );
+    assert.equal(toPostgresJsonbText([2, 1]), "[2, 1]");
+  });
+
+  it("recompute is stable regardless of input row order", () => {
+    const a = recomputeImportBatchFingerprint({ clubId, rows: sampleRows });
+    const b = recomputeImportBatchFingerprint({
+      clubId,
+      rows: [...sampleRows].reverse(),
+    });
+    assert.equal(a, b);
+    assert.match(a, /^[0-9a-f]{64}$/);
+  });
+
+  it("recompute changes when payload identity changes", () => {
+    const a = recomputeImportBatchFingerprint({ clubId, rows: sampleRows });
+    const b = recomputeImportBatchFingerprint({
+      clubId,
+      rows: [
+        {
+          ...sampleRows[0]!,
+          email: "other@example.test",
+        },
+        sampleRows[1]!,
+      ],
+    });
+    assert.notEqual(a, b);
+  });
+
+  it("verifyImportBatchFingerprint accepts matching client digest", () => {
+    const fingerprint = recomputeImportBatchFingerprint({
+      clubId,
+      rows: sampleRows,
+    });
+    const ok = verifyImportBatchFingerprint({
+      clubId,
+      rows: sampleRows,
+      clientFingerprint: fingerprint.toUpperCase(),
+    });
+    assert.equal(ok.ok, true);
+  });
+
+  it("verifyImportBatchFingerprint rejects mismatch", () => {
+    const result = verifyImportBatchFingerprint({
+      clubId,
+      rows: sampleRows,
+      clientFingerprint: "0".repeat(64),
+    });
+    assert.equal(result.ok, false);
+  });
+
+  it("canonical document includes v:1 and sorted rows", () => {
+    const doc = buildCanonicalImportBatchDocument({ clubId, rows: sampleRows });
+    assert.equal(doc.v, 1);
+    assert.equal(doc.clubId, clubId);
+    assert.equal(doc.rows[0]!.row_number, 1);
+    assert.equal(doc.rows[1]!.row_number, 2);
+  });
+});
+
 describe("createImportRunIdentity + isSameImportRunAttempt", () => {
   it("reuses provided runId and attaches fingerprint", () => {
     const runId = createImportRunId();
@@ -112,6 +235,46 @@ describe("createImportRunIdentity + isSameImportRunAttempt", () => {
     assert.equal(identity.clubId, clubId);
     assert.equal(typeof identity.payloadFingerprint, "string");
     assert.equal(identity.payloadFingerprint?.length, 64);
+  });
+
+  it("prefers batchRows fingerprint when provided", () => {
+    const clubId = "22222222-2222-4222-8222-222222222222";
+    const identity = createImportRunIdentity({
+      clubId,
+      batchRows: [
+        {
+          row_number: 1,
+          first_name: "A",
+          last_name: "B",
+          email: null,
+          phone: null,
+          date_of_birth: null,
+          external_code: null,
+          oib: null,
+          gender: null,
+          address: null,
+        },
+      ],
+      fingerprintInput: { clubId, eligibleRowNumbers: [99] },
+    });
+    const expected = recomputeImportBatchFingerprint({
+      clubId,
+      rows: [
+        {
+          row_number: 1,
+          first_name: "A",
+          last_name: "B",
+          email: null,
+          phone: null,
+          date_of_birth: null,
+          external_code: null,
+          oib: null,
+          gender: null,
+          address: null,
+        },
+      ],
+    });
+    assert.equal(identity.payloadFingerprint, expected);
   });
 
   it("treats same club + runId + fingerprint as same attempt (retry)", () => {
@@ -162,6 +325,7 @@ describe("createImportRunIdentity + isSameImportRunAttempt", () => {
     });
 
     assert.equal(isSameImportRunAttempt(prior, next), false);
+    assert.equal(isImportFingerprintMismatch(prior, next), true);
   });
 });
 

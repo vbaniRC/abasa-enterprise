@@ -1,6 +1,11 @@
 -- =============================================================================
 -- Members Import 1.4 — DRAFT ONLY — DO NOT APPLY
 -- =============================================================================
+-- SUPERSEDED BY: docs/migrations/members-import-1-6-bulk-rpc-draft.sql
+-- Import 1.6 replaces partial-success EXCEPTION handling with atomic
+-- all-or-nothing batches, claim-first ledger, fingerprint verify, and
+-- fail-closed ledger RLS. Keep this file for history only — do not apply.
+-- =============================================================================
 -- File: docs/migrations/members-import-1-4-bulk-rpc-draft.sql
 -- Status: Owner review draft. Not a checked-in supabase/migrations apply path.
 -- Gate: IMPORT_PRODUCTION_WRITES_ENABLED remains false until a future milestone.

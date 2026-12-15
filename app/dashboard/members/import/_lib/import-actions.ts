@@ -1,13 +1,24 @@
 "use server";
 
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
-import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import {
+  createMembersAuthClient,
+  getMembersAdminClient,
+} from "@/app/dashboard/members/_lib/server";
 
 import {
   type ExistingMemberCandidate,
 } from "./duplicates";
-import { executeMemberImport } from "./execute";
-import { createImportRunId } from "./idempotency";
+import {
+  executeMemberImport,
+  executeMemberImportLiveRpc,
+} from "./execute";
+import { createImportRunId, isValidImportRunId } from "./idempotency";
+import {
+  persistImportMembersBatch,
+  planImportMemberLiveRetryItems,
+  type ImportMemberPersistPayloadWithContact,
+} from "./persist-members";
 import {
   findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
@@ -16,7 +27,12 @@ import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
   type ImportRow,
+  type ImportRunId,
 } from "./types";
+
+export type RunMemberImportLiveResult =
+  | { ok: true; persisted: boolean; message: string; runId: string }
+  | { ok: false; persisted: false; message: string; code: string };
 
 export type RunMemberImportDryRunResult =
   | { ok: true; result: ImportExecutionResult }
@@ -28,6 +44,29 @@ export type LoadImportExistingMembersResult =
 
 const MAX_SELECTED_ROWS_JSON_CHARS = 2_000_000;
 const MAX_EXISTING_MEMBERS = 5000;
+
+/** Roster incomplete / INVALID — never skip, even on retry. */
+function isHardPreflightBlockReason(reason: string): boolean {
+  return (
+    /validation errors/i.test(reason) ||
+    /Roster incomplete|fail-closed/i.test(reason)
+  );
+}
+
+/**
+ * Block reasons expected after a prior successful insert of the same rows
+ * (strong or soft identity hits). Retry with the prior runId may proceed to
+ * RPC ledger replay for these; first attempts still refuse.
+ */
+function isPostImportCollisionBlockReason(reason: string): boolean {
+  return (
+    /exact match/i.test(reason) ||
+    /possible duplicate/i.test(reason) ||
+    /needs review/i.test(reason) ||
+    /update-existing is unavailable/i.test(reason) ||
+    /planned action is/i.test(reason)
+  );
+}
 
 type ExistingMemberRow = {
   id: number;
@@ -246,4 +285,236 @@ export async function runMemberImportDryRun(
   });
 
   return { ok: true, result };
+}
+
+/**
+ * Future live import entrypoint (Import 1.6).
+ *
+ * While IMPORT_PRODUCTION_WRITES_ENABLED is false: fail closed, never RPC,
+ * never service_role writes. When enablement is approved, this path must call
+ * import_members_batch through createMembersAuthClient() (user session) with
+ * server-derived club_id from getDashboardAccess.
+ *
+ * Pass the same `runId` on retry so the bulk RPC can replay the committed
+ * outcome instead of minting a second insert attempt.
+ */
+export async function runMemberImportLive(
+  selectedRowsJson: string,
+  runId?: string | null
+): Promise<RunMemberImportLiveResult> {
+  const access = await getDashboardAccess();
+
+  if (!access.canManageClub || !access.clubId) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "forbidden",
+      message: "You do not have permission to import members for this club.",
+    };
+  }
+
+  const clubId = access.clubId;
+  // Client-supplied valid runId ⇒ idempotent retry (must reach RPC replay).
+  const isClientRetry =
+    typeof runId === "string" && isValidImportRunId(runId.trim());
+  const resolvedRunId: ImportRunId = isClientRetry
+    ? (runId!.trim() as ImportRunId)
+    : createImportRunId();
+
+  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+    console.info("[members-import] runMemberImportLive refused (gate off)", {
+      clubIdPresent: Boolean(clubId),
+      runIdPresent: Boolean(resolvedRunId),
+      isClientRetry,
+      persisted: false,
+    });
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      message:
+        "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+    };
+  }
+
+  // --- Unreachable while gate is false (kept for future enablement) ---
+  if (typeof selectedRowsJson !== "string") {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Invalid import payload.",
+    };
+  }
+
+  if (selectedRowsJson.length > MAX_SELECTED_ROWS_JSON_CHARS) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Import payload is too large.",
+    };
+  }
+
+  let rows: ImportRow[];
+  try {
+    const parsed: unknown = JSON.parse(selectedRowsJson);
+    if (!Array.isArray(parsed)) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "invalid_payload",
+        message: "Import payload must be a JSON array of rows.",
+      };
+    }
+    rows = parsed as ImportRow[];
+  } catch {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Import payload is not valid JSON.",
+    };
+  }
+
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  if (duplicateRowNumbers.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message:
+        "Import payload contains duplicate source row numbers; refuse live import.",
+    };
+  }
+
+  // Always run roster preflight — a client-supplied UUID alone must not bypass
+  // duplicate / validation checks. Idempotent replay is allowed only when every
+  // blocked row is an EXACT_MATCH (expected after a prior successful commit)
+  // and the caller supplied the prior runId.
+  const loaded = await loadImportExistingMembers();
+  if (loaded.ok === false) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_failed",
+      message: loaded.message,
+    };
+  }
+
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    loaded.members,
+    { rosterComplete: true }
+  );
+
+  if (!preflight.ok) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const hardBlocks = preflight.blockedRows.filter((block) =>
+    isHardPreflightBlockReason(block.reason)
+  );
+  if (hardBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const nonReplayableBlocks = preflight.blockedRows.filter(
+    (block) => !isPostImportCollisionBlockReason(block.reason)
+  );
+  if (nonReplayableBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  let items: Array<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+
+  if (preflight.blockedRows.length > 0) {
+    if (!isClientRetry) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "preflight_blocked",
+        message: "Preflight blocked one or more rows; refusing live import.",
+      };
+    }
+    // Post-import collision classes (exact / soft duplicate / review / no
+    // update-existing) after a prior commit: rebuild the fingerprint payload
+    // set and let import_members_batch replay the stored result.
+    items = planImportMemberLiveRetryItems({ clubId, rows });
+  } else {
+    const plan = persistImportMembersBatch({
+      clubId,
+      rows: recheckedRows,
+      mode: "live",
+    });
+
+    items = plan.outcomes
+      .filter((o) => o.payload != null)
+      .map((o) => ({
+        rowNumber: o.rowNumber,
+        payload: o.payload!,
+      }));
+  }
+
+  // User session — NOT getMembersAdminClient() / service_role.
+  const sessionClient = createMembersAuthClient();
+  const live = await executeMemberImportLiveRpc({
+    clubId,
+    items,
+    runId: resolvedRunId,
+    rpcClient: {
+      rpc: async (fn, args) => {
+        const result = await sessionClient.rpc(
+          fn as "import_members_batch",
+          args as never
+        );
+        return {
+          data: result.data,
+          error: result.error
+            ? { message: result.error.message, code: result.error.code }
+            : null,
+        };
+      },
+    },
+  });
+
+  if (live.persisted && !IMPORT_PRODUCTION_WRITES_ENABLED) {
+    throw new Error(
+      "Refusing runMemberImportLive with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+    );
+  }
+
+  if (!live.ok || !live.persisted) {
+    return {
+      ok: false,
+      persisted: false,
+      code: live.code,
+      message: live.message,
+    };
+  }
+
+  return {
+    ok: true,
+    persisted: true,
+    message: live.message,
+    runId: resolvedRunId,
+  };
 }

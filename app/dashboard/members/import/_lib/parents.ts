@@ -74,6 +74,15 @@ function baseNoteParts(contactSuffix: string): string {
   return `${AUTH_NEVER_NOTE} ${SHARED_EMAIL_NOTE} ${RESERVED_STATUS_NOTE}${contactSuffix}`;
 }
 
+export type PlanParentImportOptions = {
+  /**
+   * Import 1.6 — when the member email was classified as a shared family
+   * contact, pass the normalized address so parent review notes can surface
+   * it. No parent writes; advisory only.
+   */
+  familyContactHint?: string | null;
+};
+
 /**
  * Plan how (or whether) to handle parent data for one import row.
  *
@@ -88,7 +97,8 @@ function baseNoteParts(contactSuffix: string): string {
 export function planParentImport(
   rawParentNames: string | null | undefined,
   contactEmail?: string | null,
-  contactPhone?: string | null
+  contactPhone?: string | null,
+  options?: PlanParentImportOptions
 ): ParentImportPlan {
   const raw = normalizeRaw(rawParentNames);
   const emailHint =
@@ -99,10 +109,20 @@ export function planParentImport(
     contactPhone != null && String(contactPhone).trim()
       ? String(contactPhone).trim()
       : null;
+  const familyContactHint =
+    options?.familyContactHint != null &&
+    String(options.familyContactHint).trim()
+      ? String(options.familyContactHint).trim()
+      : null;
 
   const contactBits: string[] = [];
   if (emailHint) contactBits.push(`email=${emailHint}`);
   if (phoneHint) contactBits.push(`phone=${phoneHint}`);
+  if (familyContactHint) {
+    contactBits.push(
+      `family_contact_email=${familyContactHint} (shared member contact; no parent write)`
+    );
+  }
   const contactSuffix =
     contactBits.length > 0
       ? ` Contact hints preserved for manual follow-up (${contactBits.join(", ")}).`
