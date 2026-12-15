@@ -10,10 +10,11 @@ import { validatePhone } from "./phone";
 import {
   SCHEMA_UNSUPPORTED_FIELDS,
   type MappedImportValues,
+  type SchemaUnsupportedField,
   type ValidationIssue,
 } from "./types";
 
-export type SchemaUnsupportedField = (typeof SCHEMA_UNSUPPORTED_FIELDS)[number];
+export type { SchemaUnsupportedField };
 
 export type ValidateMappedRowResult = {
   issues: ValidationIssue[];
@@ -48,17 +49,10 @@ function isPlausibleEmail(email: string): boolean {
 function collectSchemaUnsupported(mapped: MappedImportValues): SchemaUnsupportedField[] {
   const present: SchemaUnsupportedField[] = [];
 
-  if (trimOrNull(mapped.external_code)) {
-    present.push("external_code");
-  }
-  if (trimOrNull(mapped.oib)) {
-    present.push("oib");
-  }
-  if (trimOrNull(mapped.gender)) {
-    present.push("gender");
-  }
-  if (trimOrNull(mapped.address)) {
-    present.push("address");
+  for (const field of SCHEMA_UNSUPPORTED_FIELDS) {
+    if (trimOrNull(mapped[field])) {
+      present.push(field);
+    }
   }
 
   return present;
@@ -159,7 +153,7 @@ export function validateMappedRow(
       code: "oib_checksum",
       message: "OIB has 11 digits but failed the checksum check.",
     });
-  } else {
+  } else if (SCHEMA_UNSUPPORTED_FIELDS.includes("oib")) {
     issues.push({
       field: "oib",
       severity: "info",
@@ -187,7 +181,7 @@ export function validateMappedRow(
       message: `Unrecognized gender value "${genderResult.raw}".`,
     });
   }
-  if (!genderResult.empty) {
+  if (!genderResult.empty && genderResult.schemaUnsupported) {
     issues.push({
       field: "gender",
       severity: "info",
@@ -220,7 +214,7 @@ export function validateMappedRow(
     });
   }
 
-  if (address) {
+  if (address && SCHEMA_UNSUPPORTED_FIELDS.includes("address")) {
     issues.push({
       field: "address",
       severity: "info",
@@ -229,7 +223,7 @@ export function validateMappedRow(
     });
   }
 
-  if (external_code) {
+  if (external_code && SCHEMA_UNSUPPORTED_FIELDS.includes("external_code")) {
     issues.push({
       field: "external_code",
       severity: "info",

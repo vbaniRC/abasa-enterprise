@@ -3,12 +3,17 @@
  */
 import assert from "node:assert/strict";
 
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
 import { mapGender } from "./gender";
 
 function pass(label: string, fn: () => void) {
   fn();
   console.log(`PASS ${label}`);
 }
+
+pass("identity columns flag remains false (gender stays schemaUnsupported)", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+});
 
 pass("maps male tokens to Muški", () => {
   for (const raw of ["M", "m", "muški", "Muski", "male"]) {

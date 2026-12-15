@@ -15,6 +15,7 @@
  *   (see import-actions.ts); client-supplied clubId is ignored for authz.
  */
 
+import { MEMBERS_IDENTITY_COLUMNS_ENABLED } from "../../_lib/schema-extension";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
@@ -24,8 +25,12 @@ import {
   type PlannedAction,
 } from "./types";
 
-const IDEMPOTENCY_LIMITATION =
-  "Strong idempotency unavailable: members schema lacks oib and external_code columns.";
+function idempotencyLimitationMessage(): string {
+  if (!MEMBERS_IDENTITY_COLUMNS_ENABLED) {
+    return "Strong idempotency unavailable: members schema lacks oib and external_code columns.";
+  }
+  return "Identity columns enabled: oib/external_code available for future idempotency (writes still gated separately).";
+}
 
 const PRODUCTION_WRITES_DISABLED =
   "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false).";
@@ -50,8 +55,9 @@ function resolveSafeMode(requested: ImportExecutionMode): ImportExecutionMode {
       ? "disabled_production"
       : "dry_run";
   }
-  // Even if the flag were flipped, this milestone still cannot persist safely
-  // without oib/external_code — keep callers on dry_run semantics.
+  // Import writes still have no persist implementation in this milestone.
+  // Without identity columns, strong idempotency is also unavailable.
+  void MEMBERS_IDENTITY_COLUMNS_ENABLED;
   return "dry_run";
 }
 
@@ -166,16 +172,15 @@ export function executeMemberImport(
   }
 
   // Structural guarantee: this milestone never persists.
-  // Refuse persisted=true — flag is false AND schema lacks idempotency keys.
+  // Refuse persisted=true — write flag is false; identity columns gated separately.
   const persisted = false;
   void IMPORT_PRODUCTION_WRITES_ENABLED;
-  void IDEMPOTENCY_LIMITATION;
   // request.clubId intentionally unused for authz / writes (server resolves it).
   void request.clubId;
 
   const message = [
     PRODUCTION_WRITES_DISABLED,
-    IDEMPOTENCY_LIMITATION,
+    idempotencyLimitationMessage(),
     PARENTS_NOT_INSERTED,
     UPDATE_EXISTING_UNAVAILABLE,
     `Dry-run summary: ${imported} would-import, ${skipped} skipped, ${failed} failed, ${needsReview} needs review.`,
