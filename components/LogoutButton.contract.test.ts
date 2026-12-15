@@ -68,6 +68,7 @@ pass("access page Sign out no longer href=/auth/logout", () => {
 });
 
 pass("legacy dashboard logout page posts API and targets /auth/login", () => {
+  assert.match(legacyLogoutPage, /clearPasswordRecoveryAuthorization/);
   assert.match(legacyLogoutPage, /fetch\("\/api\/auth\/logout"/);
   assert.match(legacyLogoutPage, /method:\s*"POST"/);
   assert.match(legacyLogoutPage, /router\.push\("\/auth\/login"\)/);

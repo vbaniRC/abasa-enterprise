@@ -4,12 +4,19 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { clearPasswordRecoveryAuthorization } from "@/app/auth/reset/actions";
 
 export default function LogoutPage() {
   const router = useRouter();
 
   useEffect(() => {
     async function logout() {
+      try {
+        await clearPasswordRecoveryAuthorization();
+      } catch {
+        // Best-effort recovery cookie cleanup.
+      }
+
       try {
         await fetch("/api/auth/logout", {
           method: "POST",
@@ -18,6 +25,7 @@ export default function LogoutPage() {
       } catch {
         // Best-effort logout; still send the user to login.
       }
+
       router.push("/auth/login");
       router.refresh();
     }
