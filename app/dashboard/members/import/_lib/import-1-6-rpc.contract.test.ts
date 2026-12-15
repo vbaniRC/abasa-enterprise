@@ -99,6 +99,39 @@ describe("Import 1.6 draft SQL — atomic / claim-first / security", () => {
     assert.match(sql, /members_email_key/);
     assert.match(sql, /inserts email only when non-null/i);
   });
+
+  it("enforces fail-closed database import enablement", () => {
+    assert.match(sql, /private\.member_import_settings/);
+    assert.match(sql, /writes_enabled boolean not null default false/);
+    assert.match(sql, /private\.member_import_writes_enabled\(\)/);
+    assert.match(sql, /writes_disabled/);
+    assert.match(
+      sql,
+      /revoke all on table private\.member_import_settings from authenticated/i
+    );
+    assert.match(
+      sql,
+      /revoke all on function private\.member_import_writes_enabled\(\) from authenticated/i
+    );
+  });
+
+  it("lowercases email and family_contact_email on INSERT", () => {
+    assert.match(
+      sql,
+      /v_email := lower\(nullif\(btrim\(coalesce\(v_elem->>'email'/
+    );
+    assert.match(
+      sql,
+      /v_family_contact_email := lower\(nullif\(/
+    );
+    assert.match(sql, /email_case_collision/);
+    assert.match(sql, /lower\(existing\.email\) = v_email/);
+  });
+
+  it("recovers stale pending claims without re-insert", () => {
+    assert.match(sql, /v_pending_stale_interval constant interval := interval '15 minutes'/);
+    assert.match(sql, /stale_pending/);
+  });
 });
 
 describe("Import 1.6 app gate + live path wiring", () => {

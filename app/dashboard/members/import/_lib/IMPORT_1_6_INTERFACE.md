@@ -76,8 +76,12 @@ export type ImportMemberPersistPayload = {
 
 - `member_import_runs`: claim-first (`pending` → `completed` | `failed`), unique `(club_id, run_id)`.
 - `import_members_batch`: SECURITY DEFINER, `search_path = ''`, `can_manage_club`, server club_id.
+- **Database gate**: `private.member_import_settings.writes_enabled` default `false` (fail-closed).
+  Not changeable by authenticated/anon. Direct manager RPC returns `writes_disabled` while off.
 - **All-or-nothing**: any row failure rolls back the whole batch (no per-row keep-success).
 - Fingerprint: server recomputes from submitted payload; reject mismatch on replay.
+- Email / `family_contact_email`: lowercased on INSERT (match fingerprint + `members_email_key`).
+- Stale pending: claims older than 15 minutes → `stale_pending` failed; mint new `run_id` to retry.
 - Cap `p_rows` (500 default max for first release).
 - Ledger: RLS enabled, zero policies (fail closed) + revoke table grants from anon/authenticated.
 - App: wire future live call behind gate; while false, never RPC-insert.
@@ -93,7 +97,8 @@ export type ImportMemberPersistPayload = {
 3. Production `members_email_key` — insert email only when non-null; never strip.
 4. `family_contact_email` column (Agent 1 draft) — separate prerequisite.
 5. `extensions.digest` (pgcrypto).
-6. Keep `IMPORT_PRODUCTION_WRITES_ENABLED = false` until after apply + owner enablement.
+6. Keep `IMPORT_PRODUCTION_WRITES_ENABLED = false` until after apply + **separate** owner
+   enablement of `private.member_import_settings.writes_enabled`.
 
 ### Tests (Agent 3)
 

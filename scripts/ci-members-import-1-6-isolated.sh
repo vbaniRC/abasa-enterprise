@@ -47,10 +47,19 @@ if [[ "${DB_URL}" != *://* ]]; then
   createdb "${DB_URL}"
 fi
 
+DRAFT_SQL="${ROOT}/docs/migrations/members-import-1-6-bulk-rpc-draft.sql"
+if [[ ! -f "${DRAFT_SQL}" ]]; then
+  echo "FAIL: missing production draft SQL at ${DRAFT_SQL}"
+  exit 1
+fi
+
 echo "Applying synthetic schema..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/00_synthetic_schema.sql"
 
-echo "Applying CI RPC harness..."
+echo "Applying production draft RPC SQL (docs/migrations — CI-only apply)..."
+psql_cmd -v ON_ERROR_STOP=1 -f "${DRAFT_SQL}"
+
+echo "Applying CI harness marker..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/01_import_rpc_harness.sql"
 
 echo "Running scenarios..."

@@ -1,4 +1,4 @@
-# Members Import 1.6 — isolated CI harness (Agent 3)
+# Members Import 1.6 / 1.7 — isolated CI harness
 
 Disposable local Postgres only. Never production Supabase, never restored
 production backups, never real GK AURA data.
@@ -7,11 +7,16 @@ production backups, never real GK AURA data.
 
 | File | Purpose |
 |------|---------|
-| `00_synthetic_schema.sql` | Minimal members/club/profiles + `members_email_key` + `family_contact_email` + authz stubs |
-| `01_import_rpc_harness.sql` | CI-only `import_members_batch` shaped to Import 1.6 contracts (claim-first, atomic, fingerprint, 500 cap) |
-| `02_scenarios.sql` | Scenarios 1–20 (SQL) + placeholders 21–23 (TS) |
+| `00_synthetic_schema.sql` | Minimal members/club/profiles + `members_email_key` + `family_contact_email` + authz stubs + `extensions.digest` |
+| `01_import_rpc_harness.sql` | Marker only — production draft is applied by the CI script |
+| `02_scenarios.sql` | Scenarios 1–23 against the production draft (DB gate, fingerprint, stale pending, …) |
 
-App-layer scenarios 21–23:
+Production draft applied by CI (not copied into `supabase/migrations/`):
+
+`docs/migrations/members-import-1-6-bulk-rpc-draft.sql`
+
+App-layer gate contracts:
+
 `app/dashboard/members/import/_lib/__integration__/import-1-6-integration.test.ts`
 
 ## Run
@@ -29,8 +34,8 @@ npx --yes tsx --test \
 
 ## Notes
 
-- This harness adapts the 1.4 docs draft toward the 1.6 shared interface for
-  isolated proof. It is **not** Agent 2’s production draft and must not be
-  copied into `supabase/migrations/`.
-- When Agent 2’s draft lands under `docs/migrations/`, re-point scenarios at
-  that SQL (still CI-only apply) and re-run; do not invent PASS without evidence.
+- CI applies the **production draft** SQL under `docs/migrations/` against a disposable
+  database. That is still **not** a production apply and must not be copied into
+  `supabase/migrations/` without owner approval.
+- Scenarios compute real SHA-256 fingerprints and toggle
+  `private.member_import_settings.writes_enabled` only as the table owner (CI role).

@@ -14,7 +14,48 @@
 
 \set ON_ERROR_STOP on
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create schema if not exists auth;
+create schema if not exists private;
+
+-- pgcrypto for fingerprint digest (prefer extensions schema like Supabase)
+do $$
+begin
+  begin
+    create extension if not exists pgcrypto with schema extensions;
+  exception
+    when duplicate_object then
+      null;
+    when others then
+      -- Extension may already live in public; expose extensions.digest wrapper.
+      create extension if not exists pgcrypto;
+      create or replace function extensions.digest(bytea, text)
+      returns bytea
+      language sql
+      immutable
+      parallel safe
+      as $f$ select public.digest($1, $2) $f$;
+  end;
+end
+$$;
+
+-- Ensure extensions.digest exists even when pgcrypto was created in public.
+-- Always schema-qualify public.digest: import_members_batch runs with
+-- search_path = '', so an unqualified digest() wrapper would fail there.
+do $$
+begin
+  if to_regprocedure('extensions.digest(bytea, text)') is null then
+    create or replace function extensions.digest(bytea, text)
+    returns bytea
+    language sql
+    immutable
+    parallel safe
+    as $f$ select public.digest($1, $2) $f$;
+  end if;
+end
+$$;
+
+grant usage on schema extensions to public;
 
 -- Supabase-like roles (no-op if already present)
 do $$
@@ -30,9 +71,6 @@ begin
   end if;
 end
 $$;
-
-create schema if not exists auth;
-create schema if not exists private;
 
 -- Session stubs (tests set these via set_config)
 create or replace function auth.uid()

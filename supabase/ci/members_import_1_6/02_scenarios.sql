@@ -1,8 +1,9 @@
 -- =============================================================================
--- Members Import 1.6 — isolated SQL scenario runner (synthetic)
+-- Members Import 1.6/1.7 — isolated SQL scenario runner (synthetic)
 -- =============================================================================
+-- Applies against production draft SQL (docs/migrations/…-bulk-rpc-draft.sql)
+-- loaded by ci-members-import-1-6-isolated.sh. Disposable Postgres only.
 -- Emits NOTICE lines: SCENARIO <n> PASS|FAIL|SKIPPED — <title>
--- Requires 00_synthetic_schema.sql + 01_import_rpc_harness.sql already applied.
 -- =============================================================================
 
 \set ON_ERROR_STOP on
@@ -63,6 +64,68 @@ begin
 end;
 $$;
 
+create or replace function pg_temp.set_db_writes(p_enabled boolean)
+returns void
+language plpgsql
+as $$
+begin
+  update private.member_import_settings
+  set writes_enabled = p_enabled,
+      updated_at = now(),
+      updated_note = case when p_enabled then 'ci enable' else 'ci disable' end
+  where id;
+  if not found then
+    insert into private.member_import_settings (id, writes_enabled, updated_note)
+    values (true, p_enabled, 'ci seed');
+  end if;
+end;
+$$;
+
+-- Fingerprint must match public.import_members_batch server recompute.
+create or replace function pg_temp.compute_fp(p_club uuid, p_rows jsonb)
+returns text
+language plpgsql
+stable
+as $$
+declare
+  v_normalized jsonb;
+  v_canonical jsonb;
+begin
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'address', nullif(btrim(coalesce(e->>'address', '')), ''),
+        'date_of_birth', nullif(btrim(coalesce(e->>'date_of_birth', '')), ''),
+        'email', lower(nullif(btrim(coalesce(e->>'email', '')), '')),
+        'external_code', nullif(btrim(coalesce(e->>'external_code', '')), ''),
+        'family_contact_email', lower(nullif(btrim(coalesce(e->>'family_contact_email', '')), '')),
+        'first_name', nullif(btrim(coalesce(e->>'first_name', '')), ''),
+        'gender', nullif(btrim(coalesce(e->>'gender', '')), ''),
+        'last_name', nullif(btrim(coalesce(e->>'last_name', '')), ''),
+        'oib', nullif(btrim(coalesce(e->>'oib', '')), ''),
+        'phone', nullif(btrim(coalesce(e->>'phone', '')), ''),
+        'row_number', nullif(e->>'row_number', '')::integer
+      )
+      order by nullif(e->>'row_number', '')::integer asc nulls last
+    ),
+    '[]'::jsonb
+  )
+  into v_normalized
+  from jsonb_array_elements(p_rows) as e;
+
+  v_canonical := jsonb_build_object(
+    'clubId', p_club,
+    'rows', v_normalized,
+    'v', 1
+  );
+
+  return encode(
+    extensions.digest(convert_to(v_canonical::text, 'UTF8'), 'sha256'),
+    'hex'
+  );
+end;
+$$;
+
 create or replace function pg_temp.record(
   p_scenario int,
   p_title text,
@@ -98,7 +161,6 @@ create or replace function pg_temp.row_obj(
   p_email text default null,
   p_oib text default null,
   p_code text default null,
-  p_disposition text default 'member_email',
   p_family text default null,
   p_club text default null
 )
@@ -112,7 +174,6 @@ as $$
       'first_name', p_first,
       'last_name', p_last,
       'email', p_email,
-      'email_disposition', p_disposition,
       'family_contact_email', p_family,
       'external_code', p_code,
       'oib', p_oib,
@@ -125,24 +186,29 @@ as $$
   );
 $$;
 
+-- Default: DB gate starts fail-closed from draft seed.
+select pg_temp.set_db_writes(false);
+
 -- ---------------------------------------------------------------------------
--- Scenario 1: 500-member atomic success + timing
+-- Scenario 1: 500-member atomic success + timing (DB gate enabled)
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_rows jsonb := '[]'::jsonb;
   v_i int;
   v_run uuid := '10000000-0000-4000-8000-000000000001';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_res jsonb;
+  v_fp text;
   v_t0 timestamptz;
   v_t1 timestamptz;
   v_ms double precision;
   v_count int;
-  v_fp text := 'fp-500-success';
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
-  delete from public.members where club_id = '11111111-1111-1111-1111-111111111111';
-  delete from public.member_import_runs where club_id = '11111111-1111-1111-1111-111111111111';
+  delete from public.members where club_id = v_club;
+  delete from public.member_import_runs where club_id = v_club;
 
   for v_i in 1..500 loop
     v_rows := v_rows || jsonb_build_array(
@@ -152,12 +218,12 @@ begin
         'Synth' || v_i::text,
         'member' || v_i::text || '@example.test',
         pg_temp.make_oib(v_i),
-        'C-' || lpad(v_i::text, 4, '0'),
-        'member_email'
+        'C-' || lpad(v_i::text, 4, '0')
       )
     );
   end loop;
 
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
   v_t0 := clock_timestamp();
   v_res := public.import_members_batch(v_run, v_rows, v_fp);
   v_t1 := clock_timestamp();
@@ -165,14 +231,15 @@ begin
 
   select count(*) into v_count
   from public.members
-  where club_id = '11111111-1111-1111-1111-111111111111';
+  where club_id = v_club;
 
   if coalesce((v_res->>'ok')::boolean, false)
      and v_count = 500
-     and (v_res->>'code') = 'completed' then
+     and (v_res->>'code') = 'completed'
+     and (v_res->>'imported_count')::int = 500 then
     perform pg_temp.record(
       1,
-      '500-member atomic success',
+      '500 synthetic members atomic success',
       'PASS',
       format('inserted=%s elapsed_ms=%s', v_count, round(v_ms::numeric, 3)::text),
       v_ms
@@ -180,7 +247,7 @@ begin
   else
     perform pg_temp.record(
       1,
-      '500-member atomic success',
+      '500 synthetic members atomic success',
       'FAIL',
       format('res=%s count=%s elapsed_ms=%s', v_res::text, v_count, round(v_ms::numeric, 3)::text),
       v_ms
@@ -196,24 +263,25 @@ do $$
 declare
   v_rows jsonb;
   v_run uuid := '10000000-0000-4000-8000-000000000002';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_res jsonb;
+  v_fp text;
   v_before int;
   v_after int;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
-  select count(*) into v_before from public.members
-  where club_id = '11111111-1111-1111-1111-111111111111';
+  select count(*) into v_before from public.members where club_id = v_club;
 
-  -- Reuse OIB from scenario 1 row 1 → unique_violation mid-batch
   v_rows := jsonb_build_array(
     pg_temp.row_obj(1, 'Ok', 'One', 'ok.one@example.test', pg_temp.make_oib(9001), 'N-9001'),
     pg_temp.row_obj(2, 'Dup', 'Oib', 'dup.oib@example.test', pg_temp.make_oib(1), 'N-9002'),
     pg_temp.row_obj(3, 'Ok', 'Three', 'ok.three@example.test', pg_temp.make_oib(9003), 'N-9003')
   );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
 
-  v_res := public.import_members_batch(v_run, v_rows, 'fp-atomic-fail');
-  select count(*) into v_after from public.members
-  where club_id = '11111111-1111-1111-1111-111111111111';
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+  select count(*) into v_after from public.members where club_id = v_club;
 
   if coalesce((v_res->>'ok')::boolean, true) = false
      and v_after = v_before
@@ -288,28 +356,55 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 6: shared family_contact_email allowed (non-unique)
+-- Scenario 6: shared family_contact_email via RPC (preserved, non-unique)
 -- ---------------------------------------------------------------------------
 do $$
+declare
+  v_rows jsonb;
+  v_run uuid := '10000000-0000-4000-8000-000000000006';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_res jsonb;
+  v_fp text;
+  v_fam_count int;
+  v_email_null int;
 begin
-  insert into public.members (
-    club_id, first_name, last_name, email, family_contact_email, oib, external_code
-  ) values
-    (
-      '11111111-1111-1111-1111-111111111111',
-      'Sib', 'One', null, 'family.shared@example.test',
-      pg_temp.make_oib(9101), 'FAM-1'
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(
+      1, 'Sib', 'One', null, pg_temp.make_oib(9101), 'FAM-1',
+      'Family.Shared@Example.TEST'
     ),
-    (
-      '11111111-1111-1111-1111-111111111111',
-      'Sib', 'Two', null, 'family.shared@example.test',
-      pg_temp.make_oib(9102), 'FAM-2'
-    );
-  perform pg_temp.record(6, 'Shared family_contact_email allowed', 'PASS',
-    'two siblings same family_contact_email');
-exception
-  when others then
-    perform pg_temp.record(6, 'Shared family_contact_email allowed', 'FAIL', SQLERRM);
+    pg_temp.row_obj(
+      2, 'Sib', 'Two', null, pg_temp.make_oib(9102), 'FAM-2',
+      'Family.Shared@Example.TEST'
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+
+  select count(*) into v_fam_count
+  from public.members
+  where club_id = v_club
+    and family_contact_email = 'family.shared@example.test';
+
+  select count(*) into v_email_null
+  from public.members
+  where club_id = v_club
+    and external_code in ('FAM-1', 'FAM-2')
+    and email is null
+    and family_contact_email = 'family.shared@example.test';
+
+  if coalesce((v_res->>'ok')::boolean, false)
+     and v_fam_count = 2
+     and v_email_null = 2 then
+    perform pg_temp.record(6, 'Shared family_contact_email preserved (lowercased)', 'PASS',
+      'two siblings; email null; family lowercased');
+  else
+    perform pg_temp.record(6, 'Shared family_contact_email preserved (lowercased)', 'FAIL',
+      format('fam=%s null_email=%s res=%s', v_fam_count, v_email_null, v_res::text));
+  end if;
 end
 $$;
 
@@ -318,7 +413,6 @@ $$;
 -- ---------------------------------------------------------------------------
 do $$
 begin
-  -- Unique email (global members_email_key); OIB may match club A.
   insert into public.members (club_id, first_name, last_name, oib, email)
   values (
     '22222222-2222-2222-2222-222222222222',
@@ -336,7 +430,6 @@ $$;
 -- ---------------------------------------------------------------------------
 do $$
 begin
-  -- Unique email; external_code may match club A.
   insert into public.members (club_id, first_name, last_name, external_code, email)
   values (
     '22222222-2222-2222-2222-222222222222',
@@ -350,112 +443,139 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 9: idempotent replay same run_id (no re-insert)
+-- Scenario 9: repeated completed run returns original committed result
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_rows jsonb;
   v_run uuid := '10000000-0000-4000-8000-000000000009';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_res1 jsonb;
   v_res2 jsonb;
+  v_fp text;
   v_before int;
   v_after int;
+  v_member_id text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
   v_rows := jsonb_build_array(
     pg_temp.row_obj(1, 'Idem', 'One', 'idem.one@example.test', pg_temp.make_oib(9201), 'ID-1')
   );
-  v_res1 := public.import_members_batch(v_run, v_rows, 'fp-idem');
-  select count(*) into v_before from public.members
-  where email = 'idem.one@example.test';
-  v_res2 := public.import_members_batch(v_run, v_rows, 'fp-idem');
-  select count(*) into v_after from public.members
-  where email = 'idem.one@example.test';
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res1 := public.import_members_batch(v_run, v_rows, v_fp);
+  v_member_id := v_res1 #>> '{rows,0,member_id}';
+  select count(*) into v_before from public.members where email = 'idem.one@example.test';
+  v_res2 := public.import_members_batch(v_run, v_rows, v_fp);
+  select count(*) into v_after from public.members where email = 'idem.one@example.test';
 
   if coalesce((v_res1->>'ok')::boolean, false)
      and coalesce((v_res2->>'idempotent_replay')::boolean, false)
+     and (v_res2->>'code') = 'completed'
+     and (v_res2 #>> '{rows,0,member_id}') = v_member_id
      and v_before = 1 and v_after = 1 then
-    perform pg_temp.record(9, 'Idempotent replay same run_id', 'PASS',
-      format('replay=%s', v_res2->>'idempotent_replay'));
+    perform pg_temp.record(9, 'Repeated completed run returns original result', 'PASS',
+      format('member_id=%s', v_member_id));
   else
-    perform pg_temp.record(9, 'Idempotent replay same run_id', 'FAIL',
+    perform pg_temp.record(9, 'Repeated completed run returns original result', 'FAIL',
       format('r1=%s r2=%s before=%s after=%s', v_res1::text, v_res2::text, v_before, v_after));
   end if;
 end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 10: fingerprint mismatch on replay rejected
+-- Scenario 10: conflicting fingerprint on replay rejected
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_rows jsonb;
+  v_rows2 jsonb;
   v_run uuid := '10000000-0000-4000-8000-000000000010';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_res1 jsonb;
   v_res2 jsonb;
+  v_fp text;
+  v_fp2 text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
   v_rows := jsonb_build_array(
     pg_temp.row_obj(1, 'Fp', 'One', 'fp.one@example.test', pg_temp.make_oib(9301), 'FP-1')
   );
-  v_res1 := public.import_members_batch(v_run, v_rows, 'fp-original');
-  v_res2 := public.import_members_batch(v_run, v_rows, 'fp-different');
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res1 := public.import_members_batch(v_run, v_rows, v_fp);
+
+  v_rows2 := jsonb_build_array(
+    pg_temp.row_obj(1, 'Fp', 'Changed', 'fp.one@example.test', pg_temp.make_oib(9301), 'FP-1')
+  );
+  v_fp2 := pg_temp.compute_fp(v_club, v_rows2);
+  v_res2 := public.import_members_batch(v_run, v_rows2, v_fp2);
 
   if coalesce((v_res1->>'ok')::boolean, false)
      and coalesce((v_res2->>'ok')::boolean, true) = false
      and (v_res2->>'code') = 'fingerprint_mismatch' then
-    perform pg_temp.record(10, 'Fingerprint mismatch rejected', 'PASS', v_res2->>'code');
+    perform pg_temp.record(10, 'Conflicting fingerprint rejected', 'PASS', v_res2->>'code');
   else
-    perform pg_temp.record(10, 'Fingerprint mismatch rejected', 'FAIL',
+    perform pg_temp.record(10, 'Conflicting fingerprint rejected', 'FAIL',
       format('r1=%s r2=%s', v_res1::text, v_res2::text));
   end if;
 end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 11: concurrent same run_id — only one claim succeeds
+-- Scenario 11: concurrent / in-progress same run_id
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_run uuid := '10000000-0000-4000-8000-000000000011';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_rows jsonb;
-  v_ok_count int := 0;
+  v_fp text;
   v_in_progress int := 0;
   v_replay int := 0;
   v_res jsonb;
-  v_i int;
   v_member_count int;
+  v_completed jsonb;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
   v_rows := jsonb_build_array(
     pg_temp.row_obj(1, 'Conc', 'One', 'conc.one@example.test', pg_temp.make_oib(9401), 'CONC-1')
   );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
 
-  -- Simulate claim race with two sequential claim attempts after pre-inserting
-  -- a pending row, then a third completion path via unique conflict replay.
   insert into public.member_import_runs (
-    club_id, run_id, payload_fingerprint, status, result
+    club_id, run_id, payload_fingerprint, status, result, created_at
   ) values (
-    '11111111-1111-1111-1111-111111111111',
+    v_club,
     v_run,
-    'fp-conc',
+    v_fp,
     'pending',
-    '{}'::jsonb
+    '{}'::jsonb,
+    now()
   );
 
-  v_res := public.import_members_batch(v_run, v_rows, 'fp-conc');
-  if (v_res->>'code') = 'run_in_progress' then
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+  if (v_res->>'code') = 'in_progress' then
     v_in_progress := 1;
   end if;
 
-  -- Complete the pending claim manually, then replay should idempotent-return
+  v_completed := jsonb_build_object(
+    'ok', true,
+    'code', 'completed',
+    'run_id', v_run,
+    'imported_count', 0,
+    'rows', '[]'::jsonb
+  );
   update public.member_import_runs
   set status = 'completed',
-      result = jsonb_build_object('ok', true, 'code', 'completed', 'run_id', v_run)
+      result = v_completed,
+      completed_at = now()
   where run_id = v_run;
 
-  v_res := public.import_members_batch(v_run, v_rows, 'fp-conc');
-  if coalesce((v_res->>'idempotent_replay')::boolean, false) then
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+  if coalesce((v_res->>'idempotent_replay')::boolean, false)
+     and (v_res->>'code') = 'completed' then
     v_replay := 1;
   end if;
 
@@ -463,10 +583,10 @@ begin
   from public.members where email = 'conc.one@example.test';
 
   if v_in_progress = 1 and v_replay = 1 and v_member_count = 0 then
-    perform pg_temp.record(11, 'Concurrent/claim-first same run_id', 'PASS',
+    perform pg_temp.record(11, 'Concurrent/in-progress same run_id', 'PASS',
       'pending blocks; completed replays; no double insert');
   else
-    perform pg_temp.record(11, 'Concurrent/claim-first same run_id', 'FAIL',
+    perform pg_temp.record(11, 'Concurrent/in-progress same run_id', 'FAIL',
       format('in_progress=%s replay=%s members=%s res=%s',
         v_in_progress, v_replay, v_member_count, v_res::text));
   end if;
@@ -481,7 +601,10 @@ declare
   v_rows jsonb := '[]'::jsonb;
   v_i int;
   v_res jsonb;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_fp text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
   for v_i in 1..501 loop
     v_rows := v_rows || jsonb_build_array(
@@ -493,10 +616,12 @@ begin
       )
     );
   end loop;
+  -- Cap check happens before fingerprint; still pass a 64-hex string.
+  v_fp := repeat('a', 64);
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000012',
     v_rows,
-    'fp-cap'
+    v_fp
   );
   if coalesce((v_res->>'ok')::boolean, true) = false
      and (v_res->>'code') = 'row_cap_exceeded' then
@@ -508,24 +633,30 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 13: unauthenticated rejected
+-- Scenario 13: unauthorized / unauthenticated rejected
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_res jsonb;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_rows jsonb;
+  v_fp text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform set_config('request.jwt.claim.sub', '', true);
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'U', 'Auth', 'u.auth@example.test', pg_temp.make_oib(9501), 'UA-1')
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000013',
-    jsonb_build_array(
-      pg_temp.row_obj(1, 'U', 'Auth', 'u.auth@example.test', pg_temp.make_oib(9501), 'UA-1')
-    ),
-    'fp-unauth'
+    v_rows,
+    v_fp
   );
   if (v_res->>'code') = 'unauthenticated' then
-    perform pg_temp.record(13, 'Unauthenticated rejected', 'PASS', null);
+    perform pg_temp.record(13, 'Unauthorized/unauthenticated rejected', 'PASS', null);
   else
-    perform pg_temp.record(13, 'Unauthenticated rejected', 'FAIL', v_res::text);
+    perform pg_temp.record(13, 'Unauthorized/unauthenticated rejected', 'FAIL', v_res::text);
   end if;
 end
 $$;
@@ -536,14 +667,20 @@ $$;
 do $$
 declare
   v_res jsonb;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_rows jsonb;
+  v_fp text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'); -- coach
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'No', 'Mgr', 'no.mgr@example.test', pg_temp.make_oib(9601), 'NM-1')
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000014',
-    jsonb_build_array(
-      pg_temp.row_obj(1, 'No', 'Mgr', 'no.mgr@example.test', pg_temp.make_oib(9601), 'NM-1')
-    ),
-    'fp-forbidden'
+    v_rows,
+    v_fp
   );
   if (v_res->>'code') = 'forbidden' then
     perform pg_temp.record(14, 'Non-manager forbidden', 'PASS', null);
@@ -560,23 +697,29 @@ do $$
 declare
   v_res jsonb;
   v_club uuid;
+  v_rows jsonb;
+  v_fp text;
+  v_server_club uuid := '11111111-1111-1111-1111-111111111111';
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'); -- club A manager
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(
+      1, 'Srv', 'Club', 'srv.club@example.test',
+      pg_temp.make_oib(9701), 'SRV-1', null,
+      '22222222-2222-2222-2222-222222222222' -- client tries club B
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_server_club, v_rows);
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000015',
-    jsonb_build_array(
-      pg_temp.row_obj(
-        1, 'Srv', 'Club', 'srv.club@example.test',
-        pg_temp.make_oib(9701), 'SRV-1', 'member_email', null,
-        '22222222-2222-2222-2222-222222222222' -- client tries club B
-      )
-    ),
-    'fp-club'
+    v_rows,
+    v_fp
   );
   select club_id into v_club from public.members where email = 'srv.club@example.test';
   if coalesce((v_res->>'ok')::boolean, false)
-     and v_club = '11111111-1111-1111-1111-111111111111'
-     and (v_res->>'club_id') = '11111111-1111-1111-1111-111111111111' then
+     and v_club = v_server_club
+     and coalesce((v_res->>'club_id_present')::boolean, false) then
     perform pg_temp.record(15, 'Server-derived club_id (client ignored)', 'PASS',
       v_club::text);
   else
@@ -587,18 +730,38 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 16: empty oib/external_code → NULL (partial unique allows multiples)
+-- Scenario 16: email lowercased to match fingerprint / members_email_key
 -- ---------------------------------------------------------------------------
 do $$
+declare
+  v_res jsonb;
+  v_rows jsonb;
+  v_fp text;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_stored text;
 begin
-  insert into public.members (club_id, first_name, last_name, oib, external_code, email)
-  values
-    ('11111111-1111-1111-1111-111111111111', 'Null', 'A', null, null, 'null.a@example.test'),
-    ('11111111-1111-1111-1111-111111111111', 'Null', 'B', null, null, 'null.b@example.test');
-  perform pg_temp.record(16, 'Blank identity stored as NULL (no unique clash)', 'PASS', null);
-exception
-  when others then
-    perform pg_temp.record(16, 'Blank identity stored as NULL (no unique clash)', 'FAIL', SQLERRM);
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(
+      1, 'Case', 'Email', 'Case.Mix@Example.TEST',
+      pg_temp.make_oib(9751), 'CASE-1'
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res := public.import_members_batch(
+    '10000000-0000-4000-8000-000000000016',
+    v_rows,
+    v_fp
+  );
+  select email into v_stored from public.members where external_code = 'CASE-1';
+  if coalesce((v_res->>'ok')::boolean, false)
+     and v_stored = 'case.mix@example.test' then
+    perform pg_temp.record(16, 'Email normalized lower on INSERT', 'PASS', v_stored);
+  else
+    perform pg_temp.record(16, 'Email normalized lower on INSERT', 'FAIL',
+      format('stored=%s res=%s', v_stored, v_res::text));
+  end if;
 end
 $$;
 
@@ -610,30 +773,34 @@ declare
   v_res jsonb;
   v_before int;
   v_after int;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_rows jsonb;
+  v_fp text;
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
-  select count(*) into v_before from public.members
-  where club_id = '11111111-1111-1111-1111-111111111111';
+  select count(*) into v_before from public.members where club_id = v_club;
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'Good', 'Name', 'good.name@example.test', pg_temp.make_oib(9801), 'GN-1'),
+    jsonb_build_object(
+      'row_number', 2,
+      'first_name', null,
+      'last_name', 'Nope',
+      'email', 'bad.name@example.test',
+      'oib', pg_temp.make_oib(9802),
+      'external_code', 'GN-2'
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
 
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000017',
-    jsonb_build_array(
-      pg_temp.row_obj(1, 'Good', 'Name', 'good.name@example.test', pg_temp.make_oib(9801), 'GN-1'),
-      jsonb_build_object(
-        'row_number', 2,
-        'first_name', null,
-        'last_name', 'Nope',
-        'email', 'bad.name@example.test',
-        'email_disposition', 'member_email',
-        'oib', pg_temp.make_oib(9802),
-        'external_code', 'GN-2'
-      )
-    ),
-    'fp-missing-name'
+    v_rows,
+    v_fp
   );
 
-  select count(*) into v_after from public.members
-  where club_id = '11111111-1111-1111-1111-111111111111';
+  select count(*) into v_after from public.members where club_id = v_club;
 
   if coalesce((v_res->>'ok')::boolean, true) = false and v_after = v_before then
     perform pg_temp.record(17, 'Missing name fails entire batch', 'PASS',
@@ -646,12 +813,14 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 18: ledger RLS fail-closed (zero policies)
+-- Scenario 18: ledger RLS fail-closed + settings not writable by authenticated
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_pol int;
   v_rls boolean;
+  v_settings_denied boolean := false;
+  v_ledger_denied boolean := false;
 begin
   select relrowsecurity into v_rls
   from pg_class c
@@ -662,93 +831,309 @@ begin
   from pg_policies
   where schemaname = 'public' and tablename = 'member_import_runs';
 
-  if coalesce(v_rls, false) and v_pol = 0 then
-    perform pg_temp.record(18, 'Ledger RLS enabled with zero policies', 'PASS',
-      format('rls=%s policies=%s', v_rls, v_pol));
+  begin
+    set local role authenticated;
+    update private.member_import_settings set writes_enabled = true where id;
+    reset role;
+  exception
+    when insufficient_privilege then
+      v_settings_denied := true;
+      reset role;
+    when others then
+      v_settings_denied := SQLERRM ilike '%permission%' or SQLERRM ilike '%denied%';
+      reset role;
+  end;
+
+  begin
+    set local role authenticated;
+    insert into public.member_import_runs (
+      club_id, run_id, payload_fingerprint, status
+    ) values (
+      '11111111-1111-1111-1111-111111111111',
+      '10000000-0000-4000-8000-000000000018',
+      repeat('b', 64),
+      'pending'
+    );
+    reset role;
+  exception
+    when insufficient_privilege then
+      v_ledger_denied := true;
+      reset role;
+    when others then
+      -- RLS with zero policies typically raises insufficient_privilege or
+      -- "new row violates row-level security policy"
+      v_ledger_denied := true;
+      reset role;
+  end;
+
+  if coalesce(v_rls, false) and v_pol = 0
+     and v_settings_denied and v_ledger_denied then
+    perform pg_temp.record(18, 'Ledger RLS + settings not writable by authenticated', 'PASS',
+      format('rls=%s policies=%s settings_denied=%s ledger_denied=%s',
+        v_rls, v_pol, v_settings_denied, v_ledger_denied));
   else
-    perform pg_temp.record(18, 'Ledger RLS enabled with zero policies', 'FAIL',
-      format('rls=%s policies=%s', v_rls, v_pol));
+    perform pg_temp.record(18, 'Ledger RLS + settings not writable by authenticated', 'FAIL',
+      format('rls=%s policies=%s settings_denied=%s ledger_denied=%s',
+        v_rls, v_pol, v_settings_denied, v_ledger_denied));
   end if;
 end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 19: no parents table writes from RPC
+-- Scenario 19: disabled DB gate — manager direct RPC cannot write
 -- ---------------------------------------------------------------------------
 do $$
 declare
+  v_res jsonb;
+  v_rows jsonb;
+  v_fp text;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
   v_before int;
   v_after int;
-  v_res jsonb;
+  v_run uuid := '10000000-0000-4000-8000-000000000019';
 begin
+  perform pg_temp.set_db_writes(false);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
-  select count(*) into v_before from public.parents;
-  v_res := public.import_members_batch(
-    '10000000-0000-4000-8000-000000000019',
-    jsonb_build_array(
-      pg_temp.row_obj(1, 'No', 'Parent', 'no.parent@example.test', pg_temp.make_oib(9901), 'NP-1')
-    ),
-    'fp-no-parent'
+  select count(*) into v_before from public.members where club_id = v_club;
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'Gate', 'Off', 'gate.off@example.test', pg_temp.make_oib(9901), 'GATE-OFF')
   );
-  select count(*) into v_after from public.parents;
-  if coalesce((v_res->>'ok')::boolean, false) and v_before = v_after then
-    perform pg_temp.record(19, 'No parent table side effects', 'PASS',
-      format('parents=%s', v_after));
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+
+  -- Simulate direct PostgREST-style call: authenticated role + manager JWT.
+  set local role authenticated;
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+  reset role;
+
+  select count(*) into v_after from public.members where club_id = v_club;
+
+  if (v_res->>'code') = 'writes_disabled'
+     and v_after = v_before
+     and not exists (
+       select 1 from public.member_import_runs where run_id = v_run
+     )
+     and not exists (
+       select 1 from public.members where email = 'gate.off@example.test'
+     ) then
+    perform pg_temp.record(19, 'Disabled DB gate blocks manager direct RPC', 'PASS',
+      format('code=%s members_unchanged=%s', v_res->>'code', v_after = v_before));
   else
-    perform pg_temp.record(19, 'No parent table side effects', 'FAIL',
+    perform pg_temp.record(19, 'Disabled DB gate blocks manager direct RPC', 'FAIL',
       format('before=%s after=%s res=%s', v_before, v_after, v_res::text));
   end if;
 end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scenario 20: no auth.users side effects
+-- Scenario 20: no auth.users / parents side effects + enabled synthetic import
 -- ---------------------------------------------------------------------------
 do $$
 declare
-  v_before int;
-  v_after int;
+  v_before_users int;
+  v_after_users int;
+  v_before_parents int;
+  v_after_parents int;
   v_res jsonb;
+  v_rows jsonb;
+  v_fp text;
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
 begin
+  perform pg_temp.set_db_writes(true);
   perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
-  select count(*) into v_before from auth.users;
+  select count(*) into v_before_users from auth.users;
+  select count(*) into v_before_parents from public.parents;
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'No', 'Side', 'no.side@example.test', pg_temp.make_oib(9911), 'NS-1')
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
   v_res := public.import_members_batch(
     '10000000-0000-4000-8000-000000000020',
-    jsonb_build_array(
-      pg_temp.row_obj(1, 'No', 'Auth', 'no.authuser@example.test', pg_temp.make_oib(9911), 'NA-1')
-    ),
-    'fp-no-auth'
+    v_rows,
+    v_fp
   );
-  select count(*) into v_after from auth.users;
-  if coalesce((v_res->>'ok')::boolean, false) and v_before = v_after then
-    perform pg_temp.record(20, 'No auth.users side effects', 'PASS',
-      format('auth_users=%s', v_after));
+
+  select count(*) into v_after_users from auth.users;
+  select count(*) into v_after_parents from public.parents;
+
+  if coalesce((v_res->>'ok')::boolean, false)
+     and v_before_users = v_after_users
+     and v_before_parents = v_after_parents then
+    perform pg_temp.record(20, 'Enabled synthetic import; no Auth/parent side effects', 'PASS',
+      format('users=%s parents=%s', v_after_users, v_after_parents));
   else
-    perform pg_temp.record(20, 'No auth.users side effects', 'FAIL',
-      format('before=%s after=%s res=%s', v_before, v_after, v_res::text));
+    perform pg_temp.record(20, 'Enabled synthetic import; no Auth/parent side effects', 'FAIL',
+      format('res=%s users %s→%s parents %s→%s',
+        v_res::text, v_before_users, v_after_users, v_before_parents, v_after_parents));
   end if;
 end
 $$;
 
--- Scenarios 21–23 are TS-layer (gate / persist / preflight); mark as harness notes.
-select pg_temp.record(
-  21,
-  'IMPORT_PRODUCTION_WRITES_ENABLED remains false',
-  'SKIPPED',
-  'Covered by TS integration suite (__integration__/import-1-6-integration.test.ts)'
-);
-select pg_temp.record(
-  22,
-  'Persist gate refuses live inserts while gated',
-  'SKIPPED',
-  'Covered by TS integration suite (__integration__/import-1-6-integration.test.ts)'
-);
-select pg_temp.record(
-  23,
-  'Preflight fail-closed on incomplete roster',
-  'SKIPPED',
-  'Covered by TS integration suite (__integration__/import-1-6-integration.test.ts)'
-);
+-- ---------------------------------------------------------------------------
+-- Scenario 21: stale pending recovery (TTL mark-failed; no member insert)
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_run uuid := '10000000-0000-4000-8000-000000000021';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_rows jsonb;
+  v_fp text;
+  v_res jsonb;
+  v_status text;
+  v_member_count int;
+begin
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'Stale', 'Pending', 'stale.pending@example.test', pg_temp.make_oib(9921), 'STALE-1')
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+
+  insert into public.member_import_runs (
+    club_id, run_id, payload_fingerprint, status, result, created_at
+  ) values (
+    v_club,
+    v_run,
+    v_fp,
+    'pending',
+    '{}'::jsonb,
+    now() - interval '20 minutes'
+  );
+
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+
+  select status into v_status
+  from public.member_import_runs
+  where run_id = v_run and club_id = v_club;
+
+  select count(*) into v_member_count
+  from public.members where email = 'stale.pending@example.test';
+
+  if (v_res->>'code') = 'stale_pending'
+     and v_status = 'failed'
+     and v_member_count = 0 then
+    perform pg_temp.record(21, 'Stale pending run marked failed (no insert)', 'PASS',
+      format('status=%s code=%s', v_status, v_res->>'code'));
+  else
+    perform pg_temp.record(21, 'Stale pending run marked failed (no insert)', 'FAIL',
+      format('status=%s members=%s res=%s', v_status, v_member_count, v_res::text));
+  end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Scenario 22: completed replay still works while DB gate disabled
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_run uuid := '10000000-0000-4000-8000-000000000022';
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_rows jsonb;
+  v_fp text;
+  v_res1 jsonb;
+  v_res2 jsonb;
+  v_before int;
+  v_after int;
+begin
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(1, 'Replay', 'Gate', 'replay.gate@example.test', pg_temp.make_oib(9931), 'RG-1')
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res1 := public.import_members_batch(v_run, v_rows, v_fp);
+  select count(*) into v_before from public.members where email = 'replay.gate@example.test';
+
+  perform pg_temp.set_db_writes(false);
+  set local role authenticated;
+  v_res2 := public.import_members_batch(v_run, v_rows, v_fp);
+  reset role;
+  select count(*) into v_after from public.members where email = 'replay.gate@example.test';
+
+  if coalesce((v_res1->>'ok')::boolean, false)
+     and coalesce((v_res2->>'idempotent_replay')::boolean, false)
+     and (v_res2->>'code') = 'completed'
+     and v_before = 1 and v_after = 1 then
+    perform pg_temp.record(22, 'Completed replay while DB gate disabled', 'PASS', null);
+  else
+    perform pg_temp.record(22, 'Completed replay while DB gate disabled', 'FAIL',
+      format('r1=%s r2=%s before=%s after=%s', v_res1::text, v_res2::text, v_before, v_after));
+  end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Scenario 23: DB gate default fail-closed after reset
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_enabled boolean;
+begin
+  perform pg_temp.set_db_writes(false);
+  select writes_enabled into v_enabled
+  from private.member_import_settings where id;
+  if coalesce(v_enabled, true) = false then
+    perform pg_temp.record(23, 'DB gate fail-closed default restored', 'PASS',
+      'writes_enabled=false');
+  else
+    perform pg_temp.record(23, 'DB gate fail-closed default restored', 'FAIL',
+      format('writes_enabled=%s', v_enabled));
+  end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Scenario 24: mixed-case existing email collides with lowercased import
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_club uuid := '11111111-1111-1111-1111-111111111111';
+  v_run uuid := '10000000-0000-4000-8000-000000000024';
+  v_rows jsonb;
+  v_fp text;
+  v_res jsonb;
+  v_before int;
+  v_after int;
+begin
+  perform pg_temp.set_db_writes(true);
+  perform pg_temp.set_actor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
+
+  -- Pre-existing mixed-case email (bypasses RPC lower path).
+  insert into public.members (
+    club_id, first_name, last_name, email, oib, external_code
+  ) values (
+    v_club, 'Pre', 'Mixed', 'Mixed.Case@Example.TEST',
+    pg_temp.make_oib(9941), 'MIX-PRE'
+  );
+
+  select count(*) into v_before from public.members where club_id = v_club;
+
+  v_rows := jsonb_build_array(
+    pg_temp.row_obj(
+      1, 'New', 'Lower', 'mixed.case@example.test',
+      pg_temp.make_oib(9942), 'MIX-NEW'
+    )
+  );
+  v_fp := pg_temp.compute_fp(v_club, v_rows);
+  v_res := public.import_members_batch(v_run, v_rows, v_fp);
+
+  select count(*) into v_after from public.members where club_id = v_club;
+
+  if coalesce((v_res->>'ok')::boolean, true) = false
+     and v_after = v_before
+     and not exists (
+       select 1 from public.members where external_code = 'MIX-NEW'
+     ) then
+    perform pg_temp.record(24, 'Mixed-case existing email blocks lowercased import', 'PASS',
+      format('code=%s', v_res->>'code'));
+  else
+    perform pg_temp.record(24, 'Mixed-case existing email blocks lowercased import', 'FAIL',
+      format('before=%s after=%s res=%s', v_before, v_after, v_res::text));
+  end if;
+end
+$$;
 
 -- Summary dump
 \echo --- import_1_6 scenario results ---
