@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/utils/supabase/client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+
+import { createClient } from "@/utils/supabase/client";
+import { bootstrapSignupVerify } from "@/app/auth/verify/_lib/verify-bootstrap";
+import { resolveSignupVerifySuccessPath } from "@/app/auth/verify/_lib/verify-signup";
 
 export default function VerifyPage() {
   const supabase = createClient();
@@ -11,24 +15,31 @@ export default function VerifyPage() {
   const [loading, setLoading] = useState(true);
   const [resent, setResent] = useState(false);
   const [error, setError] = useState("");
+  const [showResend, setShowResend] = useState(true);
 
   useEffect(() => {
-    async function checkVerification() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+    let cancelled = false;
 
-      // Ako je user već verificiran → šaljemo ga dalje
-      if (user && user.email_confirmed_at) {
-        router.push("/dashboard"); // promijeni ako želiš
+    async function checkVerification() {
+      const result = await bootstrapSignupVerify();
+      if (cancelled) return;
+
+      if (result.redirectToSuccess) {
+        router.replace(resolveSignupVerifySuccessPath());
         return;
       }
 
+      setError(result.status === "error" ? result.message : "");
+      setShowResend(result.showResend);
       setLoading(false);
     }
 
-    checkVerification();
-  }, [supabase, router]);
+    void checkVerification();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function resendEmail() {
     setError("");
@@ -38,21 +49,21 @@ export default function VerifyPage() {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user) {
-      setError("No user session found.");
+    if (!user?.email) {
+      setError("No user session found. Sign up again to receive a new link.");
       return;
     }
 
-    const { error } = await supabase.auth.resend({
+    const { error: resendError } = await supabase.auth.resend({
       type: "signup",
-      email: user.email!,
+      email: user.email,
       options: {
         emailRedirectTo: `${location.origin}/auth/verify`,
       },
     });
 
-    if (error) {
-      setError(error.message);
+    if (resendError) {
+      setError(resendError.message);
       return;
     }
 
@@ -63,7 +74,6 @@ export default function VerifyPage() {
   return (
     <div className="min-h-screen bg-black flex items-center justify-center px-4">
       <div className="w-full max-w-md bg-black/40 border border-white/10 rounded-xl p-8 space-y-6 shadow-xl text-center">
-
         <h1 className="text-2xl font-semibold text-white">Verify your email</h1>
 
         {loading ? (
@@ -86,12 +96,23 @@ export default function VerifyPage() {
               </p>
             )}
 
-            <button
-              onClick={resendEmail}
-              className="w-full bg-white/10 border border-white/10 text-white py-2 rounded-md text-sm hover:bg-white/20 transition"
-            >
-              Resend verification email
-            </button>
+            {showResend ? (
+              <button
+                onClick={resendEmail}
+                className="w-full bg-white/10 border border-white/10 text-white py-2 rounded-md text-sm hover:bg-white/20 transition"
+              >
+                Resend verification email
+              </button>
+            ) : null}
+
+            {error ? (
+              <Link
+                href="/auth/login"
+                className="inline-flex w-full items-center justify-center rounded-md bg-white px-3 py-2 text-sm font-medium text-black hover:bg-gray-200 transition"
+              >
+                Back to login
+              </Link>
+            ) : null}
           </>
         )}
       </div>
