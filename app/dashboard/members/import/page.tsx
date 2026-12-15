@@ -1,18 +1,20 @@
 import { ArrowUpTrayIcon } from "@heroicons/react/24/outline";
 
 import { ModuleAlert } from "@/app/dashboard/_components/ModuleShell";
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
   MembersCard,
   MembersShell,
 } from "@/app/dashboard/members/_components/member-ui";
-import { requireMembersUser } from "@/app/dashboard/members/_lib/server";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function MembersImportPage() {
-  await requireMembersUser();
+  // Manager gate consistent with the rest of the members module.
+  // Import writes remain disabled (IMPORT_PRODUCTION_WRITES_ENABLED = false).
+  await requireClubManager();
 
   return (
     <MembersShell

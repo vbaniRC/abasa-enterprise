@@ -5,11 +5,13 @@ import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import type { Database } from "@/types/supabase";
 
 type MemberInsert = Database["public"]["Tables"]["members"]["Insert"];
 type MemberUpdate = Database["public"]["Tables"]["members"]["Update"];
+type MembersAdminClient = ReturnType<typeof getMembersAdminClient>;
 
 export type MemberFormState = {
   ok: boolean;
@@ -95,7 +97,7 @@ function cleanOptional(value: string) {
 }
 
 async function findAuthUserIdByEmail(
-  supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"],
+  supabase: MembersAdminClient,
   email: string
 ) {
   const normalizedEmail = email.trim().toLowerCase();
@@ -124,7 +126,7 @@ async function findAuthUserIdByEmail(
 }
 
 async function findProfileUserIdByEmail(
-  supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"],
+  supabase: MembersAdminClient,
   email: string
 ) {
   const { data, error } = await supabase
@@ -141,7 +143,7 @@ async function findProfileUserIdByEmail(
 }
 
 async function resolveProfileUserId(
-  supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"],
+  supabase: MembersAdminClient,
   email: string
 ) {
   return (
@@ -158,7 +160,7 @@ async function upsertMemberProfileRole({
   email,
   role,
 }: {
-  supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"];
+  supabase: MembersAdminClient;
   clubId: string;
   userId: string;
   fullName: string;
@@ -191,12 +193,16 @@ export async function createMember(
     return formError(parsed.error);
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  // Manager gate inside the action — page ManagerOnlyGate is not enough.
+  const access = await requireClubManager();
+  // Server-derived club only — never accept a client club_id.
+  const clubId = access.clubId;
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
   }
 
+  const supabase = getMembersAdminClient();
   const fullName = `${parsed.data.first_name} ${parsed.data.last_name}`.trim();
   let profileUserId: string | null = null;
 
@@ -277,12 +283,16 @@ export async function updateMember(
     return formError(parsed.error);
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  // Manager gate inside the action — page ManagerOnlyGate is not enough.
+  const access = await requireClubManager();
+  // Server-derived club only — never accept a client club_id.
+  const clubId = access.clubId;
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
   }
 
+  const supabase = getMembersAdminClient();
   const payload: MemberUpdate = {
     first_name: parsed.data.first_name,
     last_name: parsed.data.last_name,
