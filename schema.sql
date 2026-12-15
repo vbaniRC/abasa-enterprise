@@ -123,6 +123,14 @@ create table if not exists public.members (
   date_of_birth date,
   active boolean not null default true,
   photo_path text,
+  -- Members Schema Extension 1.1 (nullable; see migration
+  -- 20261215140000_members_identity_fields_v1.sql). Store NULL for empty
+  -- external_code / oib so partial unique indexes apply. OIB is text (not
+  -- numeric) to preserve leading zeros; checksum stays app-side like club.oib.
+  external_code text,
+  oib text,
+  gender text,
+  address text,
   created_at timestamp with time zone default now()
 );
 
@@ -320,6 +328,14 @@ create index if not exists idx_groups_club_id on public.groups(club_id);
 create index if not exists idx_groups_program_id on public.groups(program_id);
 create index if not exists idx_locations_club_id on public.locations(club_id);
 create index if not exists idx_members_club_id on public.members(club_id);
+-- Club-scoped uniqueness for non-blank identity codes (Members Schema Extension 1.1).
+-- Empty string is excluded via btrim; app should normalize empties to NULL.
+create unique index if not exists idx_members_club_external_code_unique
+  on public.members (club_id, external_code)
+  where external_code is not null and btrim(external_code) <> '';
+create unique index if not exists idx_members_club_oib_unique
+  on public.members (club_id, oib)
+  where oib is not null and btrim(oib) <> '';
 create index if not exists idx_notifications_group_id on public.notifications(group_id);
 create index if not exists idx_notifications_member_id on public.notifications(member_id);
 create index if not exists idx_notifications_coach_id on public.notifications(coach_id);
