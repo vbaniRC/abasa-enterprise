@@ -1,0 +1,139 @@
+/**
+ * UTF-8 CSV parser for Members Import 1.0.
+ * Detects comma vs semicolon delimiters; preserves Croatian diacritics.
+ *
+ * Run tests: npx --yes tsx app/dashboard/members/import/_lib/parse.test.ts
+ */
+
+import type { ParsedImportCell, ParsedImportSheet } from "./types";
+
+export type CsvDelimiter = "," | ";";
+
+/**
+ * Detect delimiter from the header line.
+ * Prefers the character that yields more columns when both appear.
+ */
+export function detectCsvDelimiter(sample: string): CsvDelimiter {
+  const firstLine = sample.split(/\r?\n/).find((l) => l.trim().length > 0) ?? "";
+  let commas = 0;
+  let semis = 0;
+  let inQuotes = false;
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i]!;
+    if (ch === '"') {
+      if (inQuotes && firstLine[i + 1] === '"') {
+        i++;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (inQuotes) continue;
+    if (ch === ",") commas++;
+    if (ch === ";") semis++;
+  }
+  if (semis > commas) return ";";
+  return ",";
+}
+
+function parseCsvLine(line: string, delimiter: CsvDelimiter): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes && ch === delimiter) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+export type ParseCsvOptions = {
+  maxRows?: number;
+};
+
+/**
+ * Parse a UTF-8 CSV buffer into a ParsedImportSheet.
+ * OIB / Šifra remain strings (never coerced to Number).
+ */
+export function parseCsvBuffer(
+  buffer: Buffer | Uint8Array,
+  options: ParseCsvOptions = {}
+): ParsedImportSheet {
+  const maxRows = options.maxRows ?? 2000;
+  const text = stripBom(new TextDecoder("utf-8").decode(buffer));
+  const delimiter = detectCsvDelimiter(text);
+  const rawLines = text.split(/\r?\n/);
+
+  // Drop trailing empty lines from EOF.
+  while (rawLines.length > 0 && rawLines[rawLines.length - 1]!.trim() === "") {
+    rawLines.pop();
+  }
+
+  if (rawLines.length === 0) {
+    throw new Error("CSV file is empty.");
+  }
+
+  const headers = parseCsvLine(rawLines[0]!, delimiter).map((h) => h.trim());
+  if (headers.length === 0 || headers.every((h) => !h)) {
+    throw new Error("CSV has no header columns.");
+  }
+
+  const warnings: string[] = [];
+  const rows: Record<string, ParsedImportCell>[] = [];
+
+  for (let i = 1; i < rawLines.length; i++) {
+    const line = rawLines[i]!;
+    if (!line.trim()) continue;
+    if (rows.length >= maxRows) {
+      warnings.push(
+        `Row limit of ${maxRows} exceeded; remaining rows were skipped.`
+      );
+      break;
+    }
+    const cells = parseCsvLine(line, delimiter);
+    const row: Record<string, ParsedImportCell> = {};
+    for (let c = 0; c < headers.length; c++) {
+      const header = headers[c]!;
+      if (!header) continue;
+      // Always string — never Number() for OIB/Šifra or any column.
+      row[header] = cells[c] != null ? String(cells[c]) : "";
+    }
+    rows.push(row);
+  }
+
+  if (rows.length === 0) {
+    throw new Error("CSV has headers but no data rows.");
+  }
+
+  if (delimiter === ";") {
+    warnings.push("Detected semicolon (;) CSV delimiter.");
+  }
+
+  return {
+    sheetName: "csv",
+    headers,
+    rows,
+    rowCount: rows.length,
+    format: "csv",
+    warnings,
+  };
+}
