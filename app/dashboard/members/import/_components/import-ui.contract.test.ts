@@ -222,12 +222,12 @@ pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execu
   assert.match(pipeline, /from "\.\/validate"/);
   assert.match(pipeline, /from "\.\/duplicates"/);
   assert.match(pipeline, /from "\.\/parents"/);
-  assert.match(pipeline, /from "\.\/execute"/);
+  assert.doesNotMatch(pipeline, /from "\.\/execute"/);
   assert.match(pipeline, /export async function parseImportFile/);
   assert.match(pipeline, /export \{ suggestColumnMapping, applyColumnMapping \}/);
   assert.match(pipeline, /export \{ validateMappedRow, planParentImport \}/);
   assert.match(pipeline, /export function classifyImportRows/);
-  assert.match(pipeline, /export function executeMemberImportDryRun/);
+  assert.doesNotMatch(pipeline, /export function executeMemberImportDryRun/);
   assert.doesNotMatch(pipeline, /TODO\(agent-7\)/);
   assert.match(pipeline, /maskOib/);
   assert.match(pipeline, /\*\* \*\*\* \*\*/);

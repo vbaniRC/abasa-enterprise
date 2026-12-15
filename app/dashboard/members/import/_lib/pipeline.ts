@@ -18,17 +18,14 @@ import {
   emailDispositionIssues,
   toRowEmailDisposition,
 } from "./email-disposition";
-import { executeMemberImport } from "./execute";
 import { planParentImport } from "./parents";
 import {
   parseImportFile as parseImportBuffer,
   isAllowedImportMime,
 } from "./parse";
 import {
-  IMPORT_PRODUCTION_WRITES_ENABLED,
   SCHEMA_UNSUPPORTED_FIELDS,
   type ColumnMapping,
-  type ImportExecutionResult,
   type ImportPreviewSummary,
   type ImportRow,
   type ImportTargetField,
@@ -331,19 +328,7 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
   };
 }
 
-/**
- * Client-side dry-run using the secure execute layer (never persists).
- */
-export function executeMemberImportDryRun(
-  rows: ImportRow[],
-  clubId = "ui-dry-run"
-): ImportExecutionResult {
-  void IMPORT_PRODUCTION_WRITES_ENABLED;
-  return executeMemberImport({
-    clubId,
-    rows,
-    mode: "dry_run",
-  });
-}
+// Dry-run execution stays in execute.ts / import-actions (server) so this
+// module does not pull node:crypto into the ImportWizard client bundle.
 
 export { TARGET_FIELDS };
