@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const root = "app/dashboard/members/import";
+
+function read(rel: string) {
+  return readFileSync(resolve(rel), "utf8");
+}
+
+function pass(label: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${label}`);
+}
+
+const page = read(`${root}/page.tsx`);
+const wizard = read(`${root}/_components/ImportWizard.tsx`);
+const upload = read(`${root}/_components/ImportUploadStep.tsx`);
+const mapping = read(`${root}/_components/ImportMappingStep.tsx`);
+const preview = read(`${root}/_components/ImportPreviewStep.tsx`);
+const confirm = read(`${root}/_components/ImportConfirmStep.tsx`);
+const result = read(`${root}/_components/ImportResultStep.tsx`);
+const pipeline = read(`${root}/_lib/pipeline.ts`);
+const membersPage = read("app/dashboard/members/page.tsx");
+
+pass("page is a server shell with dry-run banner and ImportWizard", () => {
+  assert.match(page, /export default async function MembersImportPage/);
+  assert.match(page, /requireMembersUser/);
+  assert.match(
+    page,
+    /Production writes are disabled for Import 1\.0 development\. Dry-run only\./
+  );
+  assert.match(page, /<ImportWizard/);
+  assert.match(
+    page,
+    /from "@\/app\/dashboard\/members\/import\/_components\/ImportWizard"/
+  );
+});
+
+pass("wizard owns upload→mapping→preview→confirm→result flow", () => {
+  assert.match(wizard, /"use client"/);
+  assert.match(wizard, /ImportUploadStep/);
+  assert.match(wizard, /ImportMappingStep/);
+  assert.match(wizard, /ImportPreviewStep/);
+  assert.match(wizard, /ImportConfirmStep/);
+  assert.match(wizard, /ImportResultStep/);
+  assert.match(wizard, /parseImportFile/);
+  assert.match(wizard, /suggestColumnMapping/);
+  assert.match(wizard, /buildImportRows/);
+  assert.match(wizard, /executeMemberImportDryRun/);
+  assert.match(wizard, /Explicit user action only — no auto-import/);
+});
+
+pass("upload step uses accessible file label and ModuleShell ui classes", () => {
+  assert.match(upload, /htmlFor=\{inputId\}/);
+  assert.match(upload, /Roster file/);
+  assert.match(upload, /ui\.btnPrimary/);
+  assert.match(upload, /accept=/);
+  assert.match(upload, /inputRef\.current\.value = ""/);
+});
+
+pass("mapping step exposes labeled selects for target fields", () => {
+  assert.match(mapping, /Map columns/);
+  assert.match(mapping, /htmlFor=\{selectId\}/);
+  assert.match(mapping, /ui\.input/);
+  assert.match(mapping, /ui\.label/);
+  assert.match(mapping, /Continue to preview/);
+});
+
+pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () => {
+  assert.match(preview, /"all"/);
+  assert.match(preview, /"valid"/);
+  assert.match(preview, /"warnings"/);
+  assert.match(preview, /"errors"/);
+  assert.match(preview, /"duplicates"/);
+  assert.match(preview, /\bAll\b/);
+  assert.match(preview, /\bValid\b/);
+  assert.match(preview, /\bWarnings\b/);
+  assert.match(preview, /\bErrors\b/);
+  assert.match(preview, /\bDuplicates\b/);
+  assert.match(preview, /maskOib/);
+  assert.doesNotMatch(preview, /row\.mapped\.oib\s*\?\?/ );
+  assert.match(preview, /maskOib\(row\.mapped\.oib\)/);
+  assert.match(preview, /parentPlan\.status === "review"/);
+  assert.match(preview, /Parent review/);
+  assert.match(preview, /parentHint/);
+  assert.match(preview, /parentPlan\.raw/);
+  assert.doesNotMatch(preview, /return row\.parentPlan\.note/);
+});
+
+pass("wizard select-all uses shared rowMatchesFilter", () => {
+  const wizard = read(`${root}/_components/ImportWizard.tsx`);
+  assert.match(wizard, /rowMatchesFilter/);
+  assert.match(wizard, /filter\(\(row\) => rowMatchesFilter\(row, filter\)\)/);
+});
+
+pass("confirm requires explicit Import selected members with count", () => {
+  assert.match(confirm, /Import selected members/);
+  assert.match(confirm, /selectedCount/);
+  assert.match(
+    confirm,
+    /Production writes are disabled for Import 1\.0 development\. Dry-run only\./
+  );
+  assert.match(confirm, /never starts\s+automatically/i);
+  assert.match(confirm, /ui\.btnPrimary/);
+});
+
+pass("result shows dry-run aggregates and persisted=false messaging", () => {
+  assert.match(result, /Dry-run result/);
+  assert.match(result, /persisted=false/);
+  assert.match(result, /result\.imported/);
+  assert.match(result, /result\.skipped/);
+  assert.match(result, /result\.failed/);
+  assert.match(result, /result\.needsReview/);
+  assert.match(result, /Back to members/);
+});
+
+pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execute)", () => {
+  assert.match(pipeline, /from "\.\/parse"/);
+  assert.match(pipeline, /from "\.\/column-mapping"/);
+  assert.match(pipeline, /from "\.\/validate"/);
+  assert.match(pipeline, /from "\.\/duplicates"/);
+  assert.match(pipeline, /from "\.\/parents"/);
+  assert.match(pipeline, /from "\.\/execute"/);
+  assert.match(pipeline, /export async function parseImportFile/);
+  assert.match(pipeline, /export \{ suggestColumnMapping, applyColumnMapping \}/);
+  assert.match(pipeline, /export \{ validateMappedRow, planParentImport \}/);
+  assert.match(pipeline, /export function classifyImportRows/);
+  assert.match(pipeline, /export function executeMemberImportDryRun/);
+  assert.doesNotMatch(pipeline, /TODO\(agent-7\)/);
+  assert.match(pipeline, /maskOib/);
+  assert.match(pipeline, /\*\* \*\*\* \*\*/);
+});
+
+pass("members page exposes tiny Import Members CTA", () => {
+  assert.match(membersPage, /href="\/dashboard\/members\/import"/);
+  assert.match(membersPage, /Import Members/);
+  assert.match(membersPage, /ui\.btnSecondary/);
+});
+
+console.log("Import UI contract tests complete.");

@@ -1,0 +1,277 @@
+/**
+ * Members Import 1.0 — UI pipeline composing Agents 1–6 modules.
+ *
+ * Production writes remain gated off (executeMemberImport dry-run only).
+ */
+
+import {
+  applyColumnMapping,
+  suggestColumnMapping,
+} from "./column-mapping";
+import {
+  classifyImportRows as classifyDuplicateRows,
+  type ExistingMemberCandidate,
+} from "./duplicates";
+import { executeMemberImport } from "./execute";
+import { planParentImport } from "./parents";
+import {
+  parseImportFile as parseImportBuffer,
+  isAllowedImportMime,
+} from "./parse";
+import {
+  IMPORT_PRODUCTION_WRITES_ENABLED,
+  SCHEMA_UNSUPPORTED_FIELDS,
+  type ColumnMapping,
+  type ImportExecutionResult,
+  type ImportPreviewSummary,
+  type ImportRow,
+  type ImportTargetField,
+  type MappedImportValues,
+  type ParsedImportSheet,
+  type ValidationIssue,
+} from "./types";
+import { validateMappedRow } from "./validate";
+
+const TARGET_FIELDS: ImportTargetField[] = [
+  "external_code",
+  "first_name",
+  "last_name",
+  "parent_names_raw",
+  "date_of_birth",
+  "gender",
+  "oib",
+  "phone",
+  "address",
+  "email",
+  "active",
+  "skip",
+];
+
+export function importTargetFieldLabels(): Array<{
+  field: ImportTargetField;
+  label: string;
+}> {
+  return [
+    { field: "external_code", label: "External code (preview only)" },
+    { field: "last_name", label: "Last name" },
+    { field: "first_name", label: "First name" },
+    { field: "parent_names_raw", label: "Parent names (raw)" },
+    { field: "date_of_birth", label: "Date of birth" },
+    { field: "gender", label: "Gender (preview only)" },
+    { field: "oib", label: "OIB (preview only)" },
+    { field: "phone", label: "Phone" },
+    { field: "address", label: "Address (preview only)" },
+    { field: "email", label: "Email" },
+    // Active is not mapped in Import 1.0 — new members default to active via
+    // createMember; exposing a dead mapping target was misleading.
+    { field: "skip", label: "Skip column" },
+  ];
+}
+
+/** Mask OIB for table display — never show the full value. */
+export function maskOib(raw: string | null | undefined): string {
+  if (raw == null) return "—";
+  const digits = String(raw).replace(/\D/g, "");
+  if (!digits) return "—";
+  const last2 = digits.slice(-2);
+  return `** *** **${last2}`;
+}
+
+/**
+ * Browser File → ParsedImportSheet via exceljs/CSV parsers.
+ */
+export async function parseImportFile(file: File): Promise<ParsedImportSheet> {
+  if (!isAllowedImportMime(file.type)) {
+    // Extension check inside parseImportBuffer remains authoritative.
+  }
+  const buffer = new Uint8Array(await file.arrayBuffer());
+  return parseImportBuffer(buffer, file.name);
+}
+
+export { suggestColumnMapping, applyColumnMapping };
+
+export function validateMappedRowIssues(
+  mapped: MappedImportValues
+): ValidationIssue[] {
+  return validateMappedRow(mapped).issues;
+}
+
+/** Re-export for contract tests / UI helpers. */
+export { validateMappedRow, planParentImport };
+
+/**
+ * Build ImportRow[] from a parsed sheet + mapping.
+ * Club roster matches are empty in the browser wizard (preview uses in-file
+ * duplicate detection); a future server preview can pass existingMembers.
+ */
+export function buildImportRows(
+  sheet: ParsedImportSheet,
+  mapping: ColumnMapping,
+  existingMembers: ExistingMemberCandidate[] = []
+): ImportRow[] {
+  const prepared = sheet.rows.map((source, index) => {
+    const mapped = applyColumnMapping(source, mapping);
+    const validation = validateMappedRow(mapped);
+    const parentPlan = planParentImport(
+      mapped.parent_names_raw,
+      mapped.email,
+      mapped.phone
+    );
+    const schemaUnsupported = SCHEMA_UNSUPPORTED_FIELDS.filter((field) =>
+      Boolean(mapped[field])
+    ) as ImportRow["schemaUnsupported"];
+
+    return {
+      rowNumber: index + 2,
+      source,
+      mapped,
+      issues: validation.issues,
+      parentPlan,
+      schemaUnsupported,
+    };
+  });
+
+  const classifications = classifyDuplicateRows(
+    prepared.map((entry) => ({
+      ...entry.mapped,
+      issues: entry.issues,
+    })),
+    existingMembers
+  );
+
+  return prepared.map((entry, index) => {
+    const classification = classifications[index]!;
+    const hasError = entry.issues.some((i) => i.severity === "error");
+    const plannedAction = classification.plannedAction;
+    const selected =
+      plannedAction === "import_as_new" &&
+      !hasError &&
+      entry.parentPlan.status !== "review";
+
+    return {
+      rowNumber: entry.rowNumber,
+      source: entry.source,
+      mapped: entry.mapped,
+      issues: entry.issues,
+      duplicateClass: classification.class,
+      matches: classification.matches,
+      plannedAction,
+      parentPlan: entry.parentPlan,
+      schemaUnsupported: entry.schemaUnsupported,
+      selected,
+    };
+  });
+}
+
+/** Thin alias used by contract tests. */
+export function classifyImportRows(
+  mappedRows: Array<{
+    rowNumber: number;
+    source: Record<string, string>;
+    mapped: MappedImportValues;
+    issues: ValidationIssue[];
+    parentPlan: ImportRow["parentPlan"];
+    schemaUnsupported: ImportRow["schemaUnsupported"];
+  }>,
+  existingMembers: ExistingMemberCandidate[] = []
+): ImportRow[] {
+  const sheetLike: ParsedImportSheet = {
+    sheetName: "composed",
+    headers: [],
+    rows: mappedRows.map((r) => r.source),
+    rowCount: mappedRows.length,
+    format: "csv",
+    warnings: [],
+  };
+  // Prefer direct composition when rows are already mapped.
+  void sheetLike;
+  const classifications = classifyDuplicateRows(
+    mappedRows.map((entry) => ({
+      ...entry.mapped,
+      issues: entry.issues,
+    })),
+    existingMembers
+  );
+
+  return mappedRows.map((entry, index) => {
+    const classification = classifications[index]!;
+    const hasError = entry.issues.some((i) => i.severity === "error");
+    const plannedAction = classification.plannedAction;
+    const selected =
+      plannedAction === "import_as_new" &&
+      !hasError &&
+      entry.parentPlan.status !== "review";
+
+    return {
+      rowNumber: entry.rowNumber,
+      source: entry.source,
+      mapped: entry.mapped,
+      issues: entry.issues,
+      duplicateClass: classification.class,
+      matches: classification.matches,
+      plannedAction,
+      parentPlan: entry.parentPlan,
+      schemaUnsupported: entry.schemaUnsupported,
+      selected,
+    };
+  });
+}
+
+export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
+  let validRows = 0;
+  let invalidRows = 0;
+  let warningRows = 0;
+  let possibleDuplicates = 0;
+  let skippedRows = 0;
+  let readyToImport = 0;
+  let schemaUnsupportedFieldCount = 0;
+
+  for (const row of rows) {
+    const hasError = row.issues.some((i) => i.severity === "error");
+    const parentNeedsReview = row.parentPlan.status === "review";
+    const hasWarning =
+      row.issues.some((i) => i.severity === "warning") || parentNeedsReview;
+    if (hasError || row.duplicateClass === "INVALID") invalidRows += 1;
+    else if (!parentNeedsReview) validRows += 1;
+    if (hasWarning) warningRows += 1;
+    if (
+      row.duplicateClass === "POSSIBLE_DUPLICATE" ||
+      row.duplicateClass === "EXACT_MATCH"
+    ) {
+      possibleDuplicates += 1;
+    }
+    if (row.plannedAction === "skip" || !row.selected) skippedRows += 1;
+    if (row.selected && row.plannedAction === "import_as_new") {
+      readyToImport += 1;
+    }
+    schemaUnsupportedFieldCount += row.schemaUnsupported.length;
+  }
+
+  return {
+    totalRows: rows.length,
+    validRows,
+    invalidRows,
+    warningRows,
+    possibleDuplicates,
+    skippedRows,
+    readyToImport,
+    schemaUnsupportedFieldCount,
+  };
+}
+
+/**
+ * Client-side dry-run using the secure execute layer (never persists).
+ */
+export function executeMemberImportDryRun(
+  rows: ImportRow[],
+  clubId = "ui-dry-run"
+): ImportExecutionResult {
+  void IMPORT_PRODUCTION_WRITES_ENABLED;
+  return executeMemberImport({
+    clubId,
+    rows,
+    mode: "dry_run",
+  });
+}
+
+export { TARGET_FIELDS };
