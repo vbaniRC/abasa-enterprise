@@ -1,5 +1,5 @@
 /**
- * Members Import 1.2 — duplicate classification (Agent 2).
+ * Members Import 1.2 / 1.3 — duplicate classification + transparency.
  *
  * IDENTITY COLUMNS
  * ----------------
@@ -28,6 +28,12 @@
  * INVALID — row already has validation `error` issues → plannedAction `skip`.
  * NEW — no existing or within-file evidence.
  *
+ * IMPORT 1.3 TRANSPARENCY
+ * -----------------------
+ * Every match carries `.evidence: MatchEvidence`. Each classification includes
+ * `transparency: DuplicateTransparency` for UI / report consumers. Legacy
+ * `matchReasons` string tokens are preserved for regression.
+ *
  * UPDATE EXISTING (MVP)
  * ---------------------
  * Updating existing members is not available. Classification never plans a
@@ -38,9 +44,11 @@
  * Pure functions only — no DB / network I/O.
  */
 
+import { attachMatchEvidence } from "./match-evidence";
 import { normalizeOibInput, validateOib } from "./oib";
 import type {
   DuplicateClass,
+  DuplicateTransparency,
   ExistingMemberMatch,
   MappedImportValues,
   PlannedAction,
@@ -48,8 +56,12 @@ import type {
 } from "./types";
 
 /** Input member snapshot; `matchReasons` on input are ignored and recomputed. */
-export type ExistingMemberCandidate = Omit<ExistingMemberMatch, "matchReasons"> & {
+export type ExistingMemberCandidate = Omit<
+  ExistingMemberMatch,
+  "matchReasons" | "evidence"
+> & {
   matchReasons?: string[];
+  evidence?: ExistingMemberMatch["evidence"];
 };
 
 export type DuplicateClassificationInput = MappedImportValues & {
@@ -62,7 +74,25 @@ export type DuplicateClassification = {
   class: DuplicateClass;
   matches: ExistingMemberMatch[];
   plannedAction: PlannedAction;
+  /** Import 1.3 explainable evidence (always set). */
+  transparency: DuplicateTransparency;
 };
+
+function finalizeClassification(
+  cls: DuplicateClass,
+  matches: ExistingMemberMatch[]
+): DuplicateClassification {
+  const { matches: withEvidence, transparency } = attachMatchEvidence(
+    cls,
+    matches
+  );
+  return {
+    class: cls,
+    matches: withEvidence,
+    plannedAction: plannedActionFor(cls),
+    transparency,
+  };
+}
 
 const WITHIN_FILE_ID_BASE = -1_000_000;
 
@@ -420,6 +450,7 @@ function classifyByExternalCode(
  * Classify a single mapped import row against existing club members.
  *
  * Priority: OIB → external_code → name+DOB / soft email/phone.
+ * Always attaches MatchEvidence + DuplicateTransparency (Import 1.3).
  */
 export function classifyDuplicate(
   row: DuplicateClassificationInput,
@@ -427,51 +458,37 @@ export function classifyDuplicate(
 ): DuplicateClassification {
   if (hasValidationErrors(row.issues)) {
     const scored = scoreAgainstExisting(row, existing);
-    return {
-      class: "INVALID",
-      matches: scored.map(toExistingMemberMatch),
-      plannedAction: plannedActionFor("INVALID"),
-    };
+    return finalizeClassification(
+      "INVALID",
+      scored.map(toExistingMemberMatch)
+    );
   }
 
   const byOib = classifyByOib(row, existing);
   if (byOib) {
-    return {
-      class: byOib.class,
-      matches: byOib.matches,
-      plannedAction: plannedActionFor(byOib.class),
-    };
+    return finalizeClassification(byOib.class, byOib.matches);
   }
 
   const byCode = classifyByExternalCode(row, existing);
   if (byCode) {
-    return {
-      class: byCode.class,
-      matches: byCode.matches,
-      plannedAction: plannedActionFor(byCode.class),
-    };
+    return finalizeClassification(byCode.class, byCode.matches);
   }
 
   // Row carries a valid OIB/code that matched nobody: do not let name+DOB
   // EXACT_MATCH a member who already has a different identity value.
   const identityConflict = classifyIdentityConflictFallthrough(row, existing);
   if (identityConflict) {
-    return {
-      class: identityConflict.class,
-      matches: identityConflict.matches,
-      plannedAction: plannedActionFor(identityConflict.class),
-    };
+    return finalizeClassification(
+      identityConflict.class,
+      identityConflict.matches
+    );
   }
 
   const { class: cls, matches } = classifyFromScored(
     scoreAgainstExisting(row, existing)
   );
 
-  return {
-    class: cls,
-    matches,
-    plannedAction: plannedActionFor(cls),
-  };
+  return finalizeClassification(cls, matches);
 }
 
 /**
@@ -590,19 +607,14 @@ function applyWithinFileCollisions(
       });
 
       if (current.class === "NEEDS_REVIEW") {
-        results[index] = {
-          class: "NEEDS_REVIEW",
-          matches: dedupedMatches,
-          plannedAction: plannedActionFor("NEEDS_REVIEW"),
-        };
+        results[index] = finalizeClassification("NEEDS_REVIEW", dedupedMatches);
         continue;
       }
 
-      results[index] = {
-        class: "POSSIBLE_DUPLICATE",
-        matches: dedupedMatches,
-        plannedAction: plannedActionFor("POSSIBLE_DUPLICATE"),
-      };
+      results[index] = finalizeClassification(
+        "POSSIBLE_DUPLICATE",
+        dedupedMatches
+      );
     }
   }
 }
