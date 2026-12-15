@@ -135,7 +135,12 @@ export function ImportMappingStep({
       ) : null}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-        <button type="button" className={ui.btnSecondary} onClick={onBack}>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          onClick={onBack}
+          disabled={busy}
+        >
           Back
         </button>
         <button

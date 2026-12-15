@@ -452,6 +452,17 @@ export function classifyDuplicate(
     };
   }
 
+  // Row carries a valid OIB/code that matched nobody: do not let name+DOB
+  // EXACT_MATCH a member who already has a different identity value.
+  const identityConflict = classifyIdentityConflictFallthrough(row, existing);
+  if (identityConflict) {
+    return {
+      class: identityConflict.class,
+      matches: identityConflict.matches,
+      plannedAction: plannedActionFor(identityConflict.class),
+    };
+  }
+
   const { class: cls, matches } = classifyFromScored(
     scoreAgainstExisting(row, existing)
   );
@@ -460,6 +471,69 @@ export function classifyDuplicate(
     class: cls,
     matches,
     plannedAction: plannedActionFor(cls),
+  };
+}
+
+/**
+ * When the import row has a valid OIB (or non-blank external_code) that did not
+ * match any existing member, still flag NEEDS_REVIEW if name+DOB points at a
+ * member who already stores a *different* OIB / external_code.
+ */
+function classifyIdentityConflictFallthrough(
+  row: MappedImportValues,
+  existing: ExistingMemberCandidate[]
+): {
+  class: Exclude<DuplicateClass, "INVALID">;
+  matches: ExistingMemberMatch[];
+} | null {
+  const rowOib = validateOib(row.oib);
+  const rowHasValidOib = Boolean(rowOib.formatValid && rowOib.normalized);
+  const rowCode = normalizeExternalCode(row.external_code);
+
+  if (!rowHasValidOib && !rowCode) {
+    return null;
+  }
+
+  const nameDobHits = existing.filter((member) =>
+    nameDobExactIdentity(row, member)
+  );
+  if (nameDobHits.length === 0) {
+    return null;
+  }
+
+  const conflicts: ScoredMatch[] = [];
+  for (const member of nameDobHits) {
+    const reasons: string[] = ["name", "date_of_birth"];
+    let conflicted = false;
+
+    if (rowHasValidOib && rowOib.normalized) {
+      const memberOib = normalizeOibInput(member.oib);
+      if (memberOib && memberOib !== rowOib.normalized) {
+        reasons.push("oib_conflict");
+        conflicted = true;
+      }
+    }
+
+    if (rowCode) {
+      const memberCode = normalizeExternalCode(member.external_code);
+      if (memberCode && memberCode !== rowCode) {
+        reasons.push("external_code_conflict");
+        conflicted = true;
+      }
+    }
+
+    if (conflicted) {
+      conflicts.push({ member, reasons, exactIdentity: true });
+    }
+  }
+
+  if (conflicts.length === 0) {
+    return null;
+  }
+
+  return {
+    class: "NEEDS_REVIEW",
+    matches: conflicts.map(toExistingMemberMatch),
   };
 }
 

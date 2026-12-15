@@ -54,14 +54,42 @@ export async function loadImportExistingMembers(): Promise<LoadImportExistingMem
   const clubId = access.clubId;
   const supabase = getMembersAdminClient();
 
-  // Identity columns may be absent from generated Database types until Agent 1
-  // / type regen lands — select as string and cast rows.
+  const { count, error: countError } = await supabase
+    .from("members")
+    .select("id", { count: "exact", head: true })
+    .eq("club_id", clubId);
+
+  if (countError) {
+    console.info("[members-import] loadImportExistingMembers count failed", {
+      clubIdPresent: Boolean(clubId),
+      errorCode: countError.code ?? null,
+    });
+    return {
+      ok: false,
+      message: "Could not load existing members for duplicate detection.",
+    };
+  }
+
+  const total = count ?? 0;
+  if (total > MAX_EXISTING_MEMBERS) {
+    console.info("[members-import] loadImportExistingMembers capped", {
+      clubIdPresent: Boolean(clubId),
+      total,
+      max: MAX_EXISTING_MEMBERS,
+    });
+    return {
+      ok: false,
+      message: `This club has ${total} members; duplicate detection currently supports up to ${MAX_EXISTING_MEMBERS}. Contact support before importing.`,
+    };
+  }
+
   const { data, error } = await supabase
     .from("members")
     .select(
-      "id, first_name, last_name, email, phone, date_of_birth, oib, external_code" as "id, first_name, last_name, email, phone, date_of_birth"
+      "id, first_name, last_name, email, phone, date_of_birth, oib, external_code"
     )
     .eq("club_id", clubId)
+    .order("id", { ascending: true })
     .limit(MAX_EXISTING_MEMBERS);
 
   if (error) {
@@ -75,7 +103,21 @@ export async function loadImportExistingMembers(): Promise<LoadImportExistingMem
     };
   }
 
-  const rows = (data ?? []) as unknown as ExistingMemberRow[];
+  const rows = (data ?? []) as ExistingMemberRow[];
+  if (rows.length < total) {
+    // API max_rows or other silent truncation — refuse partial roster.
+    console.info("[members-import] loadImportExistingMembers truncated", {
+      clubIdPresent: Boolean(clubId),
+      total,
+      returned: rows.length,
+    });
+    return {
+      ok: false,
+      message:
+        "Could not load the full member roster for duplicate detection. Try again or contact support.",
+    };
+  }
+
   const members: ExistingMemberCandidate[] = rows.map((row) => ({
     id: row.id,
     first_name: row.first_name,
@@ -90,7 +132,6 @@ export async function loadImportExistingMembers(): Promise<LoadImportExistingMem
   console.info("[members-import] loadImportExistingMembers", {
     clubIdPresent: Boolean(clubId),
     memberCount: members.length,
-    capped: members.length >= MAX_EXISTING_MEMBERS,
   });
 
   return { ok: true, members };

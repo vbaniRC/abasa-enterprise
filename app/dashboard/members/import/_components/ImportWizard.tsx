@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
 import { ImportConfirmStep } from "@/app/dashboard/members/import/_components/ImportConfirmStep";
@@ -65,6 +65,8 @@ export function ImportWizard() {
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [filter, setFilter] = useState<PreviewFilter>("all");
   const [result, setResult] = useState<ImportExecutionResult | null>(null);
+  /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
+  const loadGenerationRef = useRef(0);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const selectedCount = useMemo(
@@ -74,6 +76,7 @@ export function ImportWizard() {
   const stepIndex = STEP_ORDER.indexOf(step);
 
   async function handleFileSelected(file: File) {
+    loadGenerationRef.current += 1;
     setBusy(true);
     setError(null);
     try {
@@ -103,26 +106,38 @@ export function ImportWizard() {
 
   async function handleMappingContinue() {
     if (!sheet) return;
+    const generation = ++loadGenerationRef.current;
     setBusy(true);
     setError(null);
     try {
       const loaded = await loadImportExistingMembers();
+      if (generation !== loadGenerationRef.current) {
+        return;
+      }
       if (loaded.ok !== true) {
         setError(loaded.message);
         return;
       }
       const built = buildImportRows(sheet, mapping, loaded.members);
+      if (generation !== loadGenerationRef.current) {
+        return;
+      }
       setRows(built);
       setFilter("all");
       setStep("preview");
     } catch (err) {
+      if (generation !== loadGenerationRef.current) {
+        return;
+      }
       setError(
         err instanceof Error
           ? err.message
           : "Failed to load existing members for duplicate detection."
       );
     } finally {
-      setBusy(false);
+      if (generation === loadGenerationRef.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -165,6 +180,7 @@ export function ImportWizard() {
   }
 
   function handleStartOver() {
+    loadGenerationRef.current += 1;
     setStep("upload");
     setBusy(false);
     setError(null);

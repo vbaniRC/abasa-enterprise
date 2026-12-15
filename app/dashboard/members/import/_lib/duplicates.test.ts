@@ -227,6 +227,28 @@ pass("OIB matches A but name+DOB strongly match B → NEEDS_REVIEW", () => {
   assert.equal(result.plannedAction, "review_existing");
 });
 
+pass(
+  "valid OIB matches nobody but name+DOB hits member with different OIB → NEEDS_REVIEW",
+  () => {
+    // Different valid OIB from existingAna's SYNTHETIC_VALID_OIB.
+    const otherValidOib = "00000000001";
+    const result = classifyDuplicate(
+      mapped({
+        first_name: "Ana",
+        last_name: "Horvat",
+        date_of_birth: "2012-03-15",
+        oib: otherValidOib,
+      }),
+      [existingAna]
+    );
+    assert.equal(result.class, "NEEDS_REVIEW");
+    assert.equal(result.matches.length, 1);
+    assert.equal(result.matches[0].id, existingAna.id);
+    assert.ok(result.matches[0].matchReasons.includes("oib_conflict"));
+    assert.equal(result.plannedAction, "review_existing");
+  }
+);
+
 pass("name-only is never EXACT_MATCH / never definitive", () => {
   const result = classifyDuplicate(
     mapped({ first_name: "Ana", last_name: "Horvat" }),
