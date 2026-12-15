@@ -41,6 +41,12 @@ psql_cmd() {
   fi
 }
 
+# Fresh disposable database each run (schema uses IF NOT EXISTS).
+if [[ "${DB_URL}" != *://* ]]; then
+  dropdb --if-exists "${DB_URL}" >/dev/null 2>&1 || true
+  createdb "${DB_URL}"
+fi
+
 echo "Applying synthetic schema..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/00_synthetic_schema.sql"
 

@@ -318,10 +318,11 @@ $$;
 -- ---------------------------------------------------------------------------
 do $$
 begin
+  -- Unique email (global members_email_key); OIB may match club A.
   insert into public.members (club_id, first_name, last_name, oib, email)
   values (
     '22222222-2222-2222-2222-222222222222',
-    'Cross', 'Oib', pg_temp.make_oib(1), 'cross.oib@example.test'
+    'Cross', 'Oib', pg_temp.make_oib(1), 'cross.oib.clubb@example.test'
   );
   perform pg_temp.record(7, 'Cross-club same OIB allowed', 'PASS', null);
 exception
@@ -335,10 +336,11 @@ $$;
 -- ---------------------------------------------------------------------------
 do $$
 begin
+  -- Unique email; external_code may match club A.
   insert into public.members (club_id, first_name, last_name, external_code, email)
   values (
     '22222222-2222-2222-2222-222222222222',
-    'Cross', 'Code', 'C-0001', 'cross.code@example.test'
+    'Cross', 'Code', 'C-0001', 'cross.code.clubb@example.test'
   );
   perform pg_temp.record(8, 'Cross-club same external_code allowed', 'PASS', null);
 exception

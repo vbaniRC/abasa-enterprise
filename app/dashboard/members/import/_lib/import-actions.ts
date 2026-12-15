@@ -331,7 +331,7 @@ export async function runMemberImportLive(
   }
 
   const loaded = await loadImportExistingMembers();
-  if (!loaded.ok) {
+  if (loaded.ok === false) {
     return {
       ok: false,
       persisted: false,
