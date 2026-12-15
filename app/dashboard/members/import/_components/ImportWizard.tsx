@@ -6,6 +6,7 @@ import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
 import { ImportConfirmStep } from "@/app/dashboard/members/import/_components/ImportConfirmStep";
 import {
   ImportPreviewStep,
+  rowMatchesFilter,
   type PreviewFilter,
 } from "@/app/dashboard/members/import/_components/ImportPreviewStep";
 import { ImportMappingStep } from "@/app/dashboard/members/import/_components/ImportMappingStep";
@@ -119,25 +120,7 @@ export function ImportWizard() {
     setRows((current) => {
       const visibleNumbers = new Set(
         current
-          .filter((row) => {
-            const hasError = row.issues.some((i) => i.severity === "error");
-            const hasWarning = row.issues.some((i) => i.severity === "warning");
-            switch (filter) {
-              case "valid":
-                return !hasError && row.duplicateClass !== "INVALID";
-              case "warnings":
-                return hasWarning;
-              case "errors":
-                return hasError || row.duplicateClass === "INVALID";
-              case "duplicates":
-                return (
-                  row.duplicateClass === "POSSIBLE_DUPLICATE" ||
-                  row.duplicateClass === "EXACT_MATCH"
-                );
-              default:
-                return true;
-            }
-          })
+          .filter((row) => rowMatchesFilter(row, filter))
           .map((row) => row.rowNumber)
       );
       return current.map((row) =>

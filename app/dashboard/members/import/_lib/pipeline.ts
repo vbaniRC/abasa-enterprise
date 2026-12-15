@@ -228,9 +228,11 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
 
   for (const row of rows) {
     const hasError = row.issues.some((i) => i.severity === "error");
-    const hasWarning = row.issues.some((i) => i.severity === "warning");
+    const parentNeedsReview = row.parentPlan.status === "review";
+    const hasWarning =
+      row.issues.some((i) => i.severity === "warning") || parentNeedsReview;
     if (hasError || row.duplicateClass === "INVALID") invalidRows += 1;
-    else validRows += 1;
+    else if (!parentNeedsReview) validRows += 1;
     if (hasWarning) warningRows += 1;
     if (
       row.duplicateClass === "POSSIBLE_DUPLICATE" ||

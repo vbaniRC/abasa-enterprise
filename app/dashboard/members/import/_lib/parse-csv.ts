@@ -38,22 +38,42 @@ export function detectCsvDelimiter(sample: string): CsvDelimiter {
 
 /**
  * Split CSV text into logical records, respecting quoted newlines.
+ * Quotes only open a field at a field boundary (start of record / after delimiter).
+ * A bare `"` mid-field is treated as literal data and does not merge later rows.
  */
-export function splitCsvRecords(text: string): string[] {
+export function splitCsvRecords(
+  text: string,
+  delimiter: CsvDelimiter = ","
+): string[] {
   const records: string[] = [];
   let cur = "";
   let inQuotes = false;
+  let atFieldStart = true;
 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
+
     if (ch === '"') {
-      cur += ch;
-      if (inQuotes && text[i + 1] === '"') {
-        cur += text[i + 1]!;
-        i++;
+      if (inQuotes) {
+        if (text[i + 1] === '"') {
+          cur += '"';
+          i++;
+          atFieldStart = false;
+          continue;
+        }
+        cur += ch;
+        inQuotes = false;
+        atFieldStart = false;
         continue;
       }
-      inQuotes = !inQuotes;
+      if (atFieldStart) {
+        cur += ch;
+        inQuotes = true;
+        atFieldStart = false;
+        continue;
+      }
+      // Literal quote inside an unquoted field.
+      cur += ch;
       continue;
     }
 
@@ -61,10 +81,18 @@ export function splitCsvRecords(text: string): string[] {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       records.push(cur);
       cur = "";
+      atFieldStart = true;
+      continue;
+    }
+
+    if (!inQuotes && ch === delimiter) {
+      cur += ch;
+      atFieldStart = true;
       continue;
     }
 
     cur += ch;
+    atFieldStart = false;
   }
 
   if (cur.length > 0 || text.length > 0) {
@@ -78,23 +106,38 @@ function parseCsvLine(line: string, delimiter: CsvDelimiter): string[] {
   const out: string[] = [];
   let cur = "";
   let inQuotes = false;
+  let atFieldStart = true;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]!;
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i++;
+      if (inQuotes) {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+          atFieldStart = false;
+          continue;
+        }
+        inQuotes = false;
+        atFieldStart = false;
         continue;
       }
-      inQuotes = !inQuotes;
+      if (atFieldStart) {
+        inQuotes = true;
+        atFieldStart = false;
+        continue;
+      }
+      // Literal quote inside an unquoted field.
+      cur += ch;
       continue;
     }
     if (!inQuotes && ch === delimiter) {
       out.push(cur);
       cur = "";
+      atFieldStart = true;
       continue;
     }
     cur += ch;
+    atFieldStart = false;
   }
   out.push(cur);
   return out;
@@ -119,7 +162,7 @@ export function parseCsvBuffer(
   const maxRows = options.maxRows ?? 2000;
   const text = stripBom(new TextDecoder("utf-8").decode(buffer));
   const delimiter = detectCsvDelimiter(text);
-  const rawLines = splitCsvRecords(text);
+  const rawLines = splitCsvRecords(text, delimiter);
 
   // Drop leading blank lines (header may not be the first physical line).
   while (rawLines.length > 0 && rawLines[0]!.trim() === "") {

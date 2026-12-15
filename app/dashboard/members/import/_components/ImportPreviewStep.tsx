@@ -28,7 +28,11 @@ const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
   { id: "duplicates", label: "Duplicates" },
 ];
 
-function rowMatchesFilter(row: ImportRow, filter: PreviewFilter): boolean {
+/** Shared with ImportWizard select-all so filter and toggle stay aligned. */
+export function rowMatchesFilter(
+  row: ImportRow,
+  filter: PreviewFilter
+): boolean {
   const hasError = row.issues.some((i) => i.severity === "error");
   const hasWarning =
     row.issues.some((i) => i.severity === "warning") ||
@@ -66,8 +70,12 @@ function statusLabel(row: ImportRow): string {
 
 function parentHint(row: ImportRow): string | null {
   if (row.parentPlan.status === "none") return null;
-  if (row.parentPlan.status === "deferred") return "Parent deferred";
-  return row.parentPlan.note || "Parent needs review";
+  const raw = row.parentPlan.raw?.trim() || null;
+  // Show parent names only — never parentPlan.note (may embed email/phone).
+  if (row.parentPlan.status === "deferred") {
+    return raw ? `${raw} (deferred)` : "Parent deferred";
+  }
+  return raw ? `${raw} (review)` : "Parent needs review";
 }
 
 export function ImportPreviewStep({

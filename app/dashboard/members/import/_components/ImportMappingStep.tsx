@@ -44,22 +44,21 @@ export function ImportMappingStep({
     const value = header === "" ? null : header;
     const next: ColumnMapping = { ...mapping, [field]: value };
 
-    // Only auto-link first_name when the chosen header is surname-first combined.
-    if (field === "last_name" && value && isCombinedSurnameFirstHeader(value)) {
-      const currentFirst = mapping.first_name;
-      if (!currentFirst || currentFirst === mapping.last_name) {
-        next.first_name = value;
-      }
-    }
+    if (field === "last_name") {
+      const wasMirrored =
+        Boolean(mapping.first_name) &&
+        mapping.first_name === mapping.last_name;
 
-    // Clearing a combined last_name also clears the mirrored first_name.
-    if (
-      field === "last_name" &&
-      !value &&
-      mapping.first_name &&
-      mapping.first_name === mapping.last_name
-    ) {
-      next.first_name = null;
+      // Only auto-link first_name when the chosen header is surname-first combined.
+      if (value && isCombinedSurnameFirstHeader(value)) {
+        if (!mapping.first_name || wasMirrored) {
+          next.first_name = value;
+        }
+      } else if (wasMirrored) {
+        // Remapped away from a combined header — drop the stale mirrored first_name
+        // so applyColumnMapping does not treat the old combined column as first name.
+        next.first_name = null;
+      }
     }
 
     onChange(next);

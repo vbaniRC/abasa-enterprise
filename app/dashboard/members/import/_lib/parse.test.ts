@@ -340,6 +340,15 @@ async function main() {
     assert.equal(sheet.rows[0]!["Prezime i ime"], "Horvat Ana");
   });
 
+  await pass("unquoted mid-field quote does not merge following rows", () => {
+    const csv =
+      'Šifra,Prezime i ime\n1001,Horvat "Junior" Ana\n1002,Kovač Ivan\n';
+    const sheet = parseCsvBuffer(Buffer.from(csv, "utf8"));
+    assert.equal(sheet.rowCount, 2);
+    assert.equal(sheet.rows[0]!["Prezime i ime"], 'Horvat "Junior" Ana');
+    assert.equal(sheet.rows[1]!["Šifra"], "1002");
+  });
+
   await pass("XLSX loads from Uint8Array without Node Buffer.from", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Members");

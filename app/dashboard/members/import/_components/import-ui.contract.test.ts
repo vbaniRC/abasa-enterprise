@@ -84,6 +84,14 @@ pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () =>
   assert.match(preview, /parentPlan\.status === "review"/);
   assert.match(preview, /Parent review/);
   assert.match(preview, /parentHint/);
+  assert.match(preview, /parentPlan\.raw/);
+  assert.doesNotMatch(preview, /return row\.parentPlan\.note/);
+});
+
+pass("wizard select-all uses shared rowMatchesFilter", () => {
+  const wizard = read(`${root}/_components/ImportWizard.tsx`);
+  assert.match(wizard, /rowMatchesFilter/);
+  assert.match(wizard, /filter\(\(row\) => rowMatchesFilter\(row, filter\)\)/);
 });
 
 pass("confirm requires explicit Import selected members with count", () => {
