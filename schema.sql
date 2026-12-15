@@ -4,7 +4,17 @@
 --
 -- Profiles RLS must not subquery public.profiles (causes 42P17 recursion).
 -- Intended profiles access uses private SECURITY DEFINER helpers.
--- public.members: RLS enabled, FORCE RLS off, zero policies (production-confirmed).
+--
+-- Members / parents RLS (production-confirmed, do not recreate permissive policies):
+--   public.members, public.parents, public.members_parents:
+--   RLS enabled, FORCE RLS off, intentionally ZERO policies.
+--   Authenticated clients must not get USING (true) / WITH CHECK (true) policies.
+--   App access is via service_role + application club checks.
+--   Local/CI: supabase/ci/rls_security/01_production_baseline.sql matches this
+--   zero-policy surface. Fresh apply of this schema.sql must not reintroduce
+--   the historical "authenticated read/write …" USING (true) policies.
+--   See docs/security/members-parents-rls-zero-policy.md.
+--
 -- Member Photos Storage policies live on storage.objects (see migration
 -- 20261208160000_fix_profiles_rls_recursion_and_member_photos_helpers.sql).
 
@@ -837,12 +847,13 @@ create policy "authenticated read groups_locations" on public.groups_locations f
 create policy "authenticated write groups_locations" on public.groups_locations for all to authenticated using (true) with check (true);
 create policy "authenticated read locations" on public.locations for select to authenticated using (true);
 create policy "authenticated write locations" on public.locations for all to authenticated using (true) with check (true);
--- public.members: RLS enabled, FORCE RLS off, intentionally zero policies (production).
--- Authenticated role has no members policy grants; app member DB access uses service role.
+-- public.members / public.members_parents: RLS enabled, FORCE RLS off,
+-- intentionally zero policies (production). Do NOT recreate authenticated
+-- USING (true) policies here — access is service_role + app club checks.
+-- public.members_groups still has historical permissive policies below
+-- (out of scope for members/parents zero-policy lock; harden separately).
 create policy "authenticated read members_groups" on public.members_groups for select to authenticated using (true);
 create policy "authenticated write members_groups" on public.members_groups for all to authenticated using (true) with check (true);
-create policy "authenticated read members_parents" on public.members_parents for select to authenticated using (true);
-create policy "authenticated write members_parents" on public.members_parents for all to authenticated using (true) with check (true);
 -- Notifications: manager same-Club via Group / Member / Coach targets (no club_id).
 -- Unscoped rows (all targets null) denied. Direct UPDATE/DELETE not granted.
 create policy "notifications_select_managers_same_club"
@@ -926,8 +937,9 @@ with check (
     )
   )
 );
-create policy "authenticated read parents" on public.parents for select to authenticated using (true);
-create policy "authenticated write parents" on public.parents for all to authenticated using (true) with check (true);
+-- public.parents: RLS enabled, FORCE RLS off, intentionally zero policies
+-- (production). Removed historical authenticated USING (true) read/write
+-- policies so a fresh schema.sql apply cannot recreate them.
 create policy "authenticated read payments" on public.payments for select to authenticated using (true);
 create policy "authenticated write payments" on public.payments for all to authenticated using (true) with check (true);
 
