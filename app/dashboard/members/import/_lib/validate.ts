@@ -62,10 +62,11 @@ function collectSchemaUnsupported(mapped: MappedImportValues): SchemaUnsupported
  * Validate a mapped import row.
  *
  * Required for import_as_new: first_name + last_name (non-empty).
- * Missing email → warning (createMember form currently requires email —
- * persist path may still require email when writes are enabled).
+ * Missing email → warning (createMember form still requires email; bulk
+ * import allows none via email disposition — see email-disposition.ts).
  * Malformed OIB → error; checksum fail on 11-digit OIB → warning.
  * Empty OIB → info (foreign members OK).
+ * Batch email disposition (shared → family_contact) is applied in pipeline.
  */
 export function validateMappedRow(
   mapped: MappedImportValues,
@@ -116,7 +117,7 @@ export function validateMappedRow(
       severity: "warning",
       code: "missing_email",
       message:
-        "Email is missing. The member create form currently requires email — persist path may reject rows without email.",
+        "Email is missing (disposition=none). The single-member createMember form still requires email; bulk import may persist members without members.email.",
     });
   } else if (!isPlausibleEmail(email)) {
     issues.push({

@@ -146,6 +146,20 @@ pass("blank contact hints are ignored", () => {
   assert.doesNotMatch(plan.note, /Contact hints/);
 });
 
+pass("familyContactHint is advisory only (no parent write / Auth)", () => {
+  const plan = planParentImport(
+    "Horvat Marko",
+    "parent.ana@example.test",
+    null,
+    { familyContactHint: "parent.ana@example.test" }
+  );
+  assert.equal(plan.willCreateAuthUser, false);
+  assert.equal(plan.status, "deferred");
+  assert.match(plan.note, /family_contact_email=parent\.ana@example\.test/);
+  assert.match(plan.note, /no parent write/i);
+  assert.ok(!RESERVED.includes(plan.status));
+});
+
 pass("never auto-selects reserved link_existing / create_candidate", () => {
   const samples = [
     null,

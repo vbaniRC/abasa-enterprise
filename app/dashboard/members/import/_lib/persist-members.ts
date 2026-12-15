@@ -1,5 +1,5 @@
 /**
- * Members Import 1.4 — dedicated bulk member persistence helpers (Agent 1).
+ * Members Import 1.6 — dedicated bulk member persistence helpers (Agent 1).
  *
  * HARD RULES
  * ----------
@@ -15,15 +15,22 @@
  *
  * EMAIL UNIQUENESS (members_email_key)
  * ------------------------------------
- * members_email_key is NOT present in schema.sql / checked-in migrations.
- * Types treat email as nullable and non-unique. If production still has a
- * global unique email constraint, treat it as a reported blocker: NEVER strip
- * or blank email to make an insert succeed — map the constraint error to a
- * per-row failure and surface it.
+ * Production HAS members_email_key (global unique on members.email;
+ * owner-confirmed). Import uses email disposition (email-disposition.ts):
+ * unique-in-batch → members.email; shared-in-batch → family_contact_email
+ * with members.email null *explicitly reported* — NEVER strip or blank
+ * email just to make an insert succeed. Ambiguous → review.
+ * Do not drop members_email_key in this milestone.
  *
- * See: IMPORT_1_4_INTERFACE.md
+ * See: IMPORT_1_6_INTERFACE.md
  */
 
+import {
+  applyEmailDispositionToPayload,
+  classifyEmailDispositions,
+  toRowEmailDisposition,
+  type EmailDispositionAssignment,
+} from "./email-disposition";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
@@ -80,31 +87,72 @@ export function blankIdentityToNull(
 }
 
 /**
+ * Resolve email disposition for a single row.
+ * Prefer an explicit batch assignment; else row.emailDisposition; else
+ * classify the row alone (unique → member_email).
+ */
+export function resolveRowEmailDisposition(
+  row: ImportRow,
+  assignment?: EmailDispositionAssignment
+): EmailDispositionAssignment {
+  if (assignment) return assignment;
+
+  if (row.emailDisposition) {
+    const d = row.emailDisposition;
+    return {
+      ...d,
+      email: d.disposition === "member_email" ? d.normalizedEmail : null,
+      family_contact_email:
+        d.disposition === "family_contact" ? d.normalizedEmail : null,
+    };
+  }
+
+  return (
+    classifyEmailDispositions([
+      { rowNumber: row.rowNumber, email: row.mapped.email },
+    ])[0] ?? {
+      disposition: "none",
+      sourceEmail: null,
+      normalizedEmail: null,
+      sharedBatchCount: 0,
+      reportNote: "No source email; members.email and family_contact_email stay null.",
+      email: null,
+      family_contact_email: null,
+    }
+  );
+}
+
+/**
  * Build a persistable members insert payload from a mapped import row.
  * Does not touch Auth, invitations, or createMember.
+ * Email columns follow Import 1.6 disposition (never silent email NULL).
  */
 export function buildImportMemberPayload(
   row: ImportRow,
-  clubId: string
+  clubId: string,
+  assignment?: EmailDispositionAssignment
 ): ImportMemberPersistPayload {
   const firstName = blankIdentityToNull(row.mapped.first_name) ?? "";
   const lastName = blankIdentityToNull(row.mapped.last_name) ?? "";
+  const disposition = resolveRowEmailDisposition(row, assignment);
 
-  return {
-    club_id: clubId,
-    first_name: firstName,
-    last_name: lastName,
-    email: blankIdentityToNull(row.mapped.email),
-    phone: blankIdentityToNull(row.mapped.phone),
-    date_of_birth: blankIdentityToNull(row.mapped.date_of_birth),
-    // NULL if blank so partial unique indexes (external_code / oib) apply.
-    external_code: blankIdentityToNull(row.mapped.external_code),
-    // Text OIB — preserve leading zeros; never Number()/parseInt.
-    oib: blankIdentityToNull(row.mapped.oib),
-    gender: blankIdentityToNull(row.mapped.gender),
-    address: blankIdentityToNull(row.mapped.address),
-    active: true,
-  };
+  return applyEmailDispositionToPayload(
+    {
+      club_id: clubId,
+      first_name: firstName,
+      last_name: lastName,
+      phone: blankIdentityToNull(row.mapped.phone),
+      date_of_birth: blankIdentityToNull(row.mapped.date_of_birth),
+      // NULL if blank so partial unique indexes (external_code / oib) apply.
+      external_code: blankIdentityToNull(row.mapped.external_code),
+      // Text OIB — preserve leading zeros; never Number()/parseInt.
+      oib: blankIdentityToNull(row.mapped.oib),
+      gender: blankIdentityToNull(row.mapped.gender),
+      address: blankIdentityToNull(row.mapped.address),
+      active: true,
+    },
+    disposition
+  );
 }
 
 /**
@@ -138,7 +186,7 @@ export function mapUniqueConstraintError(error: {
     return {
       constraint: "email",
       message:
-        "Unique email constraint blocked this row. members_email_key is not in schema.sql; if production enforces global unique email it is a reported blocker — email was not stripped.",
+        "Unique email constraint blocked this row (members_email_key). Email was not stripped — use family_contact disposition for shared contacts or resolve the conflict before import.",
     };
   }
 
@@ -240,7 +288,17 @@ export function persistImportMembersBatch(
   const rows = request.rows ?? [];
   const outcomes: PersistImportMemberRowOutcome[] = [];
 
-  for (const row of rows) {
+  // Batch-scope disposition so siblings sharing a contact get family_contact.
+  const dispositions = classifyEmailDispositions(
+    rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      email: row.mapped.email,
+    }))
+  );
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    const assignment = dispositions[index]!;
     const eligibility = rowEligibleForPersist(row);
 
     if (!eligibility.eligible) {
@@ -254,7 +312,15 @@ export function persistImportMembersBatch(
       continue;
     }
 
-    const payload = buildImportMemberPayload(row, request.clubId);
+    const payload = buildImportMemberPayload(row, request.clubId, assignment);
+    // Annotate row for callers that inspect dry-run planning (non-mutating copy
+    // is not required — persist planning is a terminal step).
+    row.emailDisposition = toRowEmailDisposition(assignment);
+
+    const dispositionDetail =
+      assignment.disposition === "member_email"
+        ? eligibility.detail
+        : `${eligibility.detail} ${assignment.reportNote}`;
 
     if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
       outcomes.push({
@@ -262,13 +328,13 @@ export function persistImportMembersBatch(
         persisted: false,
         status: "dry_run",
         payload,
-        detail: eligibility.detail,
+        detail: dispositionDetail,
       });
       continue;
     }
 
     // Defensive unreachable path while the gate stays false: refuse inserts
-    // rather than coupling to createMember / Auth. Agent 3 RPC draft owns the
+    // rather than coupling to createMember / Auth. Agent 2 RPC draft owns the
     // eventual atomic live insert; this helper must not half-write.
     outcomes.push({
       rowNumber: row.rowNumber,
@@ -287,7 +353,7 @@ export function persistImportMembersBatch(
     "IMPORT_PRODUCTION_WRITES_ENABLED=false — no member rows inserted.",
     "Persist planning uses dedicated payloads only (never createMember / auth.admin / invite).",
     "Live path would use server-derived club_id only.",
-    `members_email_key is not in schema.sql; if production enforces unique email, treat as blocker — never strip email.`,
+    "Production has members_email_key — shared contacts use family_contact_email disposition; never strip email.",
     `Dry-run would-insert count: ${wouldInsert}.`,
   ].join(" ");
 
