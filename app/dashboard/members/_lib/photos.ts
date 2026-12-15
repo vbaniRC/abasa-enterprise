@@ -2,6 +2,7 @@ import "server-only";
 
 import type { User } from "@supabase/supabase-js";
 
+import { isClubManagerProfile } from "@/app/dashboard/_lib/authz-shared";
 import {
   createMembersAuthClient,
   createMembersAdminClient,
@@ -36,12 +37,9 @@ export type MemberPhotoAuthContext = {
   storage: ReturnType<typeof createMembersAuthClient>;
 };
 
+/** Manager-equivalent gate — same roles as canManageClub / isClubManagerProfile. */
 export function canManageMemberPhotos(profile: MemberPhotoProfile) {
-  if (profile.is_owner) {
-    return true;
-  }
-
-  return ["owner", "admin", "superadmin"].includes(profile.role ?? "");
+  return isClubManagerProfile(profile);
 }
 
 export async function getMemberPhotoAuthContext(): Promise<MemberPhotoAuthContext> {

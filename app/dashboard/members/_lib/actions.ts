@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
+  getMembersAdminClient,
   getMembersAuthClient,
-  requireUserClubId,
 } from "@/app/dashboard/members/_lib/server";
 import {
   isMemberPhotoPathOwnedByClub,
@@ -34,9 +35,22 @@ const membersQuerySchema = z.object({
   group: z.string().trim().catch(""),
 });
 
-type MembersAdminClient = Awaited<
-  ReturnType<typeof requireUserClubId>
->["supabase"];
+type MembersAdminClient = ReturnType<typeof getMembersAdminClient>;
+
+/**
+ * Manager + server club_id for members module reads/writes.
+ * club_id always comes from the authenticated profile — never the client.
+ */
+async function requireMembersManagerContext(): Promise<{
+  supabase: MembersAdminClient;
+  clubId: string | null;
+}> {
+  const access = await requireClubManager();
+  return {
+    supabase: getMembersAdminClient(),
+    clubId: access.clubId,
+  };
+}
 
 function emptyMembersResult(
   parsed: z.infer<typeof membersQuerySchema>,
@@ -205,7 +219,7 @@ function toMemberRecord(member: {
 
 export async function getMembers(query: MembersQuery): Promise<MembersResult> {
   const parsed = membersQuerySchema.parse(query);
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireMembersManagerContext();
   const from = (parsed.page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
@@ -313,7 +327,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
 
 export async function getMemberById(memberId: number | string) {
   const parsedMemberId = memberIdSchema.parse(memberId);
-  const { supabase, clubId } = await requireUserClubId();
+  const { supabase, clubId } = await requireMembersManagerContext();
 
   if (!clubId) {
     return null;
@@ -344,35 +358,12 @@ export async function deleteMember(
     return { ok: false, message: "Invalid member ID." };
   }
 
-  const { supabase, clubId, user } = await requireUserClubId();
+  // Manager gate inside the action — page ManagerOnlyGate is not enough.
+  // requireClubManager redirects non-managers; club_id stays server-derived.
+  const { supabase, clubId } = await requireMembersManagerContext();
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, is_owner")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (profileError) {
-    console.error("[members] delete permission lookup failed", {
-      clubId,
-      code: profileError.code,
-    });
-    return { ok: false, message: "Unable to verify permissions." };
-  }
-
-  const canManage =
-    Boolean(profile?.is_owner) ||
-    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
-
-  if (!canManage) {
-    return {
-      ok: false,
-      message: "You do not have permission to delete members.",
-    };
   }
 
   const { data: existing, error: existingError } = await supabase

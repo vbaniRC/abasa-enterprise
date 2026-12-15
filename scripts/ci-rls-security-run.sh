@@ -91,8 +91,9 @@ psql_exec -f "${ROOT}/supabase/ci/rls_security/03_validate_post_hardening.sql"
 echo "== Role matrix behavioural checks =="
 psql_exec -f "${ROOT}/supabase/ci/rls_security/04_role_matrix.sql"
 
-echo "== Static contract test =="
+echo "== Static contract tests =="
 npx --yes tsx app/dashboard/_lib/rls-grant-club-hardening-contract.test.ts
+npx --yes tsx app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts
 
 if [[ -n "${API_URL}" && -n "${ANON_KEY}" ]]; then
   echo "== JWT/API isolated checks =="
