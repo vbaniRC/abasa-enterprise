@@ -1,17 +1,25 @@
 -- =============================================================================
--- Members Import 1.6 — DRAFT ONLY — DO NOT APPLY
+-- Members Import 1.6 / 1.7 — DRAFT ONLY — DO NOT APPLY
 -- =============================================================================
 -- File: docs/migrations/members-import-1-6-bulk-rpc-draft.sql
 -- Status: Owner review draft. Not a checked-in supabase/migrations apply path.
 -- Supersedes: docs/migrations/members-import-1-4-bulk-rpc-draft.sql
--- Gate: IMPORT_PRODUCTION_WRITES_ENABLED remains false until a future milestone.
+-- Gate (dual):
+--   1) App: IMPORT_PRODUCTION_WRITES_ENABLED remains false until a future milestone.
+--   2) Database: private.member_import_settings.writes_enabled DEFAULT false
+--      (fail-closed). Ordinary authenticated users cannot flip this setting.
+--      import_members_batch rejects member writes while DB enablement is false.
 --
 -- Purpose
 -- -------
 -- Atomic, club-manager-only bulk insert for eligible import rows:
+--   - DATABASE-ENFORCED enablement (fail-closed; not changeable by JWT roles)
 --   - ALL-OR-NOTHING batches (any row failure rolls back the entire batch)
 --   - Claim-first idempotency ledger (insert pending under unique club_id+run_id)
 --   - Server-side fingerprint recompute; reject replay on mismatch
+--   - Email / family_contact_email lowercased on INSERT (match fingerprint +
+--     case-sensitive members_email_key)
+--   - Stale pending recovery (TTL mark-failed; no automatic re-insert)
 --   - Cap p_rows at 500 for first release
 -- Modeled on public.prepare_training_session_roster (SECURITY DEFINER,
 -- private.can_manage_club / private.current_profile_club_id, search_path = '').
@@ -39,7 +47,22 @@
 -- 6) extensions.digest (pgcrypto) available as extensions.digest — standard
 --      on Supabase. Used for server fingerprint recompute.
 -- 7) App write gate IMPORT_PRODUCTION_WRITES_ENABLED must stay false until
---      owner-approved enablement AFTER this SQL is applied.
+--      owner-approved enablement AFTER this SQL is applied AND after a
+--      separate owner UPDATE of private.member_import_settings.
+--
+-- Owner enablement (SQL editor as postgres / table owner ONLY)
+-- -----------------------------------------------------------
+--   update private.member_import_settings
+--   set writes_enabled = true,
+--       updated_at = now(),
+--       updated_note = 'owner enablement <ticket>'
+--   where id;
+-- Disable (restore fail-closed):
+--   update private.member_import_settings
+--   set writes_enabled = false, updated_at = now(), updated_note = 'disabled'
+--   where id;
+-- There is NO public RPC to flip this flag. Authenticated/anon have ZERO
+-- table privileges on private.member_import_settings.
 --
 -- Hard rules encoded below
 -- ------------------------
@@ -49,9 +72,71 @@
 -- - No Auth users, invitations, parents, or emails
 -- - Atomic: no per-row EXCEPTION keep-success pattern
 -- - Ledger: RLS enabled, ZERO policies; revoke table access from anon/authenticated
+-- - DB gate fail-closed: missing settings row ⇒ writes disabled
 --
 -- DO NOT APPLY TO PRODUCTION. Owner reviews and applies manually if approved.
 -- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 0) Database import enablement (fail-closed singleton)
+-- -----------------------------------------------------------------------------
+-- private schema is not exposed by PostgREST by default. Still revoke all
+-- client roles so JWT callers cannot UPDATE even if schema is mis-exposed.
+create table if not exists private.member_import_settings (
+  -- Singleton row (id must be true).
+  id boolean primary key default true check (id),
+  -- Fail-closed default: member import writes disabled until owner UPDATE.
+  writes_enabled boolean not null default false,
+  updated_at timestamptz not null default now(),
+  updated_note text
+);
+
+insert into private.member_import_settings (id, writes_enabled, updated_note)
+values (true, false, 'initial fail-closed default')
+on conflict (id) do nothing;
+
+comment on table private.member_import_settings is
+  'DRAFT Import 1.7: fail-closed DB gate for import_members_batch. Owner/postgres UPDATE only.';
+
+revoke all on table private.member_import_settings from public;
+revoke all on table private.member_import_settings from anon;
+revoke all on table private.member_import_settings from authenticated;
+-- No GRANT to authenticated/anon. service_role may retain owner-path access
+-- for break-glass ops; prefer SQL editor as postgres for enablement.
+
+create or replace function private.member_import_writes_enabled()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  -- Missing row ⇒ false (fail-closed). Never raise into the RPC caller path.
+  select coalesce(
+    (select s.writes_enabled from private.member_import_settings as s where s.id),
+    false
+  );
+$$;
+
+revoke all on function private.member_import_writes_enabled() from public;
+revoke all on function private.member_import_writes_enabled() from anon;
+revoke all on function private.member_import_writes_enabled() from authenticated;
+-- Intentionally no EXECUTE grant to authenticated — only SECURITY DEFINER
+-- callers owned by a privileged role (import_members_batch) should read this.
+-- Owner retains execute. Optional grants for ops roles when present:
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'postgres') then
+    execute 'grant execute on function private.member_import_writes_enabled() to postgres';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant execute on function private.member_import_writes_enabled() to service_role';
+  end if;
+end
+$$;
+
+comment on function private.member_import_writes_enabled() is
+  'DRAFT Import 1.7: fail-closed DB import enablement probe. Default false.';
 
 -- -----------------------------------------------------------------------------
 -- 1) Idempotency ledger (DRAFT) — claim-first
@@ -78,7 +163,7 @@ create index if not exists idx_member_import_runs_club_created
   on public.member_import_runs (club_id, created_at desc);
 
 comment on table public.member_import_runs is
-  'DRAFT Import 1.6: claim-first idempotent ledger for import_members_batch. DO NOT APPLY yet.';
+  'DRAFT Import 1.6/1.7: claim-first idempotent ledger for import_members_batch. DO NOT APPLY yet.';
 
 -- Fail-closed ledger access: RLS on, zero policies, no direct client DML.
 alter table public.member_import_runs enable row level security;
@@ -116,7 +201,7 @@ revoke all on table public.member_import_runs from authenticated;
 -- Returns jsonb (atomic):
 -- {
 --   "ok": true|false,
---   "code": "completed"|"failed"|...,
+--   "code": "completed"|"failed"|"writes_disabled"|...,
 --   "run_id": "...",
 --   "idempotent_replay": false,
 --   "imported_count": N,
@@ -164,6 +249,11 @@ declare
   v_canonical jsonb;
   v_server_fp text;
   v_max_rows constant integer := 500;
+  -- Stuck pending older than this is marked failed (stale_pending); caller
+  -- must mint a new run_id to retry. No automatic re-insert of the same claim.
+  v_pending_stale_interval constant interval := interval '15 minutes';
+  v_writes_enabled boolean := false;
+  v_stale_updated integer;
 begin
   if v_uid is null then
     return jsonb_build_object(
@@ -273,6 +363,88 @@ begin
     );
   end if;
 
+  v_writes_enabled := coalesce((select private.member_import_writes_enabled()), false);
+
+  -- -------------------------------------------------------------------------
+  -- When DB gate is disabled: allow read-only idempotent replay of terminal
+  -- runs only. Never claim a new pending row; never insert members.
+  -- Direct PostgREST RPC from a club manager cannot bypass this.
+  -- -------------------------------------------------------------------------
+  if not v_writes_enabled then
+    select *
+    into v_prior
+    from public.member_import_runs as prior
+    where prior.club_id = v_club_id
+      and prior.run_id = p_run_id;
+
+    if found then
+      if v_prior.payload_fingerprint <> v_server_fp then
+        return jsonb_build_object(
+          'ok', false,
+          'code', 'fingerprint_mismatch',
+          'message', 'Replay payload fingerprint does not match the original run.',
+          'run_id', p_run_id,
+          'idempotent_replay', false
+        );
+      end if;
+
+      if v_prior.status = 'pending' then
+        -- Stale pending recovery even while gated (ledger hygiene only).
+        if v_prior.created_at < (v_now - v_pending_stale_interval) then
+          v_result := jsonb_build_object(
+            'ok', false,
+            'code', 'stale_pending',
+            'run_id', p_run_id,
+            'idempotent_replay', false,
+            'imported_count', 0,
+            'message', 'Import run pending claim expired; mint a new run_id to retry after enablement.',
+            'rows', '[]'::jsonb
+          );
+          update public.member_import_runs as r
+          set
+            status = 'failed',
+            result = v_result,
+            completed_at = v_now
+          where r.id = v_prior.id
+            and r.club_id = v_club_id
+            and r.status = 'pending';
+          get diagnostics v_stale_updated = row_count;
+          if v_stale_updated > 0 then
+            return v_result;
+          end if;
+          -- Race: another session finished the claim; reload.
+          select * into v_prior
+          from public.member_import_runs as prior
+          where prior.club_id = v_club_id and prior.run_id = p_run_id;
+          if found and v_prior.status in ('completed', 'failed') then
+            return coalesce(v_prior.result, '{}'::jsonb)
+              || jsonb_build_object('idempotent_replay', true);
+          end if;
+        end if;
+
+        return jsonb_build_object(
+          'ok', false,
+          'code', 'in_progress',
+          'message', 'This import run is already in progress.',
+          'run_id', p_run_id,
+          'idempotent_replay', false
+        );
+      end if;
+
+      -- completed | failed → original committed/failed result (no member writes).
+      return coalesce(v_prior.result, '{}'::jsonb)
+        || jsonb_build_object('idempotent_replay', true);
+    end if;
+
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'writes_disabled',
+      'message', 'Database member import writes are disabled.',
+      'run_id', p_run_id,
+      'imported_count', 0
+    );
+  end if;
+
   v_profile_id := (select private.current_profile_id());
 
   -- -------------------------------------------------------------------------
@@ -328,6 +500,37 @@ begin
     end if;
 
     if v_prior.status = 'pending' then
+      if v_prior.created_at < (v_now - v_pending_stale_interval) then
+        v_result := jsonb_build_object(
+          'ok', false,
+          'code', 'stale_pending',
+          'run_id', p_run_id,
+          'idempotent_replay', false,
+          'imported_count', 0,
+          'message', 'Import run pending claim expired; mint a new run_id to retry.',
+          'rows', '[]'::jsonb
+        );
+        update public.member_import_runs as r
+        set
+          status = 'failed',
+          result = v_result,
+          completed_at = v_now
+        where r.id = v_prior.id
+          and r.club_id = v_club_id
+          and r.status = 'pending';
+        get diagnostics v_stale_updated = row_count;
+        if v_stale_updated > 0 then
+          return v_result;
+        end if;
+        select * into v_prior
+        from public.member_import_runs as prior
+        where prior.club_id = v_club_id and prior.run_id = p_run_id;
+        if found and v_prior.status in ('completed', 'failed') then
+          return coalesce(v_prior.result, '{}'::jsonb)
+            || jsonb_build_object('idempotent_replay', true);
+        end if;
+      end if;
+
       return jsonb_build_object(
         'ok', false,
         'code', 'in_progress',
@@ -353,13 +556,14 @@ begin
       v_row_number := nullif(v_elem->>'row_number', '')::integer;
       v_first_name := nullif(btrim(coalesce(v_elem->>'first_name', '')), '');
       v_last_name := nullif(btrim(coalesce(v_elem->>'last_name', '')), '');
-      -- Email: insert only when non-null after trim. Never strip to bypass
+      -- Email: lower()+trim; insert only when non-null. Never strip to bypass
       -- members_email_key — disposition happens in app before RPC.
-      v_email := nullif(btrim(coalesce(v_elem->>'email', '')), '');
-      v_family_contact_email := nullif(
+      -- lower() matches fingerprint recompute and case-sensitive unique index.
+      v_email := lower(nullif(btrim(coalesce(v_elem->>'email', '')), ''));
+      v_family_contact_email := lower(nullif(
         btrim(coalesce(v_elem->>'family_contact_email', '')),
         ''
-      );
+      ));
       v_phone := nullif(btrim(coalesce(v_elem->>'phone', '')), '');
       v_external_code := nullif(btrim(coalesce(v_elem->>'external_code', '')), '');
       v_oib := nullif(btrim(coalesce(v_elem->>'oib', '')), '');
@@ -384,6 +588,7 @@ begin
 
       -- INSERT only — never UPDATE existing members (no auto-merge).
       -- family_contact_email: requires Agent 1 column migration (prerequisite).
+      -- Preserved as provided (lowercased); never silently dropped.
       insert into public.members (
         club_id,
         first_name,
@@ -491,7 +696,12 @@ grant execute on function public.import_members_batch(uuid, jsonb, text) to auth
 grant execute on function public.import_members_batch(uuid, jsonb, text) to service_role;
 
 comment on function public.import_members_batch(uuid, jsonb, text) is
-  'DRAFT Import 1.6: atomic claim-first member bulk import. DO NOT APPLY yet. ALL-OR-NOTHING; fingerprint verified server-side; max 500 rows.';
+  'DRAFT Import 1.6/1.7: atomic claim-first member bulk import. DO NOT APPLY yet. DB gate fail-closed; ALL-OR-NOTHING; fingerprint verified server-side; max 500 rows.';
+
+-- Function ownership: apply this draft as postgres (Supabase SQL editor default)
+-- so SECURITY DEFINER runs as a role that can insert into public.members under
+-- zero-policy RLS. Do not ALTER OWNER to a weaker role.
+-- alter function public.import_members_batch(uuid, jsonb, text) owner to postgres;
 
 -- =============================================================================
 -- END DRAFT — DO NOT APPLY

@@ -214,14 +214,21 @@ describe("Import 1.6 CI harness presence (Agent 3 ownership)", () => {
     const harness = read(
       "supabase/ci/members_import_1_6/01_import_rpc_harness.sql"
     );
-    assert.match(harness, /CI-ONLY|synthetic/i);
-    assert.match(harness, /claim-first|pending/i);
-    assert.match(harness, /fingerprint_mismatch/);
-    assert.match(harness, /row_cap_exceeded|v_max_rows integer := 500/);
+    assert.match(harness, /production DRAFT|production draft/i);
     assert.match(harness, /NOT for supabase\/migrations/i);
+    assert.match(
+      harness,
+      /members-import-1-6-bulk-rpc-draft\.sql/
+    );
 
-    // Draft production SQL (if/when Agent 2 lands) must stay outside apply path.
-    // 1.4 draft remains the only checked-in docs draft on this branch.
+    const draft = read(
+      "docs/migrations/members-import-1-6-bulk-rpc-draft.sql"
+    );
+    assert.match(draft, /private\.member_import_settings/);
+    assert.match(draft, /writes_disabled/);
+    assert.match(draft, /fingerprint_mismatch/);
+    assert.match(draft, /v_max_rows constant integer := 500/);
+    assert.match(draft, /stale_pending/);
     assert.equal(
       existsSync("docs/migrations/members-import-1-4-bulk-rpc-draft.sql"),
       true
