@@ -31,8 +31,7 @@
 
 import {
   applyEmailDispositionToPayload,
-  classifyEmailDispositions,
-  isTrustedImportEmailDisposition,
+  resolveBatchEmailAssignments,
   toRowEmailDisposition,
   type EmailDispositionAssignment,
 } from "./email-disposition";
@@ -114,7 +113,7 @@ export function blankIdentityToNull(
 /**
  * Resolve email disposition for a single row.
  * Prefer an explicit batch assignment; else a *trusted* row.emailDisposition
- * (normalizedEmail must match mapped.email); else classify the row alone.
+ * (see isTrustedImportEmailDisposition); else classify the row alone.
  */
 export function resolveRowEmailDisposition(
   row: ImportRow,
@@ -122,24 +121,13 @@ export function resolveRowEmailDisposition(
 ): EmailDispositionAssignment {
   if (assignment) return assignment;
 
-  if (
-    isTrustedImportEmailDisposition({
-      mappedEmail: row.mapped.email,
-      disposition: row.emailDisposition,
-    })
-  ) {
-    const d = row.emailDisposition!;
-    return {
-      ...d,
-      email: d.disposition === "member_email" ? d.normalizedEmail : null,
-      family_contact_email:
-        d.disposition === "family_contact" ? d.normalizedEmail : null,
-    };
-  }
-
   return (
-    classifyEmailDispositions([
-      { rowNumber: row.rowNumber, email: row.mapped.email },
+    resolveBatchEmailAssignments([
+      {
+        rowNumber: row.rowNumber,
+        email: row.mapped.email,
+        emailDisposition: row.emailDisposition,
+      },
     ])[0] ?? {
       disposition: "none",
       sourceEmail: null,
@@ -155,7 +143,8 @@ export function resolveRowEmailDisposition(
 /**
  * Build live RPC items for an idempotent retry: selected rows with required
  * names, ignoring roster eligibility (EXACT_MATCH after a prior commit).
- * Fingerprint must still match the original batch; RPC returns stored result.
+ * Uses the same batch email disposition rules as persistImportMembersBatch so
+ * shared contacts keep a matching fingerprint for RPC replay.
  */
 export function planImportMemberLiveRetryItems(params: {
   clubId: string;
@@ -164,12 +153,21 @@ export function planImportMemberLiveRetryItems(params: {
   rowNumber: number;
   payload: ImportMemberPersistPayloadWithContact;
 }> {
+  const assignments = resolveBatchEmailAssignments(
+    params.rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      email: row.mapped.email,
+      emailDisposition: row.emailDisposition,
+    }))
+  );
+
   const items: Array<{
     rowNumber: number;
     payload: ImportMemberPersistPayloadWithContact;
   }> = [];
 
-  for (const row of params.rows) {
+  for (let index = 0; index < params.rows.length; index += 1) {
+    const row = params.rows[index]!;
     if (!row.selected) continue;
     const first = blankIdentityToNull(row.mapped.first_name);
     const last = blankIdentityToNull(row.mapped.last_name);
@@ -178,7 +176,8 @@ export function planImportMemberLiveRetryItems(params: {
       rowNumber: row.rowNumber,
       payload: buildImportMemberPayload(
         row,
-        params.clubId
+        params.clubId,
+        assignments[index]
       ) as ImportMemberPersistPayloadWithContact,
     });
   }
@@ -552,34 +551,19 @@ export function persistImportMembersBatch(
   const rows = request.rows ?? [];
   const outcomes: PersistImportMemberRowOutcome[] = [];
 
-  // Prefer *trusted* pipeline dispositions (full-file classification) when
-  // normalizedEmail matches mapped.email. Selected-only reclassification would
-  // flip family_contact → member_email when siblings were omitted; untrusted /
-  // mismatched client dispositions fall back to batch reclassify.
-  const needsFallbackDisposition = rows.some(
-    (row) =>
-      !isTrustedImportEmailDisposition({
-        mappedEmail: row.mapped.email,
-        disposition: row.emailDisposition,
-      })
+  // Batch-aware disposition: trusted pipeline values when consistent with the
+  // submitted batch; otherwise classifyEmailDispositions on the whole batch.
+  const dispositions = resolveBatchEmailAssignments(
+    rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      email: row.mapped.email,
+      emailDisposition: row.emailDisposition,
+    }))
   );
-  const dispositions = needsFallbackDisposition
-    ? classifyEmailDispositions(
-        rows.map((row) => ({
-          rowNumber: row.rowNumber,
-          email: row.mapped.email,
-        }))
-      )
-    : null;
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    const assignment = isTrustedImportEmailDisposition({
-      mappedEmail: row.mapped.email,
-      disposition: row.emailDisposition,
-    })
-      ? resolveRowEmailDisposition(row)
-      : dispositions![index]!;
+    const assignment = dispositions[index]!;
     const eligibility = rowEligibleForPersist(row);
 
     if (!eligibility.eligible) {

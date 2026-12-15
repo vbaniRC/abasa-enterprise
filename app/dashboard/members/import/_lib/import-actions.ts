@@ -365,37 +365,54 @@ export async function runMemberImportLive(
     };
   }
 
+  // Always run roster preflight — a client-supplied UUID alone must not bypass
+  // duplicate / validation checks. Idempotent replay is allowed only when every
+  // blocked row is an EXACT_MATCH (expected after a prior successful commit)
+  // and the caller supplied the prior runId.
+  const loaded = await loadImportExistingMembers();
+  if (loaded.ok === false) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_failed",
+      message: loaded.message,
+    };
+  }
+
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    loaded.members,
+    { rosterComplete: true }
+  );
+
+  if (!preflight.ok) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const nonExactMatchBlocks = preflight.blockedRows.filter(
+    (block) => !/exact match/i.test(block.reason)
+  );
+  if (nonExactMatchBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
   let items: Array<{
     rowNumber: number;
     payload: ImportMemberPersistPayloadWithContact;
   }>;
 
-  if (isClientRetry) {
-    // After a successful commit, roster recheck marks rows EXACT_MATCH and
-    // would refuse before import_members_batch can return the stored result.
-    // Skip preflight refusal; plan payloads for selected named rows and let
-    // the RPC verify fingerprint + replay the committed outcome.
-    items = planImportMemberLiveRetryItems({ clubId, rows });
-  } else {
-    const loaded = await loadImportExistingMembers();
-    if (loaded.ok === false) {
-      return {
-        ok: false,
-        persisted: false,
-        code: "preflight_failed",
-        message: loaded.message,
-      };
-    }
-
-    const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
-      rows,
-      loaded.members,
-      { rosterComplete: true }
-    );
-
-    // Atomic first release: any blocked selected row refuses the whole batch
-    // (preflight.ok can still be true when rosterComplete and some rows blocked).
-    if (!preflight.ok || preflight.blockedRows.length > 0) {
+  if (preflight.blockedRows.length > 0) {
+    if (!isClientRetry) {
       return {
         ok: false,
         persisted: false,
@@ -403,7 +420,10 @@ export async function runMemberImportLive(
         message: "Preflight blocked one or more rows; refusing live import.",
       };
     }
-
+    // EXACT_MATCH-only after a prior commit: rebuild the original fingerprint
+    // payload set and let import_members_batch replay the stored result.
+    items = planImportMemberLiveRetryItems({ clubId, rows });
+  } else {
     const plan = persistImportMembersBatch({
       clubId,
       rows: recheckedRows,

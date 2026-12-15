@@ -173,19 +173,27 @@ export function classifyEmailDispositions(
 
 /**
  * True when a client/pipeline emailDisposition is safe to trust for persist:
- * claimed normalizedEmail must match mapped.email (and sourceEmail when set).
- * Stale or altered dispositions are rejected so callers reclassify.
+ * - claimed normalizedEmail must match mapped.email (and sourceEmail when set)
+ * - `review` only when mapped email is implausible (classifier rule)
+ * - `member_email` only when the submitted batch does not share that email
+ * - `family_contact` when submitted share ≥ 2 or pipeline sharedBatchCount ≥ 2
+ *
+ * Stale / altered / inconsistent dispositions are rejected so callers reclassify.
  */
 export function isTrustedImportEmailDisposition(params: {
   mappedEmail: string | null | undefined;
   disposition: ImportRowEmailDisposition | null | undefined;
+  /** How many rows in the submitted batch share this normalized email. */
+  submittedBatchShareCount?: number;
 }): boolean {
   const d = params.disposition;
   if (!d) return false;
 
+  const mappedRaw = trimSource(params.mappedEmail);
   const mappedNorm = normalizeEmail(params.mappedEmail);
   const claimedNorm = normalizeEmail(d.normalizedEmail);
   const sourceNorm = normalizeEmail(d.sourceEmail);
+  const submittedShare = params.submittedBatchShareCount ?? 1;
 
   if (d.disposition === "none") {
     return mappedNorm == null && claimedNorm == null && sourceNorm == null;
@@ -195,11 +203,72 @@ export function isTrustedImportEmailDisposition(params: {
   if (mappedNorm !== claimedNorm) return false;
   if (sourceNorm != null && sourceNorm !== mappedNorm) return false;
 
-  return (
-    d.disposition === "member_email" ||
-    d.disposition === "family_contact" ||
-    d.disposition === "review"
+  if (d.disposition === "review") {
+    // Never trust review for a plausible address — that would drop the email.
+    return mappedRaw != null && !isPlausibleImportEmail(mappedRaw);
+  }
+
+  if (d.disposition === "member_email") {
+    // Shared-in-submitted-batch must not keep members.email.
+    return submittedShare < 2;
+  }
+
+  if (d.disposition === "family_contact") {
+    // Full-file sibling share (pipeline) or submitted-batch share.
+    return submittedShare >= 2 || d.sharedBatchCount >= 2;
+  }
+
+  return false;
+}
+
+/** Row shape for batch disposition resolution (mapped email + optional pipeline). */
+export type BatchEmailAssignmentInput = EmailDispositionInput & {
+  emailDisposition?: ImportRowEmailDisposition | null;
+};
+
+/**
+ * Resolve per-row email assignments for a submitted batch.
+ * Prefers trusted pipeline dispositions; otherwise classifies the batch together.
+ */
+export function resolveBatchEmailAssignments(
+  rows: readonly BatchEmailAssignmentInput[]
+): EmailDispositionAssignment[] {
+  const shareCounts = new Map<string, number>();
+  for (const row of rows) {
+    const raw = trimSource(row.email);
+    if (!raw || !isPlausibleImportEmail(raw)) continue;
+    const key = normalizeEmail(raw);
+    if (!key) continue;
+    shareCounts.set(key, (shareCounts.get(key) ?? 0) + 1);
+  }
+
+  const fallback = classifyEmailDispositions(
+    rows.map((row) => ({ rowNumber: row.rowNumber, email: row.email }))
   );
+
+  return rows.map((row, index) => {
+    const key = normalizeEmail(row.email);
+    const submittedBatchShareCount = key ? (shareCounts.get(key) ?? 0) : 0;
+    const disposition = row.emailDisposition;
+
+    if (
+      isTrustedImportEmailDisposition({
+        mappedEmail: row.email,
+        disposition,
+        submittedBatchShareCount,
+      })
+    ) {
+      const d = disposition!;
+      return {
+        ...d,
+        email: d.disposition === "member_email" ? d.normalizedEmail : null,
+        family_contact_email:
+          d.disposition === "family_contact" ? d.normalizedEmail : null,
+      };
+    }
+
+    return fallback[index]!;
+  });
 }
 
 /** Strip payload column fields — keep the ImportRow reporting shape. */

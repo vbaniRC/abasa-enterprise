@@ -222,6 +222,43 @@ describe("persist-members gate + payload shape", () => {
     assert.equal(items[0]?.payload.email, "already.imported@example.test");
   });
 
+  it("planImportMemberLiveRetryItems keeps shared emails as family_contact", () => {
+    const shared = "parent.shared@example.test";
+    const rows = [
+      makeRow({
+        rowNumber: 1,
+        plannedAction: "update_existing_unavailable",
+        duplicateClass: "EXACT_MATCH",
+        mapped: baseMapped({
+          email: shared,
+          first_name: "Ana",
+          last_name: "Sibling",
+          external_code: "S-1",
+          oib: "10000000001",
+        }),
+      }),
+      makeRow({
+        rowNumber: 2,
+        plannedAction: "update_existing_unavailable",
+        duplicateClass: "EXACT_MATCH",
+        mapped: baseMapped({
+          email: shared,
+          first_name: "Marko",
+          last_name: "Sibling",
+          external_code: "S-2",
+          oib: "10000000002",
+        }),
+      }),
+    ];
+
+    const items = planImportMemberLiveRetryItems({ clubId: CLUB_ID, rows });
+    assert.equal(items.length, 2);
+    assert.equal(items[0]?.payload.email_disposition, "family_contact");
+    assert.equal(items[0]?.payload.email, null);
+    assert.equal(items[0]?.payload.family_contact_email, shared);
+    assert.equal(items[1]?.payload.email_disposition, "family_contact");
+  });
+
   it("batch shared email → family_contact disposition on dry-run payloads", () => {
     const shared = "parent.shared@example.test";
     const rows = [

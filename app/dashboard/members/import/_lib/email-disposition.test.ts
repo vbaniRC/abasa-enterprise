@@ -11,6 +11,7 @@ import {
   emailDispositionIssues,
   isPlausibleImportEmail,
   isTrustedImportEmailDisposition,
+  resolveBatchEmailAssignments,
   toRowEmailDisposition,
 } from "./email-disposition";
 import { IMPORT_PRODUCTION_WRITES_ENABLED } from "./types";
@@ -149,6 +150,68 @@ describe("email disposition classifier", () => {
       }),
       true
     );
+  });
+
+  it("rejects review for plausible emails and member_email when batch-shared", () => {
+    assert.equal(
+      isTrustedImportEmailDisposition({
+        mappedEmail: "solo@example.test",
+        disposition: {
+          disposition: "review",
+          sourceEmail: "solo@example.test",
+          normalizedEmail: "solo@example.test",
+          sharedBatchCount: 0,
+          reportNote: "spoofed review",
+        },
+      }),
+      false
+    );
+    assert.equal(
+      isTrustedImportEmailDisposition({
+        mappedEmail: "shared@example.test",
+        disposition: {
+          disposition: "member_email",
+          sourceEmail: "shared@example.test",
+          normalizedEmail: "shared@example.test",
+          sharedBatchCount: 1,
+          reportNote: "unique",
+        },
+        submittedBatchShareCount: 2,
+      }),
+      false
+    );
+  });
+
+  it("resolveBatchEmailAssignments reclassifies shared member_email claims", () => {
+    const shared = "family@example.test";
+    const assignments = resolveBatchEmailAssignments([
+      {
+        rowNumber: 1,
+        email: shared,
+        emailDisposition: {
+          disposition: "member_email",
+          sourceEmail: shared,
+          normalizedEmail: shared,
+          sharedBatchCount: 1,
+          reportNote: "spoofed unique",
+        },
+      },
+      {
+        rowNumber: 2,
+        email: shared,
+        emailDisposition: {
+          disposition: "member_email",
+          sourceEmail: shared,
+          normalizedEmail: shared,
+          sharedBatchCount: 1,
+          reportNote: "spoofed unique",
+        },
+      },
+    ]);
+    assert.equal(assignments[0]?.disposition, "family_contact");
+    assert.equal(assignments[1]?.disposition, "family_contact");
+    assert.equal(assignments[0]?.email, null);
+    assert.equal(assignments[0]?.family_contact_email, shared);
   });
 });
 

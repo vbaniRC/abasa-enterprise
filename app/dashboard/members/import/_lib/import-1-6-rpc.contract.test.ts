@@ -160,9 +160,17 @@ describe("Import 1.6 app gate + live path wiring", () => {
     assert.match(actions, /isValidImportRunId/);
     assert.match(actions, /isClientRetry/);
     assert.match(actions, /planImportMemberLiveRetryItems/);
+    assert.match(actions, /nonExactMatchBlocks/);
+    assert.match(actions, /exact match/i);
+    assert.match(actions, /loadImportExistingMembers/);
     assert.match(actions, /preflight\.blockedRows\.length/);
     assert.match(actions, /findDuplicateImportRowNumbers/);
     assert.match(actions, /MAX_SELECTED_ROWS_JSON_CHARS/);
+    // Client runId alone must not skip roster preflight.
+    assert.match(
+      actions,
+      /Always run roster preflight[\s\S]*planImportMemberLiveRetryItems/
+    );
     assert.match(actions, /createMembersAuthClient/);
     assert.match(actions, /writes_disabled/);
     assert.match(actions, /getDashboardAccess/);
