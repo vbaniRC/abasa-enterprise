@@ -19,8 +19,10 @@ function isMissingMemberResult(message: string) {
 export default async function MemberParentsPage({ params }: PageProps) {
   const result = await listMemberParents(params.id);
 
-  if (!result.ok) {
-    if (isMissingMemberResult(result.message)) {
+  if (result.ok === false) {
+    const { message } = result;
+
+    if (isMissingMemberResult(message)) {
       notFound();
     }
 
@@ -30,7 +32,7 @@ export default async function MemberParentsPage({ params }: PageProps) {
         description="Linked parent contacts for this member."
         backHref="/dashboard/members"
       >
-        <ModuleAlert tone="danger">{result.message}</ModuleAlert>
+        <ModuleAlert tone="danger">{message}</ModuleAlert>
       </MembersShell>
     );
   }
