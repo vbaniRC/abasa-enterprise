@@ -1,0 +1,254 @@
+/**
+ * Synthetic tests for Members Import 1.4 persist-members (gated; no network).
+ * Run: npx tsx --test app/dashboard/members/import/_lib/persist-members.test.ts
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  applyUniqueConstraintFailure,
+  blankIdentityToNull,
+  buildImportMemberPayload,
+  mapUniqueConstraintError,
+  persistImportMembersBatch,
+} from "./persist-members";
+import {
+  IMPORT_PRODUCTION_WRITES_ENABLED,
+  type ImportRow,
+  type ParentImportPlan,
+} from "./types";
+
+const CLUB_ID = "00000000-0000-4000-8000-000000000101";
+
+const deferredParent: ParentImportPlan = {
+  raw: null,
+  status: "deferred",
+  note: "Parents not inserted while gated.",
+  willCreateAuthUser: false,
+};
+
+function baseMapped(
+  overrides: Partial<ImportRow["mapped"]> = {}
+): ImportRow["mapped"] {
+  return {
+    external_code: "S-100",
+    first_name: "Ana",
+    last_name: "Horvat",
+    parent_names_raw: null,
+    date_of_birth: "2012-01-01",
+    gender: "ženski",
+    oib: "01234567890",
+    phone: "+38591111111",
+    address: "Ulica kneza Branimira 1, Zagreb",
+    email: "ana.horvat@example.test",
+    nameParse: {
+      firstName: "Ana",
+      lastName: "Horvat",
+      ambiguous: false,
+      raw: "Horvat Ana",
+    },
+    ...overrides,
+  };
+}
+
+function makeRow(partial: Partial<ImportRow> & { rowNumber: number }): ImportRow {
+  return {
+    source: {},
+    mapped: baseMapped(),
+    issues: [],
+    duplicateClass: "NEW",
+    matches: [],
+    plannedAction: "import_as_new",
+    parentPlan: deferredParent,
+    schemaUnsupported: [],
+    selected: true,
+    ...partial,
+  };
+}
+
+describe("persist-members gate + payload shape", () => {
+  it("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
+    assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+  });
+
+  it("blankIdentityToNull maps blank identity to null", () => {
+    assert.equal(blankIdentityToNull(""), null);
+    assert.equal(blankIdentityToNull("   "), null);
+    assert.equal(blankIdentityToNull(null), null);
+    assert.equal(blankIdentityToNull(undefined), null);
+    assert.equal(blankIdentityToNull("S-1"), "S-1");
+  });
+
+  it("buildImportMemberPayload shape: null blanks, active true, OIB string zeros, Croatian chars", () => {
+    const row = makeRow({
+      rowNumber: 1,
+      mapped: baseMapped({
+        external_code: "  ",
+        oib: "00000000001",
+        first_name: "Šime",
+        last_name: "Đurić",
+        address: "Čakovec, Kaštelanska 2",
+        email: "  ",
+        phone: null,
+      }),
+    });
+
+    const payload = buildImportMemberPayload(row, CLUB_ID);
+
+    assert.equal(payload.club_id, CLUB_ID);
+    assert.equal(payload.external_code, null);
+    assert.equal(payload.oib, "00000000001");
+    assert.equal(typeof payload.oib, "string");
+    assert.notEqual(String(Number(payload.oib)), payload.oib);
+    assert.equal(payload.first_name, "Šime");
+    assert.equal(payload.last_name, "Đurić");
+    assert.equal(payload.address, "Čakovec, Kaštelanska 2");
+    assert.equal(payload.email, null);
+    assert.equal(payload.phone, null);
+    assert.equal(payload.active, true);
+    assert.deepEqual(Object.keys(payload).sort(), [
+      "active",
+      "address",
+      "club_id",
+      "date_of_birth",
+      "email",
+      "external_code",
+      "first_name",
+      "gender",
+      "last_name",
+      "oib",
+      "phone",
+    ]);
+  });
+
+  it("persistImportMembersBatch dry-runs with persisted:false and would-be payloads", () => {
+    const rows = [
+      makeRow({ rowNumber: 1 }),
+      makeRow({
+        rowNumber: 2,
+        plannedAction: "skip",
+        duplicateClass: "EXACT_MATCH",
+      }),
+      makeRow({ rowNumber: 3, selected: false }),
+    ];
+
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows,
+      mode: "live", // coerced while gate false
+    });
+
+    assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+    assert.equal(result.persisted, false);
+    assert.equal(result.mode, "dry_run");
+    assert.equal(result.outcomes.length, 3);
+
+    assert.equal(result.outcomes[0]?.status, "dry_run");
+    assert.equal(result.outcomes[0]?.persisted, false);
+    assert.ok(result.outcomes[0]?.payload);
+    assert.equal(result.outcomes[0]?.payload?.club_id, CLUB_ID);
+    assert.equal(result.outcomes[0]?.payload?.active, true);
+    assert.equal(result.outcomes[0]?.payload?.oib, "01234567890");
+
+    assert.equal(result.outcomes[1]?.status, "skipped");
+    assert.equal(result.outcomes[1]?.payload, null);
+    assert.equal(result.outcomes[2]?.status, "skipped");
+
+    assert.match(result.message, /IMPORT_PRODUCTION_WRITES_ENABLED=false/);
+    assert.match(result.message, /never createMember/i);
+    assert.match(result.message, /members_email_key/i);
+    assert.match(result.message, /server-derived club_id/i);
+  });
+
+  it("disabled_production mode stays disabled_production and never persists", () => {
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows: [makeRow({ rowNumber: 9 })],
+      mode: "disabled_production",
+    });
+    assert.equal(result.mode, "disabled_production");
+    assert.equal(result.persisted, false);
+    assert.equal(result.outcomes[0]?.persisted, false);
+    assert.equal(result.outcomes[0]?.status, "dry_run");
+  });
+});
+
+describe("unique constraint mapping (never strip email)", () => {
+  it("maps OIB / external_code / email / unknown identity violations", () => {
+    assert.equal(mapUniqueConstraintError({ code: "23503" }), null);
+
+    const oib = mapUniqueConstraintError({
+      code: "23505",
+      message:
+        'duplicate key value violates unique constraint "idx_members_club_oib_unique"',
+      details: "Key (club_id, oib)=(...)",
+    });
+    assert.equal(oib?.constraint, "oib");
+
+    const code = mapUniqueConstraintError({
+      code: "23505",
+      constraint: "idx_members_club_external_code_unique",
+      message: "duplicate key",
+    });
+    assert.equal(code?.constraint, "external_code");
+
+    const email = mapUniqueConstraintError({
+      code: "23505",
+      constraint: "members_email_key",
+      message: "duplicate key value violates unique constraint",
+    });
+    assert.equal(email?.constraint, "email");
+    assert.match(email?.message ?? "", /blocker/i);
+    assert.match(email?.message ?? "", /not stripped/i);
+
+    const other = mapUniqueConstraintError({
+      code: "23505",
+      message:
+        'duplicate key value violates unique constraint "members_something"',
+    });
+    assert.equal(other?.constraint, "identity");
+    assert.match(other?.message ?? "", /email was not modified/i);
+  });
+
+  it("applyUniqueConstraintFailure keeps payload email intact", () => {
+    const planned = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows: [makeRow({ rowNumber: 4 })],
+      mode: "dry_run",
+    }).outcomes[0];
+
+    assert.ok(planned?.payload);
+    const emailBefore = planned.payload.email;
+
+    const failed = applyUniqueConstraintFailure(planned, {
+      code: "23505",
+      constraint: "members_email_key",
+      message: "duplicate key",
+    });
+
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.persisted, false);
+    assert.equal(failed.constraint, "email");
+    assert.equal(failed.payload?.email, emailBefore);
+    assert.notEqual(failed.payload?.email, null);
+  });
+});
+
+describe("source hygiene", () => {
+  it("persist-members module source never calls createMember or auth.admin", async () => {
+    const fs = await import("node:fs/promises");
+    const { fileURLToPath } = await import("node:url");
+    const path = await import("node:path");
+    const file = path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "persist-members.ts"
+    );
+    const src = await fs.readFile(file, "utf8");
+    // No executable createMember / auth.admin call sites (comments may mention them).
+    assert.equal(/\bcreateMember\s*\(/.test(src), false);
+    assert.equal(/\bauth\s*\.\s*admin\s*\./.test(src), false);
+    assert.equal(/from\s+["'].*actions["']/.test(src), false);
+    assert.match(src, /NEVER call createMember/);
+    assert.match(src, /members_email_key/);
+  });
+});

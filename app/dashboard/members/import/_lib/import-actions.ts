@@ -7,6 +7,11 @@ import {
   type ExistingMemberCandidate,
 } from "./duplicates";
 import { executeMemberImport } from "./execute";
+import { createImportRunId } from "./idempotency";
+import {
+  findDuplicateImportRowNumbers,
+  prepareImportRowsForExecute,
+} from "./preflight-recheck";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
@@ -178,14 +183,53 @@ export async function runMemberImportDryRun(
     return { ok: false, message: "Import payload is not valid JSON." };
   }
 
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  if (duplicateRowNumbers.length > 0) {
+    return {
+      ok: false,
+      message:
+        "Import payload contains duplicate source row numbers; refuse dry-run.",
+    };
+  }
+
   // Belt-and-suspenders with execute.ts: flag is always false this milestone.
   void IMPORT_PRODUCTION_WRITES_ENABLED;
 
+  // Fresh club roster + server-side duplicate recheck (fail-closed).
+  // Apply recheck onto row copies so execute outcomes match eligibility.
+  const loaded = await loadImportExistingMembers();
+  const rosterComplete = loaded.ok === true;
+  const existing = loaded.ok === true ? loaded.members : [];
+  const runId = createImportRunId();
+
+  if (!rosterComplete) {
+    return {
+      ok: false,
+      message:
+        loaded.ok === false
+          ? loaded.message
+          : "Could not load a complete club roster for preflight recheck.",
+    };
+  }
+
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    existing,
+    { rosterComplete: true }
+  );
+
   const result = executeMemberImport({
     clubId,
-    rows,
+    rows: recheckedRows,
     mode: "dry_run",
   });
+
+  // Surface preflight eligibility in the dry-run message (never persists).
+  result.message = [
+    result.message,
+    `Preflight: ${preflight.eligibleRowNumbers.length} eligible new-member rows, ${preflight.blockedRows.length} blocked.`,
+    `Import run id (idempotency placeholder): ${runId}.`,
+  ].join(" ");
 
   // Aggregate-only log; no PII.
   console.info("[members-import] runMemberImportDryRun", {
@@ -195,6 +239,10 @@ export async function runMemberImportDryRun(
     skipped: result.skipped,
     failed: result.failed,
     needsReview: result.needsReview,
+    preflightOk: preflight.ok,
+    eligibleCount: preflight.eligibleRowNumbers.length,
+    blockedCount: preflight.blockedRows.length,
+    runIdPresent: Boolean(runId),
   });
 
   return { ok: true, result };

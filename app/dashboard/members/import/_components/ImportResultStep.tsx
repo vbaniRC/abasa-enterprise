@@ -5,36 +5,85 @@ import Link from "next/link";
 import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import type { ImportExecutionResult } from "@/app/dashboard/members/import/_lib/types";
 
+type RowStatus = ImportExecutionResult["rowResults"][number]["status"];
+
 type ImportResultStepProps = {
   result: ImportExecutionResult;
   onStartOver: () => void;
+  /**
+   * Agent 5 / download wiring: when omitted, the execution report control stays hidden.
+   */
+  onDownloadExecutionReport?: () => void;
 };
+
+/**
+ * Display labels for execution row statuses.
+ * Never label dry-run / non-persisted outcomes as IMPORTED.
+ */
+export function executionStatusLabel(
+  status: RowStatus,
+  persisted: boolean
+): string {
+  switch (status) {
+    case "imported":
+      return persisted ? "IMPORTED" : "DRY-RUN / Simulated";
+    case "dry_run":
+      return "DRY-RUN / Simulated";
+    case "skipped":
+      return "SKIPPED";
+    case "failed":
+      return "FAILED";
+    case "needs_review":
+      return "NEEDS_REVIEW";
+    default: {
+      const _exhaustive: never = status;
+      return _exhaustive;
+    }
+  }
+}
 
 export function ImportResultStep({
   result,
   onStartOver,
+  onDownloadExecutionReport,
 }: ImportResultStepProps) {
+  const simulated = result.persisted !== true;
+
   return (
     <div className="flex flex-col gap-5">
       <div>
         <p className={ui.kicker}>Step 5</p>
-        <h3 className="mt-2 text-xl font-semibold text-heading">Dry-run result</h3>
+        <h3 className="mt-2 text-xl font-semibold text-heading">
+          {simulated ? "Simulated dry-run result" : "Import result"}
+        </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Summary of what would happen if production writes were enabled.
-          Nothing was persisted.
+          {simulated
+            ? "Summary of what would happen if production writes were enabled. Nothing was persisted — outcomes below are simulated."
+            : "Summary of the import run."}
         </p>
       </div>
 
-      <ModuleAlert tone={result.persisted ? "danger" : "success"}>
-        {result.persisted
-          ? "Unexpected persisted=true — production writes must stay disabled."
-          : "Dry-run complete. persisted=false. Production writes remain disabled."}
-      </ModuleAlert>
+      {simulated ? (
+        <ModuleAlert tone="success">
+          <span className="font-semibold uppercase tracking-[0.16em]">
+            Simulated
+          </span>
+          {" — "}
+          Dry-run complete. persisted=false. Production writes remain disabled.
+          Rows are never labeled as actually imported.
+        </ModuleAlert>
+      ) : (
+        <ModuleAlert tone="danger">
+          Unexpected persisted=true — production writes must stay disabled.
+        </ModuleAlert>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ModuleChip>
           <p className="font-semibold text-heading">{result.imported}</p>
-          <p className="mt-1">Would import</p>
+          <p className="mt-1">
+            {simulated ? "Would import (simulated)" : "Imported"}
+          </p>
         </ModuleChip>
         <ModuleChip>
           <p className="font-semibold text-heading">{result.skipped}</p>
@@ -51,6 +100,18 @@ export function ImportResultStep({
       </div>
 
       <p className="text-sm leading-6 text-content-muted">{result.message}</p>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+        {onDownloadExecutionReport ? (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onDownloadExecutionReport}
+          >
+            Download execution report
+          </button>
+        ) : null}
+      </div>
 
       <div className={ui.tableWrap}>
         <table className={ui.table}>
@@ -71,7 +132,9 @@ export function ImportResultStep({
             {result.rowResults.map((row) => (
               <tr key={row.rowNumber} className={ui.tr}>
                 <td className={ui.td}>{row.rowNumber}</td>
-                <td className={ui.td}>{row.status}</td>
+                <td className={ui.td}>
+                  {executionStatusLabel(row.status, result.persisted)}
+                </td>
                 <td className={ui.td}>{row.detail ?? "—"}</td>
               </tr>
             ))}

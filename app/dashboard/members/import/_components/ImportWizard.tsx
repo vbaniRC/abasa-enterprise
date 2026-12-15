@@ -12,11 +12,14 @@ import {
 import { ImportMappingStep } from "@/app/dashboard/members/import/_components/ImportMappingStep";
 import { ImportResultStep } from "@/app/dashboard/members/import/_components/ImportResultStep";
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
-import { loadImportExistingMembers } from "@/app/dashboard/members/import/_lib/import-actions";
+import {
+  loadImportExistingMembers,
+  runMemberImportDryRun,
+} from "@/app/dashboard/members/import/_lib/import-actions";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
+import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
   buildImportRows,
-  executeMemberImportDryRun,
   parseImportFile,
   suggestColumnMapping,
   summarizePreview,
@@ -167,9 +170,21 @@ export function ImportWizard() {
     setBusy(true);
     setError(null);
     try {
-      // Explicit user action only — no auto-import.
-      const dryRun = executeMemberImportDryRun(rows);
-      setResult(dryRun);
+      // Explicit user action only — server dry-run with preflight recheck.
+      // Never persists while IMPORT_PRODUCTION_WRITES_ENABLED is false.
+      const selected = rows.filter((row) => row.selected);
+      const response = await runMemberImportDryRun(JSON.stringify(selected));
+      if (response.ok !== true) {
+        setError(response.message);
+        return;
+      }
+      if (response.result.persisted) {
+        setError(
+          "Unexpected persisted=true — refusing to show a live import result while writes are disabled."
+        );
+        return;
+      }
+      setResult(response.result);
       setStep("result");
     } catch (err) {
       setError(
@@ -218,7 +233,8 @@ export function ImportWizard() {
           })}
         </ol>
         <p className={`${ui.kicker} mt-4`}>
-          Pipeline: parse → map → validate → duplicates → parents → dry-run
+          Pipeline: parse → map → validate → duplicates → parents → preflight →
+          dry-run
         </p>
       </nav>
 
@@ -283,7 +299,24 @@ export function ImportWizard() {
       ) : null}
 
       {step === "result" && result ? (
-        <ImportResultStep result={result} onStartOver={handleStartOver} />
+        <ImportResultStep
+          result={result}
+          onStartOver={handleStartOver}
+          onDownloadExecutionReport={() => {
+            void (async () => {
+              try {
+                setError(null);
+                await downloadExecutionReport(result, rows);
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not build the execution report."
+                );
+              }
+            })();
+          }}
+        />
       ) : null}
     </div>
   );
