@@ -179,6 +179,11 @@ export async function getClubGroupDetails(
     const memberRecords = (memberRows ?? []).map((member) => ({
       ...member,
       photo_path: member.photo_path ?? null,
+      // Group roster does not select identity columns; pad for MemberRecord.
+      external_code: null,
+      oib: null,
+      gender: null,
+      address: null,
       status: toMemberStatus(member.active),
     }));
 
