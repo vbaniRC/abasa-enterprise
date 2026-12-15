@@ -13,6 +13,7 @@ import { ImportMappingStep } from "@/app/dashboard/members/import/_components/Im
 import { ImportResultStep } from "@/app/dashboard/members/import/_components/ImportResultStep";
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
 import { loadImportExistingMembers } from "@/app/dashboard/members/import/_lib/import-actions";
+import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
 import {
   buildImportRows,
   executeMemberImportDryRun,
@@ -254,6 +255,20 @@ export function ImportWizard() {
           onToggleAllVisible={toggleAllVisible}
           onContinue={() => setStep("confirm")}
           onBack={() => setStep("mapping")}
+          onDownloadDuplicateReport={() => {
+            void (async () => {
+              try {
+                setError(null);
+                await downloadDuplicateReviewReport(rows);
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not build the duplicate report."
+                );
+              }
+            })();
+          }}
         />
       ) : null}
 

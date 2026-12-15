@@ -88,12 +88,67 @@ pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () =>
   assert.match(preview, /parentHint/);
   assert.match(preview, /parentPlan\.raw/);
   assert.doesNotMatch(preview, /return row\.parentPlan\.note/);
+  // Import 1.3: Duplicates filter includes NEEDS_REVIEW with possible/exact.
+  assert.match(preview, /duplicateClass === "NEEDS_REVIEW"/);
+  assert.match(preview, /DuplicateEvidencePanel/);
+  assert.match(preview, /onDownloadDuplicateReport/);
+  assert.match(preview, /Download duplicate report/);
+  assert.match(preview, /not auto-selected/);
+});
+
+const evidencePanel = read(
+  `${root}/_components/DuplicateEvidencePanel.tsx`
+);
+
+pass("DuplicateEvidencePanel explains match reason/source/strength/action", () => {
+  assert.match(evidencePanel, /"use client"/);
+  assert.match(evidencePanel, /aria-expanded/);
+  assert.match(evidencePanel, /Show match details/);
+  assert.match(evidencePanel, /Hide match details/);
+  assert.match(evidencePanel, /Same OIB/);
+  assert.match(evidencePanel, /Same external code/);
+  assert.match(evidencePanel, /Same name and date of birth/);
+  assert.match(evidencePanel, /Conflicting identity/);
+  assert.match(evidencePanel, /Duplicate within this file/);
+  assert.match(evidencePanel, /Matches existing club member/);
+  assert.match(evidencePanel, /Possible email match/);
+  assert.match(evidencePanel, /Possible phone match/);
+  assert.match(evidencePanel, /Another row in this file/);
+  assert.match(evidencePanel, /Existing club member/);
+  assert.match(evidencePanel, /Strong identifier/);
+  assert.match(evidencePanel, /Possible match/);
+  assert.match(evidencePanel, /Conflicting information/);
+  assert.match(evidencePanel, /Review existing/);
+  assert.match(evidencePanel, /Manual verification required/);
+  assert.match(evidencePanel, /Duplicate detected\. Reason:/);
+  assert.match(evidencePanel, /review both records before importing/);
+  assert.match(evidencePanel, /Source row/);
+  assert.match(evidencePanel, /club member #/);
+  assert.match(evidencePanel, /evidenceFromLegacyMatch/);
+  assert.match(evidencePanel, /duplicateTransparency/);
+  // No full OIB display helpers; panel must not dump match email/phone.
+  assert.doesNotMatch(evidencePanel, /match\.email/);
+  assert.doesNotMatch(evidencePanel, /match\.phone/);
+  assert.doesNotMatch(evidencePanel, /mapped\.oib(?!\))/);
 });
 
 pass("wizard select-all uses shared rowMatchesFilter", () => {
   const wizard = read(`${root}/_components/ImportWizard.tsx`);
   assert.match(wizard, /rowMatchesFilter/);
   assert.match(wizard, /filter\(\(row\) => rowMatchesFilter\(row, filter\)\)/);
+});
+
+pass("wizard wires duplicate report download", () => {
+  const wizard = read(`${root}/_components/ImportWizard.tsx`);
+  assert.match(wizard, /downloadDuplicateReviewReport/);
+  assert.match(wizard, /onDownloadDuplicateReport/);
+});
+
+pass("pipeline copies duplicateTransparency and passes rowNumber", () => {
+  const pipeline = read(`${root}/_lib/pipeline.ts`);
+  assert.match(pipeline, /duplicateTransparency:\s*classification\.transparency/);
+  assert.match(pipeline, /rowNumber:\s*entry\.rowNumber/);
+  assert.match(pipeline, /IMPORT_PRODUCTION_WRITES_ENABLED/);
 });
 
 pass("confirm requires explicit Import selected members with count", () => {

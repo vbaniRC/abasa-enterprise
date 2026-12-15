@@ -275,6 +275,7 @@ async function parseXlsxBuffer(
   }
 
   const rows: Record<string, ParsedImportCell>[] = [];
+  const sourceRowNumbers: number[] = [];
 
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
     if (rowNumber === 1) return; // header
@@ -301,7 +302,11 @@ async function parseXlsxBuffer(
       record[header] = text;
       if (text.trim()) any = true;
     }
-    if (any) rows.push(record);
+    if (any) {
+      rows.push(record);
+      // exceljs rowNumber is the real 1-based worksheet row (blanks skipped).
+      sourceRowNumbers.push(rowNumber);
+    }
   });
 
   if (rows.length === 0) {
@@ -319,6 +324,7 @@ async function parseXlsxBuffer(
     sheetName: sheet.name,
     headers,
     rows,
+    sourceRowNumbers,
     rowCount: rows.length,
     format: "xlsx",
     warnings,

@@ -164,29 +164,32 @@ export function parseCsvBuffer(
   const delimiter = detectCsvDelimiter(text);
   const rawLines = splitCsvRecords(text, delimiter);
 
-  // Drop leading blank lines (header may not be the first physical line).
-  while (rawLines.length > 0 && rawLines[0]!.trim() === "") {
-    rawLines.shift();
+  // Find header without shifting so 1-based source indexes stay aligned with
+  // the original file (blank lines before/inside the sheet are skipped).
+  let headerIndex = -1;
+  for (let i = 0; i < rawLines.length; i++) {
+    if (rawLines[i]!.trim() !== "") {
+      headerIndex = i;
+      break;
+    }
   }
 
-  // Drop trailing empty lines from EOF.
-  while (rawLines.length > 0 && rawLines[rawLines.length - 1]!.trim() === "") {
-    rawLines.pop();
-  }
-
-  if (rawLines.length === 0) {
+  if (headerIndex < 0) {
     throw new Error("CSV file is empty.");
   }
 
-  const headers = parseCsvLine(rawLines[0]!, delimiter).map((h) => h.trim());
+  const headers = parseCsvLine(rawLines[headerIndex]!, delimiter).map((h) =>
+    h.trim()
+  );
   if (headers.length === 0 || headers.every((h) => !h)) {
     throw new Error("CSV has no header columns.");
   }
 
   const warnings: string[] = [];
   const rows: Record<string, ParsedImportCell>[] = [];
+  const sourceRowNumbers: number[] = [];
 
-  for (let i = 1; i < rawLines.length; i++) {
+  for (let i = headerIndex + 1; i < rawLines.length; i++) {
     const line = rawLines[i]!;
     if (!line.trim()) continue;
     if (rows.length >= maxRows) {
@@ -204,6 +207,7 @@ export function parseCsvBuffer(
       row[header] = cells[c] != null ? String(cells[c]) : "";
     }
     rows.push(row);
+    sourceRowNumbers.push(i + 1);
   }
 
   if (rows.length === 0) {
@@ -218,6 +222,7 @@ export function parseCsvBuffer(
     sheetName: "csv",
     headers,
     rows,
+    sourceRowNumbers,
     rowCount: rows.length,
     format: "csv",
     warnings,
