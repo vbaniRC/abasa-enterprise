@@ -33,7 +33,10 @@ type InFlight = {
 };
 
 let inFlight: InFlight | null = null;
-/** Remounts after URL strip (Strict Mode) reuse the last verification result. */
+/**
+ * One-shot result for a remount that lands after URL strip + settle.
+ * Cleared on first empty-param reuse so later /auth/verify visits re-check.
+ */
 let lastCompleted: Promise<VerifyBootstrapResult> | null = null;
 
 function readSearch(): string {
@@ -178,14 +181,16 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
   const parsed = parseSignupVerifySearchParams(search);
 
   // After the first mount strips auth params, remounts see kind "none".
-  // Join the pending verification (or its completed result) instead of
-  // falling through to the waiting / getUser path.
+  // Join the pending verification, or consume the one-shot settled result,
+  // instead of falling through to the waiting / getUser path.
   if (parsed.kind === "none") {
     if (inFlight) {
       return inFlight.promise;
     }
     if (lastCompleted) {
-      return lastCompleted;
+      const settled = lastCompleted;
+      lastCompleted = null;
+      return settled;
     }
   }
 
@@ -216,7 +221,10 @@ export function bootstrapSignupVerify(): Promise<VerifyBootstrapResult> {
   });
 
   inFlight = { key, promise };
-  lastCompleted = promise;
+  // Only retain for auth-link attempts — not bare waiting visits.
+  if (parsed.kind !== "none") {
+    lastCompleted = promise;
+  }
   void promise.finally(() => {
     if (inFlight?.promise === promise) {
       inFlight = null;

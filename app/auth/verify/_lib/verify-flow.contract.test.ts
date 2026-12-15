@@ -153,7 +153,7 @@ pass("legacy PKCE: strip URL before exchange; no browser client race", () => {
   );
 });
 
-pass("remount after URL strip joins in-flight / lastCompleted verification", () => {
+pass("remount after URL strip joins in-flight / one-shot lastCompleted", () => {
   assert.match(bootstrap, /lastCompleted/);
   const bootFn = bootstrap.slice(
     bootstrap.indexOf("export function bootstrapSignupVerify")
@@ -163,7 +163,8 @@ pass("remount after URL strip joins in-flight / lastCompleted verification", () 
   assert.ok(noneJoin >= 0 && noneJoin < clearIdx);
   const noneBlock = bootFn.slice(noneJoin, clearIdx);
   assert.match(noneBlock, /inFlight/);
-  assert.match(noneBlock, /lastCompleted/);
+  assert.match(noneBlock, /lastCompleted = null/);
+  assert.match(bootFn, /parsed\.kind !== "none"/);
 });
 
 pass("login regression: password sign-in untouched", () => {
