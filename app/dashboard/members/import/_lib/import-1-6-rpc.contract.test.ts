@@ -157,6 +157,10 @@ describe("Import 1.6 app gate + live path wiring", () => {
   it("import-actions live stub fails closed and documents user session", () => {
     const actions = read(`${root}/_lib/import-actions.ts`);
     assert.match(actions, /runMemberImportLive/);
+    assert.match(actions, /isValidImportRunId/);
+    assert.match(actions, /preflight\.blockedRows\.length/);
+    assert.match(actions, /findDuplicateImportRowNumbers/);
+    assert.match(actions, /MAX_SELECTED_ROWS_JSON_CHARS/);
     assert.match(actions, /createMembersAuthClient/);
     assert.match(actions, /writes_disabled/);
     assert.match(actions, /getDashboardAccess/);

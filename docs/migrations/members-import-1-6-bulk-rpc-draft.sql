@@ -229,7 +229,7 @@ begin
 
   -- -------------------------------------------------------------------------
   -- Server recompute fingerprint (must match idempotency.ts canonical rules).
-  -- jsonb object keys are stored alphabetically; ::text is deterministic.
+  -- jsonb object keys are ordered by length then bytes; ::text is deterministic.
   -- -------------------------------------------------------------------------
   select coalesce(
     jsonb_agg(

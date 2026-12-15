@@ -7,10 +7,9 @@
  *
  * Canonical fingerprint rules (must match SQL server recompute)
  * -------------------------------------------------------------
- * Document shape (JSON, key order alphabetical after stable stringify /
- * Postgres jsonb::text):
+ * Document shape (Postgres jsonb::text key order = length, then bytes):
  *
- *   { "clubId": "<uuid>", "rows": [ ... ], "v": 1 }
+ *   { "v": 1, "rows": [ ... ], "clubId": "<uuid>" }
  *
  * Each row object (sorted by row_number ascending) includes:
  *   address, date_of_birth, email (lowercased), external_code,
@@ -108,7 +107,16 @@ function lowerOrNull(value: string | null | undefined): string | null {
 }
 
 /**
- * Stable JSON.stringify with sorted object keys (compact, no spaces).
+ * Postgres jsonb object key order: shorter keys first, then byte order.
+ * Confirmed against jsonb::text (not alphabetical-only).
+ */
+export function comparePostgresJsonbKeys(a: string, b: string): number {
+  if (a.length !== b.length) return a.length - b.length;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Stable JSON.stringify with Postgres jsonb key order (compact, no spaces).
  * Prefer toPostgresJsonbText for RPC fingerprint parity with SQL.
  */
 export function stableStringify(value: unknown): string {
@@ -124,7 +132,7 @@ function sortKeysDeep(value: unknown): unknown {
   }
   const obj = value as Record<string, unknown>;
   const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(obj).sort()) {
+  for (const key of Object.keys(obj).sort(comparePostgresJsonbKeys)) {
     sorted[key] = sortKeysDeep(obj[key]);
   }
   return sorted;
@@ -133,7 +141,7 @@ function sortKeysDeep(value: unknown): unknown {
 /**
  * Mimic PostgreSQL jsonb::text formatting so app fingerprints match
  * encode(digest(convert_to(canonical::text, 'UTF8'), 'sha256'), 'hex'):
- * alphabetical keys, ": " / ", " spacing, JSON string escaping.
+ * length-then-bytes key order, ": " / ", " spacing, JSON string escaping.
  */
 export function toPostgresJsonbText(value: unknown): string {
   if (value === null) return "null";
@@ -148,7 +156,7 @@ export function toPostgresJsonbText(value: unknown): string {
   if (typeof value === "object") {
     const obj = value as Record<string, unknown>;
     const parts = Object.keys(obj)
-      .sort()
+      .sort(comparePostgresJsonbKeys)
       .map((key) => `${JSON.stringify(key)}: ${toPostgresJsonbText(obj[key])}`);
     return `{${parts.join(", ")}}`;
   }

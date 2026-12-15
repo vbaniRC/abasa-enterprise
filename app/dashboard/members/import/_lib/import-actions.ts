@@ -13,7 +13,7 @@ import {
   executeMemberImport,
   executeMemberImportLiveRpc,
 } from "./execute";
-import { createImportRunId } from "./idempotency";
+import { createImportRunId, isValidImportRunId } from "./idempotency";
 import { persistImportMembersBatch } from "./persist-members";
 import {
   findDuplicateImportRowNumbers,
@@ -23,6 +23,7 @@ import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
   type ImportRow,
+  type ImportRunId,
 } from "./types";
 
 export type RunMemberImportLiveResult =
@@ -266,9 +267,13 @@ export async function runMemberImportDryRun(
  * never service_role writes. When enablement is approved, this path must call
  * import_members_batch through createMembersAuthClient() (user session) with
  * server-derived club_id from getDashboardAccess.
+ *
+ * Pass the same `runId` on retry so the bulk RPC can replay the committed
+ * outcome instead of minting a second insert attempt.
  */
 export async function runMemberImportLive(
-  selectedRowsJson: string
+  selectedRowsJson: string,
+  runId?: string | null
 ): Promise<RunMemberImportLiveResult> {
   const access = await getDashboardAccess();
 
@@ -282,12 +287,15 @@ export async function runMemberImportLive(
   }
 
   const clubId = access.clubId;
-  const runId = createImportRunId();
+  const resolvedRunId: ImportRunId =
+    typeof runId === "string" && isValidImportRunId(runId.trim())
+      ? (runId.trim() as ImportRunId)
+      : createImportRunId();
 
   if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
     console.info("[members-import] runMemberImportLive refused (gate off)", {
       clubIdPresent: Boolean(clubId),
-      runIdPresent: Boolean(runId),
+      runIdPresent: Boolean(resolvedRunId),
       persisted: false,
     });
     return {
@@ -306,6 +314,15 @@ export async function runMemberImportLive(
       persisted: false,
       code: "invalid_payload",
       message: "Invalid import payload.",
+    };
+  }
+
+  if (selectedRowsJson.length > MAX_SELECTED_ROWS_JSON_CHARS) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Import payload is too large.",
     };
   }
 
@@ -330,6 +347,17 @@ export async function runMemberImportLive(
     };
   }
 
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  if (duplicateRowNumbers.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message:
+        "Import payload contains duplicate source row numbers; refuse live import.",
+    };
+  }
+
   const loaded = await loadImportExistingMembers();
   if (loaded.ok === false) {
     return {
@@ -346,7 +374,9 @@ export async function runMemberImportLive(
     { rosterComplete: true }
   );
 
-  if (!preflight.ok) {
+  // Atomic first release: any blocked selected row refuses the whole batch
+  // (preflight.ok can still be true when rosterComplete and some rows blocked).
+  if (!preflight.ok || preflight.blockedRows.length > 0) {
     return {
       ok: false,
       persisted: false,
@@ -373,7 +403,7 @@ export async function runMemberImportLive(
   const live = await executeMemberImportLiveRpc({
     clubId,
     items,
-    runId,
+    runId: resolvedRunId,
     rpcClient: {
       rpc: async (fn, args) => {
         const result = await sessionClient.rpc(
@@ -409,6 +439,6 @@ export async function runMemberImportLive(
     ok: true,
     persisted: true,
     message: live.message,
-    runId,
+    runId: resolvedRunId,
   };
 }

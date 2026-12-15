@@ -146,9 +146,19 @@ describe("1.6 canonical batch fingerprint (server recompute)", () => {
     assert.equal(normalized.first_name, "Šime");
   });
 
-  it("toPostgresJsonbText uses jsonb-like spacing", () => {
+  it("toPostgresJsonbText uses jsonb length-then-bytes key order", () => {
     assert.equal(toPostgresJsonbText(null), "null");
+    // Same length → byte order (a before b).
     assert.equal(toPostgresJsonbText({ b: 1, a: null }), '{"a": null, "b": 1}');
+    // Shorter keys first (matches Postgres jsonb::text).
+    assert.equal(
+      toPostgresJsonbText({ aa: 1, b: 2, ccc: 3 }),
+      '{"b": 2, "aa": 1, "ccc": 3}'
+    );
+    assert.equal(
+      toPostgresJsonbText({ clubId: "x", rows: [], v: 1 }),
+      '{"v": 1, "rows": [], "clubId": "x"}'
+    );
     assert.equal(toPostgresJsonbText([2, 1]), "[2, 1]");
   });
 

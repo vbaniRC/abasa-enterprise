@@ -273,6 +273,50 @@ export type ImportMembersBatchLiveResult = {
 };
 
 /**
+ * Map import_members_batch jsonb / PostgREST error into a live result.
+ * Preserves RPC `code` / `message` (fingerprint_mismatch, in_progress, …).
+ */
+export function interpretImportMembersBatchRpcResult(params: {
+  data: unknown;
+  error?: { message: string; code?: string } | null;
+}): ImportMembersBatchLiveResult {
+  if (params.error) {
+    return {
+      ok: false,
+      persisted: false,
+      code: params.error.code ?? "rpc_error",
+      message: params.error.message,
+    };
+  }
+
+  const body =
+    params.data != null && typeof params.data === "object"
+      ? (params.data as { ok?: unknown; code?: unknown; message?: unknown })
+      : null;
+  const ok = body?.ok === true;
+  const rpcCode =
+    typeof body?.code === "string" && body.code.trim().length > 0
+      ? body.code.trim()
+      : null;
+  const rpcMessage =
+    typeof body?.message === "string" && body.message.trim().length > 0
+      ? body.message.trim()
+      : null;
+
+  return {
+    ok,
+    persisted: ok,
+    code: rpcCode ?? (ok ? "completed" : "failed"),
+    message:
+      rpcMessage ??
+      (ok
+        ? "Atomic import_members_batch completed."
+        : "Atomic import_members_batch failed; no members inserted."),
+    rpcResult: params.data,
+  };
+}
+
+/**
  * Minimal RPC client surface so unit tests can stub without Supabase.
  * Live path MUST use the authenticated user session — not service_role.
  */
@@ -331,31 +375,7 @@ export async function invokeImportMembersBatchLive(params: {
     params.args
   );
 
-  if (error) {
-    return {
-      ok: false,
-      persisted: false,
-      code: error.code ?? "rpc_error",
-      message: error.message,
-    };
-  }
-
-  const ok =
-    data != null &&
-    typeof data === "object" &&
-    "ok" in data &&
-    (data as { ok: unknown }).ok === true;
-
-  return {
-    ok,
-    // Atomic RPC: only mark persisted when the batch reports ok.
-    persisted: ok,
-    code: ok ? "completed" : "failed",
-    message: ok
-      ? "Atomic import_members_batch completed."
-      : "Atomic import_members_batch failed; no members inserted.",
-    rpcResult: data,
-  };
+  return interpretImportMembersBatchRpcResult({ data, error });
 }
 
 /**
@@ -492,17 +512,24 @@ export function persistImportMembersBatch(
   const rows = request.rows ?? [];
   const outcomes: PersistImportMemberRowOutcome[] = [];
 
-  // Batch-scope disposition so siblings sharing a contact get family_contact.
-  const dispositions = classifyEmailDispositions(
-    rows.map((row) => ({
-      rowNumber: row.rowNumber,
-      email: row.mapped.email,
-    }))
-  );
+  // Prefer pipeline dispositions (full-file classification). Selected-only
+  // reclassification would flip family_contact → member_email when siblings
+  // were deselected / invalid / already matched and omitted from this batch.
+  const needsFallbackDisposition = rows.some((row) => !row.emailDisposition);
+  const dispositions = needsFallbackDisposition
+    ? classifyEmailDispositions(
+        rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          email: row.mapped.email,
+        }))
+      )
+    : null;
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    const assignment = dispositions[index]!;
+    const assignment = row.emailDisposition
+      ? resolveRowEmailDisposition(row)
+      : dispositions![index]!;
     const eligibility = rowEligibleForPersist(row);
 
     if (!eligibility.eligible) {

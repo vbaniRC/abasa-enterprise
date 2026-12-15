@@ -12,6 +12,7 @@ import {
   blankIdentityToNull,
   buildImportMemberPayload,
   buildImportMembersBatchRpcArgs,
+  interpretImportMembersBatchRpcResult,
   invokeImportMembersBatchLive,
   mapUniqueConstraintError,
   persistImportMembersBatch,
@@ -127,6 +128,42 @@ describe("persist-members gate + payload shape", () => {
       "oib",
       "phone",
     ]);
+  });
+
+  it("prefers pipeline emailDisposition over selected-only reclassification", () => {
+    // Sibling deselected/omitted: alone this email looks unique, but preview
+    // already classified it as family_contact across the full workbook.
+    const row = makeRow({
+      rowNumber: 1,
+      mapped: baseMapped({
+        email: "parent.shared@example.test",
+        first_name: "Ana",
+        last_name: "Sibling",
+        external_code: "S-1",
+        oib: "10000000001",
+      }),
+      emailDisposition: {
+        disposition: "family_contact",
+        sourceEmail: "parent.shared@example.test",
+        normalizedEmail: "parent.shared@example.test",
+        sharedBatchCount: 2,
+        reportNote:
+          "Shared-in-batch email (2 rows) → members.family_contact_email; members.email set null explicitly (not a silent discard). Source preserved: parent.shared@example.test.",
+      },
+    });
+
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows: [row],
+      mode: "dry_run",
+    });
+
+    assert.equal(result.outcomes[0]?.payload?.email_disposition, "family_contact");
+    assert.equal(result.outcomes[0]?.payload?.email, null);
+    assert.equal(
+      result.outcomes[0]?.payload?.family_contact_email,
+      "parent.shared@example.test"
+    );
   });
 
   it("batch shared email → family_contact disposition on dry-run payloads", () => {
@@ -350,6 +387,35 @@ describe("1.6 RPC arg builder + gated invoke", () => {
     assert.equal(called, false);
     assert.equal(result.persisted, false);
     assert.equal(result.code, "writes_disabled");
+  });
+
+  it("interpretImportMembersBatchRpcResult preserves RPC failure codes", () => {
+    const mismatch = interpretImportMembersBatchRpcResult({
+      data: {
+        ok: false,
+        code: "fingerprint_mismatch",
+        message: "Client fingerprint does not match server recompute from p_rows.",
+      },
+      error: null,
+    });
+    assert.equal(mismatch.ok, false);
+    assert.equal(mismatch.persisted, false);
+    assert.equal(mismatch.code, "fingerprint_mismatch");
+    assert.match(mismatch.message, /fingerprint/i);
+
+    const inProgress = interpretImportMembersBatchRpcResult({
+      data: { ok: false, code: "in_progress", message: "Run still pending." },
+      error: null,
+    });
+    assert.equal(inProgress.code, "in_progress");
+
+    const ok = interpretImportMembersBatchRpcResult({
+      data: { ok: true, code: "completed", message: "done", inserted: 2 },
+      error: null,
+    });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.persisted, true);
+    assert.equal(ok.code, "completed");
   });
 });
 

@@ -23,9 +23,9 @@ Canonical document (`v: 1`):
 
 ```json
 {
-  "clubId": "<server club uuid>",
-  "rows": [ /* sorted by row_number; object keys alphabetical via jsonb */ ],
-  "v": 1
+  "v": 1,
+  "rows": [ /* sorted by row_number; jsonb keys = length then bytes */ ],
+  "clubId": "<server club uuid>"
 }
 ```
 
