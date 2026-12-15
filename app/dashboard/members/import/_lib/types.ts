@@ -1,20 +1,23 @@
 /**
- * Members Import 1.3 — shared contracts (extends 1.2 identity matching).
+ * Members Import 1.4 — shared contracts (extends 1.3 transparency).
  *
  * IDENTITY COLUMNS: public.members includes oib and external_code (plus
  * gender/address behind MEMBERS_IDENTITY_COLUMNS_ENABLED). Duplicate matching
  * uses oib / external_code when present; see duplicates.ts + match-evidence.
  *
+ * SAFE PERSISTENCE: dedicated bulk persist path (not createMember). Live writes
+ * remain blocked by IMPORT_PRODUCTION_WRITES_ENABLED === false.
+ *
  * DUPLICATE TRANSPARENCY: MatchReasonCode / MatchEvidence explain WHY a row
  * was flagged. UI and XLSX report consume these codes — do not invent new ones
- * outside Import 1.3 interface docs.
+ * outside Import 1.3/1.4 interface docs.
  *
  * Source fields that remain unsupported for persistence (while the flag is
  * false) are retained on ImportRow as schemaUnsupported — never silently
  * discarded. public.parents has name/email/phone only (no club_id).
  *
  * PRODUCTION WRITES: gated off. See execute.ts / IMPORT_PRODUCTION_WRITES.
- * Staged rollout: docs/migrations/members-schema-extension-1-1-app-compat.md
+ * See: IMPORT_1_4_INTERFACE.md
  */
 
 import {
@@ -203,11 +206,22 @@ export type ExistingMemberMatch = {
   evidence?: MatchEvidence;
 };
 
+/**
+ * Parent planning statuses. `link_existing` / `create_candidate` are reserved
+ * for a future tenancy-safe parent write path — Import 1.4 keeps writes off.
+ */
+export type ParentLinkPlanStatus =
+  | "none"
+  | "review"
+  | "deferred"
+  | "link_existing"
+  | "create_candidate";
+
 export type ParentImportPlan = {
   raw: string | null;
-  status: "none" | "review" | "deferred";
+  status: ParentLinkPlanStatus;
   note: string;
-  /** Never creates Auth users or sends invites in Import 1.0. */
+  /** Never creates Auth users or sends invites. */
   willCreateAuthUser: false;
 };
 
@@ -236,9 +250,45 @@ export type ImportPreviewSummary = {
   skippedRows: number;
   readyToImport: number;
   schemaUnsupportedFieldCount: number;
+  /** Import 1.4 — additive transparency counts. */
+  newCandidates: number;
+  exactMatches: number;
+  needsReviewRows: number;
+  parentReviewRows: number;
+  /** Selected rows that would insert as new members (dry-run count). */
+  wouldCreateMembers: number;
 };
 
-export type ImportExecutionMode = "dry_run" | "disabled_production";
+/**
+ * `live` is reserved for a future owner-approved enablement.
+ * resolveSafeMode must coerce away from live while the write gate is false.
+ */
+export type ImportExecutionMode = "dry_run" | "disabled_production" | "live";
+
+/** Server-built insert payload for bulk import (never via createMember). */
+export type ImportMemberPersistPayload = {
+  club_id: string;
+  first_name: string;
+  last_name: string;
+  email: string | null;
+  phone: string | null;
+  date_of_birth: string | null;
+  external_code: string | null;
+  oib: string | null;
+  gender: string | null;
+  address: string | null;
+  active: true;
+};
+
+/** Opaque import-run id for future idempotency (writes still disabled). */
+export type ImportRunId = string;
+
+export type PreflightRecheckResult = {
+  ok: boolean;
+  rosterComplete: boolean;
+  blockedRows: Array<{ rowNumber: number; reason: string }>;
+  eligibleRowNumbers: number[];
+};
 
 /**
  * Production member inserts are NOT authorised for this development milestone.

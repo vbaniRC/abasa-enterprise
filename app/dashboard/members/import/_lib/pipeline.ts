@@ -235,6 +235,11 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
   let skippedRows = 0;
   let readyToImport = 0;
   let schemaUnsupportedFieldCount = 0;
+  let newCandidates = 0;
+  let exactMatches = 0;
+  let needsReviewRows = 0;
+  let parentReviewRows = 0;
+  let wouldCreateMembers = 0;
 
   for (const row of rows) {
     const hasError = row.issues.some((i) => i.severity === "error");
@@ -254,8 +259,13 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
     if (row.plannedAction === "skip" || !row.selected) skippedRows += 1;
     if (row.selected && row.plannedAction === "import_as_new") {
       readyToImport += 1;
+      wouldCreateMembers += 1;
     }
     schemaUnsupportedFieldCount += row.schemaUnsupported.length;
+    if (row.duplicateClass === "NEW") newCandidates += 1;
+    if (row.duplicateClass === "EXACT_MATCH") exactMatches += 1;
+    if (row.duplicateClass === "NEEDS_REVIEW") needsReviewRows += 1;
+    if (parentNeedsReview) parentReviewRows += 1;
   }
 
   return {
@@ -267,6 +277,11 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
     skippedRows,
     readyToImport,
     schemaUnsupportedFieldCount,
+    newCandidates,
+    exactMatches,
+    needsReviewRows,
+    parentReviewRows,
+    wouldCreateMembers,
   };
 }
 
