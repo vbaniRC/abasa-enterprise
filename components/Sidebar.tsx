@@ -170,6 +170,7 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
   }, [isMobileOpen]);
 
   const isSidebarHidden = isMobileViewport && !isMobileOpen;
+  const isExpanded = !isSidebarHidden && !isCollapsed;
   const triggerGlyph = isTriggerHovered
     ? isSidebarHidden || isCollapsed
       ? ">"
@@ -192,6 +193,17 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
     }
   };
 
+  const triggerInteractionProps = {
+    onBlur: () => setIsTriggerHovered(false),
+    onFocus: () => setIsTriggerHovered(true),
+    onClick: handleTriggerClick,
+    onMouseEnter: () => setIsTriggerHovered(true),
+    onMouseLeave: () => setIsTriggerHovered(false),
+  };
+
+  const triggerSurfaceClassName =
+    "flex h-11 w-7 items-center justify-center border border-border/70 bg-background text-content-subtle shadow-sm transition-colors duration-[180ms] ease-in-out hover:bg-surface-raised hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+
   return (
     <>
       {isMobileOpen ? (
@@ -203,19 +215,21 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
         />
       ) : null}
 
-      <button
-        type="button"
-        aria-label={isSidebarHidden || isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        aria-expanded={!isSidebarHidden && !isCollapsed}
-        onBlur={() => setIsTriggerHovered(false)}
-        onFocus={() => setIsTriggerHovered(true)}
-        onClick={handleTriggerClick}
-        onMouseEnter={() => setIsTriggerHovered(true)}
-        onMouseLeave={() => setIsTriggerHovered(false)}
-        className="fixed left-0 top-1/2 z-[70] flex h-20 w-7 -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-border/70 bg-background text-content-subtle transition-colors duration-[180ms] ease-in-out hover:bg-surface-raised hover:text-content"
-      >
-        <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
-      </button>
+      {/* Mobile-only: keep an open control when the drawer is off-canvas */}
+      {isSidebarHidden ? (
+        <button
+          type="button"
+          aria-label="Expand sidebar"
+          aria-expanded={false}
+          {...triggerInteractionProps}
+          className={clsx(
+            triggerSurfaceClassName,
+            "fixed left-0 top-1/2 z-[60] -translate-y-1/2 rounded-r-md border-l-0"
+          )}
+        >
+          <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
+        </button>
+      ) : null}
 
       <aside
         className={clsx(
@@ -281,6 +295,22 @@ export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
             )
           )}
         </nav>
+
+        {/* Desktop / visible drawer: compact control on the sidebar’s right edge */}
+        {!isSidebarHidden ? (
+          <button
+            type="button"
+            aria-label={isExpanded ? "Collapse sidebar" : "Expand sidebar"}
+            aria-expanded={isExpanded}
+            {...triggerInteractionProps}
+            className={clsx(
+              triggerSurfaceClassName,
+              "absolute right-0 top-1/2 z-10 -translate-y-1/2 translate-x-1/2 rounded-md"
+            )}
+          >
+            <span className="font-mono text-lg leading-none">{triggerGlyph}</span>
+          </button>
+        ) : null}
       </aside>
     </>
   );
