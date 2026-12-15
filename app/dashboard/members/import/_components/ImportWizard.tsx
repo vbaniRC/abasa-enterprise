@@ -245,6 +245,7 @@ export function ImportWizard() {
       ) : null}
 
       {step === "preview" ? (
+        // Agent 3/4: pass onDownloadDuplicateReport when duplicate-report.ts exists.
         <ImportPreviewStep
           rows={rows}
           summary={summary}

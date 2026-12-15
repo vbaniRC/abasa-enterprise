@@ -1,6 +1,14 @@
 "use client";
 
-import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  ModuleAlert,
+  ModuleChip,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import {
+  DuplicateEvidencePanel,
+  isDuplicateReviewRow,
+} from "@/app/dashboard/members/import/_components/DuplicateEvidencePanel";
 import { maskOib } from "@/app/dashboard/members/import/_lib/pipeline";
 import type {
   ImportPreviewSummary,
@@ -18,6 +26,11 @@ type ImportPreviewStepProps = {
   onToggleAllVisible: (selected: boolean) => void;
   onContinue: () => void;
   onBack: () => void;
+  /**
+   * Agent 3/4: wire duplicate XLSX export. When omitted, the download control
+   * stays hidden (no dynamic import of missing `duplicate-report` module).
+   */
+  onDownloadDuplicateReport?: () => void;
 };
 
 const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
@@ -49,9 +62,11 @@ export function rowMatchesFilter(
     case "errors":
       return hasError || row.duplicateClass === "INVALID";
     case "duplicates":
+      // Include NEEDS_REVIEW with possible/exact for Import 1.3 transparency.
       return (
         row.duplicateClass === "POSSIBLE_DUPLICATE" ||
-        row.duplicateClass === "EXACT_MATCH"
+        row.duplicateClass === "EXACT_MATCH" ||
+        row.duplicateClass === "NEEDS_REVIEW"
       );
     default:
       return true;
@@ -78,6 +93,13 @@ function parentHint(row: ImportRow): string | null {
   return raw ? `${raw} (review)` : "Parent needs review";
 }
 
+function rowDisplayName(row: ImportRow): string {
+  return (
+    [row.mapped.last_name, row.mapped.first_name].filter(Boolean).join(" ") ||
+    ""
+  );
+}
+
 export function ImportPreviewStep({
   rows,
   summary,
@@ -87,11 +109,13 @@ export function ImportPreviewStep({
   onToggleAllVisible,
   onContinue,
   onBack,
+  onDownloadDuplicateReport,
 }: ImportPreviewStepProps) {
   const visible = rows.filter((row) => rowMatchesFilter(row, filter));
   const selectedCount = rows.filter((row) => row.selected).length;
   const allVisibleSelected =
     visible.length > 0 && visible.every((row) => row.selected);
+  const duplicateReviewCount = rows.filter(isDuplicateReviewRow).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -102,7 +126,8 @@ export function ImportPreviewStep({
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
           Review validation, duplicates, and parent plans. OIB values are masked.
-          Select the rows you want included in the dry-run.
+          Select the rows you want included in the dry-run. Duplicate rows are
+          not auto-selected — expand match details before deciding.
         </p>
       </div>
 
@@ -134,26 +159,40 @@ export function ImportPreviewStep({
         </ModuleAlert>
       ) : null}
 
-      <div
-        className="flex flex-wrap gap-2"
-        role="tablist"
-        aria-label="Preview filters"
-      >
-        {FILTERS.map((item) => {
-          const active = filter === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={active ? ui.btnPrimary : ui.btnSecondary}
-              onClick={() => onFilterChange(item.id)}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Preview filters"
+        >
+          {FILTERS.map((item) => {
+            const active = filter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={active ? ui.btnPrimary : ui.btnSecondary}
+                onClick={() => onFilterChange(item.id)}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Agent 3/4: show only when wizard wires onDownloadDuplicateReport. */}
+        {onDownloadDuplicateReport ? (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onDownloadDuplicateReport}
+            disabled={duplicateReviewCount === 0}
+          >
+            Download duplicate report
+          </button>
+        ) : null}
       </div>
 
       <div className={ui.tableWrap}>
@@ -207,32 +246,42 @@ export function ImportPreviewStep({
                 </td>
               </tr>
             ) : (
-              visible.map((row) => (
-                <tr key={row.rowNumber} className={ui.tr}>
-                  <td className={ui.td}>
-                    <input
-                      type="checkbox"
-                      checked={row.selected}
-                      onChange={(event) =>
-                        onToggleRow(row.rowNumber, event.target.checked)
-                      }
-                      aria-label={`Select row ${row.rowNumber}`}
-                    />
-                  </td>
-                  <td className={ui.td}>{row.rowNumber}</td>
-                  <td className={ui.td}>
-                    {[row.mapped.last_name, row.mapped.first_name]
-                      .filter(Boolean)
-                      .join(" ") || "—"}
-                  </td>
-                  <td className={ui.td}>{row.mapped.date_of_birth ?? "—"}</td>
-                  <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
-                  <td className={ui.td}>{row.mapped.email ?? "—"}</td>
-                  <td className={ui.td}>{statusLabel(row)}</td>
-                  <td className={ui.td}>{parentHint(row) ?? "—"}</td>
-                  <td className={ui.td}>{row.plannedAction}</td>
-                </tr>
-              ))
+              visible.map((row) => {
+                const name = rowDisplayName(row);
+                const showEvidence = isDuplicateReviewRow(row);
+                return (
+                  <tr key={row.rowNumber} className={ui.tr}>
+                    <td className={ui.td}>
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        onChange={(event) =>
+                          onToggleRow(row.rowNumber, event.target.checked)
+                        }
+                        aria-label={`Select row ${row.rowNumber}`}
+                      />
+                    </td>
+                    <td className={ui.td}>{row.rowNumber}</td>
+                    <td className={ui.td}>{name || "—"}</td>
+                    <td className={ui.td}>{row.mapped.date_of_birth ?? "—"}</td>
+                    <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
+                    <td className={ui.td}>{row.mapped.email ?? "—"}</td>
+                    <td className={`${ui.td} min-w-[10rem]`}>
+                      <div className="flex flex-col gap-1">
+                        <span>{statusLabel(row)}</span>
+                        {showEvidence ? (
+                          <DuplicateEvidencePanel
+                            row={row}
+                            displayName={name || undefined}
+                          />
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className={ui.td}>{parentHint(row) ?? "—"}</td>
+                    <td className={ui.td}>{row.plannedAction}</td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
