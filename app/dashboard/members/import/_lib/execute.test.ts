@@ -71,15 +71,12 @@ pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
   assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
 });
 
-pass("MEMBERS_IDENTITY_COLUMNS_ENABLED remains false", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("MEMBERS_IDENTITY_COLUMNS_ENABLED is true", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
 });
 
-pass("SCHEMA_UNSUPPORTED_FIELDS lists four identity fields while flag is false", () => {
-  assert.deepEqual(
-    [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
-    ["address", "external_code", "gender", "oib"].sort()
-  );
+pass("SCHEMA_UNSUPPORTED_FIELDS is empty while identity columns are enabled", () => {
+  assert.deepEqual([...SCHEMA_UNSUPPORTED_FIELDS], []);
 });
 
 pass("dry_run never sets persisted=true", () => {
@@ -216,7 +213,8 @@ pass("message documents idempotency and no production writes", () => {
     rows: [],
   });
   assert.equal(result.persisted, false);
-  assert.match(result.message, /oib and external_code/i);
+  assert.match(result.message, /Identity columns enabled/i);
+  assert.match(result.message, /oib\/external_code/i);
   assert.match(result.message, /IMPORT_PRODUCTION_WRITES_ENABLED=false/);
 });
 

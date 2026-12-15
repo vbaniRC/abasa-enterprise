@@ -497,37 +497,49 @@ export type Database = {
       members: {
         Row: {
           active: boolean
+          address: string | null
           club_id: string
           created_at: string | null
           date_of_birth: string | null
           email: string | null
+          external_code: string | null
           first_name: string
+          gender: string | null
           id: number
           last_name: string
+          oib: string | null
           phone: string | null
           photo_path: string | null
         }
         Insert: {
           active?: boolean
+          address?: string | null
           club_id: string
           created_at?: string | null
           date_of_birth?: string | null
           email?: string | null
+          external_code?: string | null
           first_name: string
+          gender?: string | null
           id?: never
           last_name: string
+          oib?: string | null
           phone?: string | null
           photo_path?: string | null
         }
         Update: {
           active?: boolean
+          address?: string | null
           club_id?: string
           created_at?: string | null
           date_of_birth?: string | null
           email?: string | null
+          external_code?: string | null
           first_name?: string
+          gender?: string | null
           id?: never
           last_name?: string
+          oib?: string | null
           phone?: string | null
           photo_path?: string | null
         }

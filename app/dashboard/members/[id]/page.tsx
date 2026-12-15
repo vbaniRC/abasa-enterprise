@@ -136,6 +136,26 @@ export default async function MemberDetailPage({ params }: PageProps) {
               value="Not tracked in the current Supabase members schema"
             />
           </div>
+          {member.external_code ||
+          member.oib ||
+          member.gender ||
+          member.address ? (
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <p className="sm:col-span-2 text-xs font-medium uppercase tracking-[0.2em] text-content-faint">
+                Identity
+              </p>
+              {member.external_code ? (
+                <DetailItem label="External code" value={member.external_code} />
+              ) : null}
+              {member.oib ? <DetailItem label="OIB" value={member.oib} /> : null}
+              {member.gender ? (
+                <DetailItem label="Gender" value={member.gender} />
+              ) : null}
+              {member.address ? (
+                <DetailItem label="Address" value={member.address} />
+              ) : null}
+            </div>
+          ) : null}
         </MembersCard>
       </section>
 

@@ -11,8 +11,8 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("identity columns flag remains false (gender stays schemaUnsupported)", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("identity columns flag is true (gender is schema-supported)", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
 });
 
 pass("maps male tokens to Muški", () => {
@@ -20,7 +20,7 @@ pass("maps male tokens to Muški", () => {
     const r = mapGender(raw);
     assert.equal(r.preview, "Muški", raw);
     assert.equal(r.recognized, true);
-    assert.equal(r.schemaUnsupported, true);
+    assert.equal(r.schemaUnsupported, false);
   }
 });
 
@@ -29,7 +29,7 @@ pass("maps female tokens including Ž/Z to Ženski", () => {
     const r = mapGender(raw);
     assert.equal(r.preview, "Ženski", raw);
     assert.equal(r.recognized, true);
-    assert.equal(r.schemaUnsupported, true);
+    assert.equal(r.schemaUnsupported, false);
   }
 });
 
@@ -40,12 +40,12 @@ pass("empty and unrecognized", () => {
   const unk = mapGender("nepoznato-xyz");
   assert.equal(unk.recognized, false);
   assert.equal(unk.preview, null);
-  assert.equal(unk.schemaUnsupported, true);
+  assert.equal(unk.schemaUnsupported, false);
 });
 
-pass("always schemaUnsupported even when recognized", () => {
-  assert.equal(mapGender("M").schemaUnsupported, true);
-  assert.equal(mapGender("Ž").schemaUnsupported, true);
+pass("schemaUnsupported is false when identity columns are enabled", () => {
+  assert.equal(mapGender("M").schemaUnsupported, false);
+  assert.equal(mapGender("Ž").schemaUnsupported, false);
 });
 
 console.log("\nAll gender tests passed.");

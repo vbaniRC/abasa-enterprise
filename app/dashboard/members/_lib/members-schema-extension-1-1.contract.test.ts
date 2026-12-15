@@ -55,8 +55,8 @@ const schemaSql = read(SCHEMA_SQL_PATH);
 const SYNTHETIC_VALID_OIB = "12345678903";
 const SYNTHETIC_LEADING_ZERO_OIB = "00000000001";
 
-pass("MEMBERS_IDENTITY_COLUMNS_ENABLED remains false", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("MEMBERS_IDENTITY_COLUMNS_ENABLED is true", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
 });
 
 pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
@@ -64,63 +64,58 @@ pass("IMPORT_PRODUCTION_WRITES_ENABLED remains false", () => {
 });
 
 pass(
-  "SCHEMA_UNSUPPORTED / flag=false still marks the four identity fields unsupported",
+  "SCHEMA_UNSUPPORTED is empty once identity columns are enabled",
   () => {
+    assert.deepEqual([...SCHEMA_UNSUPPORTED_FIELDS], []);
+    assert.deepEqual([...getSchemaUnsupportedIdentityFields()], []);
+    assert.deepEqual([...membersIdentityUnsupportedFields()], []);
     assert.deepEqual(
-      [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
+      [...MEMBERS_IDENTITY_COLUMN_FIELDS].sort(),
       ["address", "external_code", "gender", "oib"].sort()
-    );
-    assert.deepEqual(
-      [...getSchemaUnsupportedIdentityFields()].sort(),
-      [...MEMBERS_IDENTITY_COLUMN_FIELDS].sort()
-    );
-    assert.deepEqual(
-      [...membersIdentityUnsupportedFields()].sort(),
-      [...SCHEMA_UNSUPPORTED_FIELDS].sort()
     );
   }
 );
 
-pass("existing members without new fields remain valid for CRUD contracts", () => {
+pass("identity fields are integrated into types, CRUD, and form", () => {
   const membersBlock = supabaseTypes.match(
     /members:\s*\{[\s\S]*?Row:\s*\{([\s\S]*?)\}/
   );
   assert.ok(membersBlock, "members Row block present in types/supabase.ts");
   const rowBody = membersBlock![1];
   for (const col of MEMBERS_IDENTITY_COLUMN_FIELDS) {
-    assert.doesNotMatch(
+    assert.match(
       rowBody,
-      new RegExp(`\\b${col}\\b`),
-      `types/supabase members.Row must not require ${col} yet`
+      new RegExp(`\\b${col}\\b:\\s*string\\s*\\|\\s*null`),
+      `types/supabase members.Row must include nullable ${col}`
     );
   }
 
   for (const col of ["external_code", "oib", "gender"] as const) {
-    assert.doesNotMatch(
+    assert.match(
       actionsSrc,
       new RegExp(`\\b${col}\\b`),
-      `members/actions.ts must not use ${col} while gate is off`
+      `members/actions.ts must use ${col} while gate is on`
     );
-    assert.doesNotMatch(
+    assert.match(
       memberFormSrc,
       new RegExp(`\\b${col}\\b`),
-      `MemberForm must not surface ${col} while gate is off`
+      `MemberForm must surface ${col} while gate is on`
     );
   }
-  assert.doesNotMatch(
+  assert.match(
     actionsSrc,
     /\baddress\s*:/,
-    "members/actions.ts must not set address: while gate is off"
+    "members/actions.ts must set address while gate is on"
   );
-  assert.doesNotMatch(
+  assert.match(
     memberFormSrc,
-    /name=["']address["']|values\.address|\baddress\s*:/,
-    "MemberForm must not bind an address field while gate is off"
+    /name=["']address["']/,
+    "MemberForm must bind an address field while gate is on"
   );
   assert.match(
     actionsSrc,
-    /const payload: MemberInsert = \{[\s\S]*?active: parsed\.data\.active,\s*\};/,
-    "createMember payload remains legacy columns only"
+    /withIdentityFields|MEMBERS_IDENTITY_COLUMNS_ENABLED/,
+    "createMember/updateMember gate identity payload on MEMBERS_IDENTITY_COLUMNS_ENABLED"
   );
 
   const legacyMapped: MappedImportValues = {
@@ -237,9 +232,9 @@ pass("empty/null OIB allowed (foreign members)", () => {
   );
 });
 
-pass("gender map stays schemaUnsupported while identity gate is false", () => {
-  assert.equal(mapGender("M").schemaUnsupported, true);
-  assert.equal(mapGender(null).schemaUnsupported, true);
+pass("gender map is schema-supported while identity gate is true", () => {
+  assert.equal(mapGender("M").schemaUnsupported, false);
+  assert.equal(mapGender(null).schemaUnsupported, false);
 });
 
 pass(

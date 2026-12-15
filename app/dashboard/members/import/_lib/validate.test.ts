@@ -16,13 +16,10 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("identity columns flag false keeps SCHEMA_UNSUPPORTED_FIELDS populated", () => {
-  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, false);
+pass("identity columns flag true clears SCHEMA_UNSUPPORTED_FIELDS", () => {
+  assert.equal(MEMBERS_IDENTITY_COLUMNS_ENABLED, true);
   assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
-  assert.deepEqual(
-    [...SCHEMA_UNSUPPORTED_FIELDS].sort(),
-    ["address", "external_code", "gender", "oib"].sort()
-  );
+  assert.deepEqual([...SCHEMA_UNSUPPORTED_FIELDS], []);
 });
 
 function baseMapped(
@@ -88,7 +85,7 @@ pass("malformed OIB is error; checksum fail is warning; empty is info", () => {
   );
 });
 
-pass("marks schemaUnsupported for oib/gender/address/external_code", () => {
+pass("does not mark schemaUnsupported for oib/gender/address/external_code", () => {
   const r = validateMappedRow(
     baseMapped({
       oib: "12345678903",
@@ -99,16 +96,14 @@ pass("marks schemaUnsupported for oib/gender/address/external_code", () => {
     { now }
   );
 
-  assert.deepEqual(
-    [...r.schemaUnsupported].sort(),
-    ["address", "external_code", "gender", "oib"].sort()
-  );
+  assert.deepEqual([...r.schemaUnsupported], []);
   assert.equal(r.normalized.genderPreview, "Ženski");
   assert.equal(r.normalized.oib, "12345678903");
-  // Persistence is not invented — schemaUnsupported carries those fields.
-  assert.ok(r.issues.some((i) => i.code === "gender_schema_unsupported"));
-  assert.ok(r.issues.some((i) => i.code === "oib_schema_unsupported"));
-  assert.ok(r.issues.some((i) => i.code === "address_schema_unsupported"));
+  assert.equal(r.normalized.external_code, "1001");
+  assert.equal(r.normalized.address, "Ulica 1");
+  assert.ok(!r.issues.some((i) => i.code === "gender_schema_unsupported"));
+  assert.ok(!r.issues.some((i) => i.code === "oib_schema_unsupported"));
+  assert.ok(!r.issues.some((i) => i.code === "address_schema_unsupported"));
 });
 
 pass("invalid email is error; future DOB is error", () => {

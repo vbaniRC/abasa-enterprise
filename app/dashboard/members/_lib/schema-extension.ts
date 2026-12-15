@@ -1,24 +1,17 @@
 /**
- * Members Schema Extension 1.1 — application compatibility gate.
+ * Members Schema Extension 1.1 / Import 1.2 — application compatibility gate.
  *
- * Production does NOT yet have external_code / oib / gender / address on
- * public.members. This flag MUST stay false until:
- *   1. The owner applies the schema migration, and
- *   2. A later PR flips this constant and enables form fields + import
- *      persistence that touch those columns.
+ * Production migration for external_code / oib / gender / address on
+ * public.members is applied. This flip to true is intentional for Import 1.2
+ * CRUD + types integration and owner PR review.
  *
- * While false, app behaviour is identical to today: MemberForm / createMember /
- * updateMember / getMembers must not select or write the new columns; import
- * marks the four fields as schemaUnsupported; IMPORT_PRODUCTION_WRITES_ENABLED
- * remains an independent write gate (also false).
- *
- * Do not regenerate types/supabase.ts for these columns in this PR — regenerate
- * after the migration is applied.
+ * IMPORT_PRODUCTION_WRITES_ENABLED remains an independent write gate and stays
+ * false until a separate PR enables import persistence.
  *
  * See: docs/migrations/members-schema-extension-1-1-app-compat.md
  */
 
-export const MEMBERS_IDENTITY_COLUMNS_ENABLED = false;
+export const MEMBERS_IDENTITY_COLUMNS_ENABLED = true;
 
 export const MEMBERS_IDENTITY_COLUMN_FIELDS = [
   "external_code",

@@ -15,6 +15,8 @@ import type {
   MemberFormValues,
 } from "@/app/dashboard/members/actions";
 import type { MemberRecord } from "@/app/dashboard/members/_lib/types";
+import { mapGender } from "@/app/dashboard/members/import/_lib/gender";
+import { validateOib } from "@/app/dashboard/members/import/_lib/oib";
 
 type MemberFormProps = {
   mode: "create" | "edit";
@@ -39,6 +41,58 @@ const clientSchema = z.object({
     }),
   active: z.boolean(),
   club_role: z.enum(["member", "admin"]),
+  external_code: z
+    .string()
+    .trim()
+    .max(64, "External code must be under 64 characters.")
+    .optional(),
+  oib: z
+    .string()
+    .trim()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (!value) {
+        return;
+      }
+      const result = validateOib(value);
+      if (!result.formatValid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OIB must be exactly 11 digits.",
+        });
+        return;
+      }
+      if (!result.checksumValid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OIB checksum is invalid.",
+        });
+      }
+    }),
+  gender: z
+    .string()
+    .trim()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (!value) {
+        return;
+      }
+      if (value === "Muški" || value === "Ženski") {
+        return;
+      }
+      const mapped = mapGender(value);
+      if (!mapped.recognized || !mapped.preview || mapped.preview === "Ostalo") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Choose Muški or Ženski, or leave empty.",
+        });
+      }
+    }),
+  address: z
+    .string()
+    .trim()
+    .max(500, "Address must be under 500 characters.")
+    .optional(),
 });
 
 function SubmitButton({ mode }: { mode: "create" | "edit" }) {
@@ -78,6 +132,22 @@ function fieldValue(initialData: MemberRecord | undefined, key: keyof MemberForm
     return initialData.active;
   }
 
+  if (key === "external_code") {
+    return initialData.external_code ?? "";
+  }
+
+  if (key === "oib") {
+    return initialData.oib ?? "";
+  }
+
+  if (key === "gender") {
+    return initialData.gender ?? "";
+  }
+
+  if (key === "address") {
+    return initialData.address ?? "";
+  }
+
   return initialData[key] ?? "";
 }
 
@@ -91,6 +161,10 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
       date_of_birth: String(fieldValue(initialData, "date_of_birth")),
       active: Boolean(fieldValue(initialData, "active")),
       club_role: fieldValue(initialData, "club_role") as "member" | "admin",
+      external_code: String(fieldValue(initialData, "external_code")),
+      oib: String(fieldValue(initialData, "oib")),
+      gender: String(fieldValue(initialData, "gender")),
+      address: String(fieldValue(initialData, "address")),
     }),
     [initialData]
   );
@@ -129,6 +203,10 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
       date_of_birth: flattened.date_of_birth?.[0],
       active: flattened.active?.[0],
       club_role: flattened.club_role?.[0],
+      external_code: flattened.external_code?.[0],
+      oib: flattened.oib?.[0],
+      gender: flattened.gender?.[0],
+      address: flattened.address?.[0],
     });
   }
 
@@ -248,6 +326,70 @@ export function MemberForm({ mode, initialData, onSubmit }: MemberFormProps) {
             <option value="true">Active</option>
             <option value="false">Inactive</option>
           </select>
+        </label>
+
+        <label className="block">
+          <span className="text-sm font-medium text-content-muted">
+            External code
+          </span>
+          <input
+            name="external_code"
+            value={values.external_code}
+            onChange={(event) =>
+              updateField("external_code", event.target.value)
+            }
+            maxLength={64}
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
+          />
+          {errors.external_code ? (
+            <p className="mt-2 text-sm text-danger">{errors.external_code}</p>
+          ) : null}
+        </label>
+
+        <label className="block">
+          <span className="text-sm font-medium text-content-muted">OIB</span>
+          <input
+            name="oib"
+            value={values.oib}
+            onChange={(event) => updateField("oib", event.target.value)}
+            inputMode="numeric"
+            autoComplete="off"
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
+          />
+          {errors.oib ? (
+            <p className="mt-2 text-sm text-danger">{errors.oib}</p>
+          ) : null}
+        </label>
+
+        <label className="block">
+          <span className="text-sm font-medium text-content-muted">Gender</span>
+          <select
+            name="gender"
+            value={values.gender}
+            onChange={(event) => updateField("gender", event.target.value)}
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading focus:border-accent/60 focus:outline-none"
+          >
+            <option value="">—</option>
+            <option value="Muški">Muški</option>
+            <option value="Ženski">Ženski</option>
+          </select>
+          {errors.gender ? (
+            <p className="mt-2 text-sm text-danger">{errors.gender}</p>
+          ) : null}
+        </label>
+
+        <label className="block md:col-span-2">
+          <span className="text-sm font-medium text-content-muted">Address</span>
+          <input
+            name="address"
+            value={values.address}
+            onChange={(event) => updateField("address", event.target.value)}
+            maxLength={500}
+            className="ui-input mt-2 w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
+          />
+          {errors.address ? (
+            <p className="mt-2 text-sm text-danger">{errors.address}</p>
+          ) : null}
         </label>
 
         {mode === "create" ? (
