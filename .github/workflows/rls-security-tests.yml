@@ -10,9 +10,12 @@ name: RLS security tests
       - "supabase/config.toml"
       - "supabase/tests/rls_grant_club_hardening_v1_assertions.sql"
       - "app/dashboard/_lib/rls-grant-club-hardening-contract.test.ts"
+      - "app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts"
       - "scripts/ci-rls-security-run.sh"
       - "scripts/rls-grant-club-hardening-isolated-check.mjs"
       - "docs/rls-grant-club-hardening-v1.md"
+      - "docs/security/members-parents-rls-zero-policy.md"
+      - "schema.sql"
       - ".github/workflows/rls-security-tests.yml"
 
 # Use pull_request only (not the fork-trusted variant).
