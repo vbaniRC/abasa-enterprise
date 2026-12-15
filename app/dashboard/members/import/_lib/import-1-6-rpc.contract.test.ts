@@ -158,6 +158,8 @@ describe("Import 1.6 app gate + live path wiring", () => {
     const actions = read(`${root}/_lib/import-actions.ts`);
     assert.match(actions, /runMemberImportLive/);
     assert.match(actions, /isValidImportRunId/);
+    assert.match(actions, /isClientRetry/);
+    assert.match(actions, /planImportMemberLiveRetryItems/);
     assert.match(actions, /preflight\.blockedRows\.length/);
     assert.match(actions, /findDuplicateImportRowNumbers/);
     assert.match(actions, /MAX_SELECTED_ROWS_JSON_CHARS/);

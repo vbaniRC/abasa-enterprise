@@ -171,6 +171,37 @@ export function classifyEmailDispositions(
   });
 }
 
+/**
+ * True when a client/pipeline emailDisposition is safe to trust for persist:
+ * claimed normalizedEmail must match mapped.email (and sourceEmail when set).
+ * Stale or altered dispositions are rejected so callers reclassify.
+ */
+export function isTrustedImportEmailDisposition(params: {
+  mappedEmail: string | null | undefined;
+  disposition: ImportRowEmailDisposition | null | undefined;
+}): boolean {
+  const d = params.disposition;
+  if (!d) return false;
+
+  const mappedNorm = normalizeEmail(params.mappedEmail);
+  const claimedNorm = normalizeEmail(d.normalizedEmail);
+  const sourceNorm = normalizeEmail(d.sourceEmail);
+
+  if (d.disposition === "none") {
+    return mappedNorm == null && claimedNorm == null && sourceNorm == null;
+  }
+
+  if (mappedNorm == null || claimedNorm == null) return false;
+  if (mappedNorm !== claimedNorm) return false;
+  if (sourceNorm != null && sourceNorm !== mappedNorm) return false;
+
+  return (
+    d.disposition === "member_email" ||
+    d.disposition === "family_contact" ||
+    d.disposition === "review"
+  );
+}
+
 /** Strip payload column fields — keep the ImportRow reporting shape. */
 export function toRowEmailDisposition(
   assignment: EmailDispositionAssignment

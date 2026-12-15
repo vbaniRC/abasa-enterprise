@@ -16,6 +16,7 @@ import {
   invokeImportMembersBatchLive,
   mapUniqueConstraintError,
   persistImportMembersBatch,
+  planImportMemberLiveRetryItems,
 } from "./persist-members";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
@@ -164,6 +165,61 @@ describe("persist-members gate + payload shape", () => {
       result.outcomes[0]?.payload?.family_contact_email,
       "parent.shared@example.test"
     );
+  });
+
+  it("rejects mismatched client emailDisposition and reclassifies from mapped.email", () => {
+    const row = makeRow({
+      rowNumber: 1,
+      mapped: baseMapped({
+        email: "real.member@example.test",
+        first_name: "Ana",
+        last_name: "Solo",
+        external_code: "S-9",
+        oib: "10000000009",
+      }),
+      emailDisposition: {
+        disposition: "family_contact",
+        sourceEmail: "attacker@example.test",
+        normalizedEmail: "attacker@example.test",
+        sharedBatchCount: 2,
+        reportNote: "stale/altered",
+      },
+    });
+
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      rows: [row],
+      mode: "dry_run",
+    });
+
+    assert.equal(result.outcomes[0]?.payload?.email_disposition, "member_email");
+    assert.equal(result.outcomes[0]?.payload?.email, "real.member@example.test");
+    assert.equal(result.outcomes[0]?.payload?.family_contact_email, null);
+  });
+
+  it("planImportMemberLiveRetryItems includes selected rows even when EXACT_MATCH", () => {
+    const row = makeRow({
+      rowNumber: 1,
+      plannedAction: "update_existing_unavailable",
+      duplicateClass: "EXACT_MATCH",
+      mapped: baseMapped({
+        email: "already.imported@example.test",
+        first_name: "Ana",
+        last_name: "Imported",
+        external_code: "S-1",
+        oib: "10000000001",
+      }),
+    });
+
+    const items = planImportMemberLiveRetryItems({
+      clubId: CLUB_ID,
+      rows: [row],
+    });
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.rowNumber, 1);
+    assert.equal(items[0]?.payload.first_name, "Ana");
+    assert.equal(items[0]?.payload.email, "already.imported@example.test");
   });
 
   it("batch shared email → family_contact disposition on dry-run payloads", () => {

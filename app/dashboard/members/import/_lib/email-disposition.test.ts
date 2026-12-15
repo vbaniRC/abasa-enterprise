@@ -10,6 +10,7 @@ import {
   classifyEmailDispositions,
   emailDispositionIssues,
   isPlausibleImportEmail,
+  isTrustedImportEmailDisposition,
   toRowEmailDisposition,
 } from "./email-disposition";
 import { IMPORT_PRODUCTION_WRITES_ENABLED } from "./types";
@@ -106,6 +107,48 @@ describe("email disposition classifier", () => {
     assert.equal(isPlausibleImportEmail("a@b.c"), true);
     assert.equal(isPlausibleImportEmail("bad"), false);
     assert.equal(isPlausibleImportEmail("a@b"), false);
+  });
+
+  it("isTrustedImportEmailDisposition requires mapped email match", () => {
+    assert.equal(
+      isTrustedImportEmailDisposition({
+        mappedEmail: "parent.shared@example.test",
+        disposition: {
+          disposition: "family_contact",
+          sourceEmail: "parent.shared@example.test",
+          normalizedEmail: "parent.shared@example.test",
+          sharedBatchCount: 2,
+          reportNote: "shared",
+        },
+      }),
+      true
+    );
+    assert.equal(
+      isTrustedImportEmailDisposition({
+        mappedEmail: "parent.shared@example.test",
+        disposition: {
+          disposition: "member_email",
+          sourceEmail: "other@example.test",
+          normalizedEmail: "other@example.test",
+          sharedBatchCount: 1,
+          reportNote: "stale",
+        },
+      }),
+      false
+    );
+    assert.equal(
+      isTrustedImportEmailDisposition({
+        mappedEmail: null,
+        disposition: {
+          disposition: "none",
+          sourceEmail: null,
+          normalizedEmail: null,
+          sharedBatchCount: 0,
+          reportNote: "none",
+        },
+      }),
+      true
+    );
   });
 });
 

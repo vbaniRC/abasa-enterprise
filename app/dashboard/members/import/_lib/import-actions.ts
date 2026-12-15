@@ -14,7 +14,11 @@ import {
   executeMemberImportLiveRpc,
 } from "./execute";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
-import { persistImportMembersBatch } from "./persist-members";
+import {
+  persistImportMembersBatch,
+  planImportMemberLiveRetryItems,
+  type ImportMemberPersistPayloadWithContact,
+} from "./persist-members";
 import {
   findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
@@ -287,15 +291,18 @@ export async function runMemberImportLive(
   }
 
   const clubId = access.clubId;
-  const resolvedRunId: ImportRunId =
-    typeof runId === "string" && isValidImportRunId(runId.trim())
-      ? (runId.trim() as ImportRunId)
-      : createImportRunId();
+  // Client-supplied valid runId ⇒ idempotent retry (must reach RPC replay).
+  const isClientRetry =
+    typeof runId === "string" && isValidImportRunId(runId.trim());
+  const resolvedRunId: ImportRunId = isClientRetry
+    ? (runId!.trim() as ImportRunId)
+    : createImportRunId();
 
   if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
     console.info("[members-import] runMemberImportLive refused (gate off)", {
       clubIdPresent: Boolean(clubId),
       runIdPresent: Boolean(resolvedRunId),
+      isClientRetry,
       persisted: false,
     });
     return {
@@ -358,45 +365,58 @@ export async function runMemberImportLive(
     };
   }
 
-  const loaded = await loadImportExistingMembers();
-  if (loaded.ok === false) {
-    return {
-      ok: false,
-      persisted: false,
-      code: "preflight_failed",
-      message: loaded.message,
-    };
+  let items: Array<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+
+  if (isClientRetry) {
+    // After a successful commit, roster recheck marks rows EXACT_MATCH and
+    // would refuse before import_members_batch can return the stored result.
+    // Skip preflight refusal; plan payloads for selected named rows and let
+    // the RPC verify fingerprint + replay the committed outcome.
+    items = planImportMemberLiveRetryItems({ clubId, rows });
+  } else {
+    const loaded = await loadImportExistingMembers();
+    if (loaded.ok === false) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "preflight_failed",
+        message: loaded.message,
+      };
+    }
+
+    const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+      rows,
+      loaded.members,
+      { rosterComplete: true }
+    );
+
+    // Atomic first release: any blocked selected row refuses the whole batch
+    // (preflight.ok can still be true when rosterComplete and some rows blocked).
+    if (!preflight.ok || preflight.blockedRows.length > 0) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "preflight_blocked",
+        message: "Preflight blocked one or more rows; refusing live import.",
+      };
+    }
+
+    const plan = persistImportMembersBatch({
+      clubId,
+      rows: recheckedRows,
+      mode: "live",
+    });
+
+    items = plan.outcomes
+      .filter((o) => o.payload != null)
+      .map((o) => ({
+        rowNumber: o.rowNumber,
+        payload: o.payload!,
+      }));
   }
-
-  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
-    rows,
-    loaded.members,
-    { rosterComplete: true }
-  );
-
-  // Atomic first release: any blocked selected row refuses the whole batch
-  // (preflight.ok can still be true when rosterComplete and some rows blocked).
-  if (!preflight.ok || preflight.blockedRows.length > 0) {
-    return {
-      ok: false,
-      persisted: false,
-      code: "preflight_blocked",
-      message: "Preflight blocked one or more rows; refusing live import.",
-    };
-  }
-
-  const plan = persistImportMembersBatch({
-    clubId,
-    rows: recheckedRows,
-    mode: "live",
-  });
-
-  const items = plan.outcomes
-    .filter((o) => o.payload != null)
-    .map((o) => ({
-      rowNumber: o.rowNumber,
-      payload: o.payload!,
-    }));
 
   // User session — NOT getMembersAdminClient() / service_role.
   const sessionClient = createMembersAuthClient();
