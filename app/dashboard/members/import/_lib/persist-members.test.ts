@@ -5,10 +5,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { createImportRunId } from "./idempotency";
 import {
+  IMPORT_MEMBERS_BATCH_MAX_ROWS,
   applyUniqueConstraintFailure,
   blankIdentityToNull,
   buildImportMemberPayload,
+  buildImportMembersBatchRpcArgs,
+  invokeImportMembersBatchLive,
   mapUniqueConstraintError,
   persistImportMembersBatch,
 } from "./persist-members";
@@ -291,6 +295,61 @@ describe("unique constraint mapping (never strip email)", () => {
     assert.equal(failed.constraint, "email");
     assert.equal(failed.payload?.email, emailBefore);
     assert.notEqual(failed.payload?.email, null);
+  });
+});
+
+describe("1.6 RPC arg builder + gated invoke", () => {
+  it("buildImportMembersBatchRpcArgs omits club_id and attaches fingerprint", () => {
+    const payload = buildImportMemberPayload(makeRow({ rowNumber: 1 }), CLUB_ID);
+    const args = buildImportMembersBatchRpcArgs({
+      runId: createImportRunId(),
+      clubId: CLUB_ID,
+      items: [{ rowNumber: 1, payload }],
+    });
+
+    assert.equal(args.p_rows.length, 1);
+    assert.equal("club_id" in args.p_rows[0]!, false);
+    assert.equal(args.p_rows[0]!.row_number, 1);
+    assert.equal(args.p_rows[0]!.family_contact_email, null);
+    assert.match(args.p_payload_fingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(IMPORT_MEMBERS_BATCH_MAX_ROWS, 500);
+  });
+
+  it("buildImportMembersBatchRpcArgs rejects over-cap batches", () => {
+    const payload = buildImportMemberPayload(makeRow({ rowNumber: 1 }), CLUB_ID);
+    const items = Array.from({ length: IMPORT_MEMBERS_BATCH_MAX_ROWS + 1 }, (_, i) => ({
+      rowNumber: i + 1,
+      payload,
+    }));
+    assert.throws(
+      () =>
+        buildImportMembersBatchRpcArgs({
+          runId: createImportRunId(),
+          clubId: CLUB_ID,
+          items,
+        }),
+      /cap of 500/
+    );
+  });
+
+  it("invokeImportMembersBatchLive never calls rpcClient while gated", async () => {
+    let called = false;
+    const result = await invokeImportMembersBatchLive({
+      args: {
+        p_run_id: createImportRunId(),
+        p_rows: [],
+        p_payload_fingerprint: "b".repeat(64),
+      },
+      rpcClient: {
+        rpc: async () => {
+          called = true;
+          return { data: null, error: null };
+        },
+      },
+    });
+    assert.equal(called, false);
+    assert.equal(result.persisted, false);
+    assert.equal(result.code, "writes_disabled");
   });
 });
 

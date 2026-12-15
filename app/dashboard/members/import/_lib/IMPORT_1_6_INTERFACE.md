@@ -81,6 +81,19 @@ export type ImportMemberPersistPayload = {
 - Cap `p_rows` (500 default max for first release).
 - Ledger: RLS enabled, zero policies (fail closed) + revoke table grants from anon/authenticated.
 - App: wire future live call behind gate; while false, never RPC-insert.
+- Draft SQL: `docs/migrations/members-import-1-6-bulk-rpc-draft.sql` (supersedes 1.4 draft).
+- NOTES: `docs/migrations/members-import-1-6-rpc-notes.md`.
+- Live app path: `invokeImportMembersBatchLive` / `executeMemberImportLiveRpc` /
+  `runMemberImportLive` — user session only (not service_role); unreachable while gated.
+
+#### SQL prerequisites (before any owner apply)
+
+1. Identity columns + partial uniques on `members`.
+2. `private.can_manage_club` / `current_profile_club_id` / `current_profile_id`.
+3. Production `members_email_key` — insert email only when non-null; never strip.
+4. `family_contact_email` column (Agent 1 draft) — separate prerequisite.
+5. `extensions.digest` (pgcrypto).
+6. Keep `IMPORT_PRODUCTION_WRITES_ENABLED = false` until after apply + owner enablement.
 
 ### Tests (Agent 3)
 

@@ -1,17 +1,20 @@
 /**
- * Members Import 1.6 — dedicated bulk member persistence helpers (Agent 1).
+ * Members Import 1.6 — dedicated bulk member persistence helpers.
  *
  * HARD RULES
  * ----------
  * - NEVER call createMember / auth.admin / invite. createMember couples Auth
  *   profile resolution and is unsuitable for bulk import.
  * - IMPORT_PRODUCTION_WRITES_ENABLED must remain false for this milestone.
- *   Live inserts require the gate AND a dedicated insert/RPC path.
+ *   Live inserts require the gate AND import_members_batch RPC (draft SQL).
  * - club_id on any live write must be server-derived (requireClubManager /
  *   getDashboardAccess) — never trust a client-supplied club id alone.
  * - Empty external_code / oib → null (not "") so partial unique indexes work.
  * - OIB stays a string (preserve leading zeros); do not numeric-coerce.
  * - Preserve Croatian characters (č/ć/š/ž/đ) — no ASCII folding.
+ * - While the gate is false: never call the RPC; dry-run planning only.
+ * - Future live mode must call RPC with the user session client
+ *   (createMembersAuthClient) — not bare service_role.
  *
  * EMAIL UNIQUENESS (members_email_key)
  * ------------------------------------
@@ -20,7 +23,8 @@
  * unique-in-batch → members.email; shared-in-batch → family_contact_email
  * with members.email null *explicitly reported* — NEVER strip or blank
  * email just to make an insert succeed. Ambiguous → review.
- * Do not drop members_email_key in this milestone.
+ * Atomic batch fails closed on unique_violation. Do not drop members_email_key.
+ * family_contact_email column migration is a separate SQL prerequisite.
  *
  * See: IMPORT_1_6_INTERFACE.md
  */
@@ -32,11 +36,31 @@ import {
   type EmailDispositionAssignment,
 } from "./email-disposition";
 import {
+  IMPORT_MEMBERS_BATCH_MAX_ROWS,
+  recomputeImportBatchFingerprint,
+  type ImportBatchFingerprintRow,
+  type ImportRunId,
+} from "./idempotency";
+import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
   type ImportMemberPersistPayload,
   type ImportRow,
 } from "./types";
+
+/** Draft RPC name — docs/migrations/members-import-1-6-bulk-rpc-draft.sql */
+export const IMPORT_MEMBERS_BATCH_RPC = "import_members_batch";
+
+export { IMPORT_MEMBERS_BATCH_MAX_ROWS };
+
+/**
+ * Optional family_contact_email for Agent 1 disposition compatibility.
+ * Base ImportMemberPersistPayload may not include it yet — treat as additive.
+ */
+export type ImportMemberPersistPayloadWithContact = ImportMemberPersistPayload & {
+  family_contact_email?: string | null;
+  email_disposition?: string;
+};
 
 /** Constraint kinds we map from Postgres unique violations (23505). */
 export type ImportUniqueConstraintKind =
@@ -153,6 +177,185 @@ export function buildImportMemberPayload(
     },
     disposition
   );
+}
+
+/** Map a planned payload (+ row number) into RPC fingerprint row shape. */
+export function toImportBatchFingerprintRow(
+  rowNumber: number,
+  payload: ImportMemberPersistPayloadWithContact
+): ImportBatchFingerprintRow {
+  return {
+    row_number: rowNumber,
+    first_name: payload.first_name,
+    last_name: payload.last_name,
+    email: payload.email,
+    family_contact_email: payload.family_contact_email ?? null,
+    phone: payload.phone,
+    date_of_birth: payload.date_of_birth,
+    external_code: payload.external_code,
+    oib: payload.oib,
+    gender: payload.gender,
+    address: payload.address,
+  };
+}
+
+export type ImportMembersBatchRpcArgs = {
+  p_run_id: ImportRunId;
+  p_rows: Array<
+    Record<string, string | number | boolean | null> & { row_number: number }
+  >;
+  p_payload_fingerprint: string;
+};
+
+/**
+ * Build args for public.import_members_batch.
+ * club_id is intentionally omitted from p_rows (server-derived in RPC).
+ * Does not invoke the RPC — callers must respect the write gate.
+ */
+export function buildImportMembersBatchRpcArgs(params: {
+  runId: ImportRunId;
+  clubId: string;
+  /** Eligible outcomes with payloads (import_as_new dry-run plans). */
+  items: ReadonlyArray<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+}): ImportMembersBatchRpcArgs {
+  if (params.items.length > IMPORT_MEMBERS_BATCH_MAX_ROWS) {
+    throw new Error(
+      `Import batch exceeds first-release cap of ${IMPORT_MEMBERS_BATCH_MAX_ROWS} rows.`
+    );
+  }
+
+  const fingerprintRows = params.items.map((item) =>
+    toImportBatchFingerprintRow(item.rowNumber, item.payload)
+  );
+  const p_payload_fingerprint = recomputeImportBatchFingerprint({
+    clubId: params.clubId,
+    rows: fingerprintRows,
+  });
+
+  const p_rows = params.items.map(({ rowNumber, payload }) => {
+    const familyContact =
+      "family_contact_email" in payload
+        ? (payload.family_contact_email ?? null)
+        : null;
+    return {
+      row_number: rowNumber,
+      first_name: payload.first_name,
+      last_name: payload.last_name,
+      email: payload.email,
+      family_contact_email: familyContact,
+      phone: payload.phone,
+      date_of_birth: payload.date_of_birth,
+      external_code: payload.external_code,
+      oib: payload.oib,
+      gender: payload.gender,
+      address: payload.address,
+      active: true as const,
+    };
+  });
+
+  return {
+    p_run_id: params.runId,
+    p_rows,
+    p_payload_fingerprint,
+  };
+}
+
+export type ImportMembersBatchLiveResult = {
+  ok: boolean;
+  persisted: boolean;
+  code: string;
+  message: string;
+  /** Raw RPC jsonb when a live call occurs (future). */
+  rpcResult?: unknown;
+};
+
+/**
+ * Minimal RPC client surface so unit tests can stub without Supabase.
+ * Live path MUST use the authenticated user session — not service_role.
+ */
+export type ImportMembersBatchRpcClient = {
+  rpc: (
+    fn: string,
+    args: ImportMembersBatchRpcArgs
+  ) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
+};
+
+/**
+ * Future live invoke of import_members_batch.
+ *
+ * While IMPORT_PRODUCTION_WRITES_ENABLED is false: never calls RPC; returns
+ * persisted:false (fail closed).
+ *
+ * When gate is true (owner-approved future): call with user-session client
+ * from createMembersAuthClient() — never getMembersAdminClient()/service_role.
+ */
+export async function invokeImportMembersBatchLive(params: {
+  args: ImportMembersBatchRpcArgs;
+  /** User-session Supabase client (authenticated). Required when gate is on. */
+  rpcClient?: ImportMembersBatchRpcClient | null;
+}): Promise<ImportMembersBatchLiveResult> {
+  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      message:
+        "IMPORT_PRODUCTION_WRITES_ENABLED=false — refusing import_members_batch RPC.",
+    };
+  }
+
+  if (!params.rpcClient) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "rpc_client_unavailable",
+      message:
+        "Live import requires an authenticated user-session RPC client (not service_role).",
+    };
+  }
+
+  if (params.args.p_rows.length > IMPORT_MEMBERS_BATCH_MAX_ROWS) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "row_cap_exceeded",
+      message: `p_rows exceeds first-release cap of ${IMPORT_MEMBERS_BATCH_MAX_ROWS}.`,
+    };
+  }
+
+  const { data, error } = await params.rpcClient.rpc(
+    IMPORT_MEMBERS_BATCH_RPC,
+    params.args
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      persisted: false,
+      code: error.code ?? "rpc_error",
+      message: error.message,
+    };
+  }
+
+  const ok =
+    data != null &&
+    typeof data === "object" &&
+    "ok" in data &&
+    (data as { ok: unknown }).ok === true;
+
+  return {
+    ok,
+    // Atomic RPC: only mark persisted when the batch reports ok.
+    persisted: ok,
+    code: ok ? "completed" : "failed",
+    message: ok
+      ? "Atomic import_members_batch completed."
+      : "Atomic import_members_batch failed; no members inserted.",
+    rpcResult: data,
+  };
 }
 
 /**
@@ -276,10 +479,11 @@ function rowEligibleForPersist(row: ImportRow): {
  *
  * While IMPORT_PRODUCTION_WRITES_ENABLED === false (current): returns dry-run
  * outcomes with persisted:false and would-be payloads for tests / UI.
+ * Never calls import_members_batch.
  *
- * Live path (gate true, future): would insert using server club_id only via a
- * dedicated bulk insert / RPC — never createMember. Unique violations
- * (OIB / code / email) map to per-row failures without dropping email.
+ * Live path (gate true, future): atomic import_members_batch via user session
+ * (see invokeImportMembersBatchLive) — never createMember / service_role.
+ * Failures are all-or-nothing (no partial success).
  */
 export function persistImportMembersBatch(
   request: PersistImportMembersBatchRequest
@@ -333,29 +537,42 @@ export function persistImportMembersBatch(
       continue;
     }
 
-    // Defensive unreachable path while the gate stays false: refuse inserts
-    // rather than coupling to createMember / Auth. Agent 2 RPC draft owns the
-    // eventual atomic live insert; this helper must not half-write.
+    // Gate unexpectedly true without async RPC wiring in this sync planner:
+    // refuse rather than createMember / Auth / partial client inserts.
+    // Callers must use invokeImportMembersBatchLive with user-session client.
     outcomes.push({
       rowNumber: row.rowNumber,
       persisted: false,
       status: "failed",
       payload,
       detail:
-        "Live member import insert path is not wired in this milestone (refusing createMember / Auth coupling).",
+        "Live member import requires invokeImportMembersBatchLive (atomic RPC); refusing createMember / Auth / non-atomic inserts.",
     });
   }
 
   const wouldInsert = outcomes.filter((o) => o.status === "dry_run").length;
+  // Structural: sync planner never persists. Live writes only via RPC helper.
   const persisted = false;
 
-  const message = [
-    "IMPORT_PRODUCTION_WRITES_ENABLED=false — no member rows inserted.",
-    "Persist planning uses dedicated payloads only (never createMember / auth.admin / invite).",
-    "Live path would use server-derived club_id only.",
-    "Production has members_email_key — shared contacts use family_contact_email disposition; never strip email.",
-    `Dry-run would-insert count: ${wouldInsert}.`,
-  ].join(" ");
+  if (persisted && !IMPORT_PRODUCTION_WRITES_ENABLED) {
+    throw new Error(
+      "Refusing persistImportMembersBatch result with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+    );
+  }
+
+  const message = IMPORT_PRODUCTION_WRITES_ENABLED
+    ? [
+        "Write gate is on but sync persistImportMembersBatch does not insert.",
+        "Use invokeImportMembersBatchLive with createMembersAuthClient (not service_role).",
+        `Planned eligible payloads: ${outcomes.filter((o) => o.payload).length}.`,
+      ].join(" ")
+    : [
+        "IMPORT_PRODUCTION_WRITES_ENABLED=false — no member rows inserted; RPC not called.",
+        "Persist planning uses dedicated payloads only (never createMember / auth.admin / invite).",
+        "Future live path: import_members_batch via user session + server-derived club_id.",
+        "Production members_email_key — shared contacts use family_contact_email disposition; never strip email.",
+        `Dry-run would-insert count: ${wouldInsert}.`,
+      ].join(" ");
 
   return {
     mode,
