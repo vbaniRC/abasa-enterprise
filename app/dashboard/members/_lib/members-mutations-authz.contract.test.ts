@@ -140,4 +140,16 @@ pass("import page uses requireClubManager; writes stay disabled", () => {
   assert.match(importActions, /IMPORT_PRODUCTION_WRITES_ENABLED/);
 });
 
+pass("legacy /dashboard/users pages no longer query members via browser client", () => {
+  const usersPage = read("app/dashboard/users/page.tsx");
+  const usersAdd = read("app/dashboard/users/add/page.tsx");
+  const usersEdit = read("app/dashboard/users/[id]/page.tsx");
+  assert.doesNotMatch(usersPage, /supabaseClient|from\(["']members["']\)/);
+  assert.doesNotMatch(usersAdd, /supabaseClient|from\(["']members["']\)/);
+  assert.doesNotMatch(usersEdit, /supabaseClient|from\(["']members["']\)/);
+  assert.match(usersPage, /\/dashboard\/members/);
+  assert.match(usersAdd, /\/dashboard\/members\/add/);
+  assert.match(usersEdit, /\/dashboard\/members\//);
+});
+
 console.log("Members mutations authz contract tests complete.");
