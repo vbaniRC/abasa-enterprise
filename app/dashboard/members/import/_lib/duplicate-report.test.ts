@@ -298,8 +298,7 @@ describe("buildDuplicateReviewReport", () => {
     assert.ok(bytes.byteLength > 0);
 
     const wb = new ExcelJS.Workbook();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- exceljs Buffer typing
-    await wb.xlsx.load(Buffer.from(bytes) as any);
+    await wb.xlsx.load(Buffer.from(bytes) as never);
 
     assert.equal(wb.worksheets.length, 2);
     assert.equal(wb.worksheets[0]!.name, "Summary");
@@ -383,8 +382,7 @@ describe("buildDuplicateReviewReport", () => {
 
     const bytes = await buildDuplicateReviewReport(rows);
     const wb = new ExcelJS.Workbook();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- exceljs Buffer typing
-    await wb.xlsx.load(Buffer.from(bytes) as any);
+    await wb.xlsx.load(Buffer.from(bytes) as never);
 
     const summary = wb.getWorksheet("Summary")!;
     const summaryText = Array.from({ length: summary.rowCount }, (_, i) => {

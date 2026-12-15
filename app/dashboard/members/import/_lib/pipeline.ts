@@ -1,5 +1,6 @@
 /**
- * Members Import 1.0 — UI pipeline composing Agents 1–6 modules.
+ * Members Import 1.3 — UI pipeline composing parse → validate → duplicates
+ * (with MatchEvidence transparency) → parents → dry-run.
  *
  * Production writes remain gated off (executeMemberImport dry-run only).
  */
@@ -135,6 +136,7 @@ export function buildImportRows(
     prepared.map((entry) => ({
       ...entry.mapped,
       issues: entry.issues,
+      rowNumber: entry.rowNumber,
     })),
     existingMembers
   );
@@ -159,6 +161,7 @@ export function buildImportRows(
       parentPlan: entry.parentPlan,
       schemaUnsupported: entry.schemaUnsupported,
       selected,
+      duplicateTransparency: classification.transparency,
     };
   });
 }
@@ -189,6 +192,7 @@ export function classifyImportRows(
     mappedRows.map((entry) => ({
       ...entry.mapped,
       issues: entry.issues,
+      rowNumber: entry.rowNumber,
     })),
     existingMembers
   );
@@ -213,6 +217,7 @@ export function classifyImportRows(
       parentPlan: entry.parentPlan,
       schemaUnsupported: entry.schemaUnsupported,
       selected,
+      duplicateTransparency: classification.transparency,
     };
   });
 }
@@ -236,7 +241,8 @@ export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
     if (hasWarning) warningRows += 1;
     if (
       row.duplicateClass === "POSSIBLE_DUPLICATE" ||
-      row.duplicateClass === "EXACT_MATCH"
+      row.duplicateClass === "EXACT_MATCH" ||
+      row.duplicateClass === "NEEDS_REVIEW"
     ) {
       possibleDuplicates += 1;
     }

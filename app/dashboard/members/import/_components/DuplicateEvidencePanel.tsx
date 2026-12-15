@@ -15,11 +15,12 @@ import type {
 } from "@/app/dashboard/members/import/_lib/types";
 
 /** Rows that show the expandable evidence panel. */
-export const DUPLICATE_REVIEW_CLASSES: ReadonlySet<DuplicateClass> = new Set([
-  "POSSIBLE_DUPLICATE",
-  "EXACT_MATCH",
-  "NEEDS_REVIEW",
-]);
+export const DUPLICATE_REVIEW_CLASSES: ReadonlySet<DuplicateClass> =
+  new Set<DuplicateClass>([
+    "POSSIBLE_DUPLICATE",
+    "EXACT_MATCH",
+    "NEEDS_REVIEW",
+  ]);
 
 export function isDuplicateReviewRow(row: ImportRow): boolean {
   return DUPLICATE_REVIEW_CLASSES.has(row.duplicateClass);

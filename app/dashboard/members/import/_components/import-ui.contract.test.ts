@@ -138,6 +138,19 @@ pass("wizard select-all uses shared rowMatchesFilter", () => {
   assert.match(wizard, /filter\(\(row\) => rowMatchesFilter\(row, filter\)\)/);
 });
 
+pass("wizard wires duplicate report download", () => {
+  const wizard = read(`${root}/_components/ImportWizard.tsx`);
+  assert.match(wizard, /downloadDuplicateReviewReport/);
+  assert.match(wizard, /onDownloadDuplicateReport/);
+});
+
+pass("pipeline copies duplicateTransparency and passes rowNumber", () => {
+  const pipeline = read(`${root}/_lib/pipeline.ts`);
+  assert.match(pipeline, /duplicateTransparency:\s*classification\.transparency/);
+  assert.match(pipeline, /rowNumber:\s*entry\.rowNumber/);
+  assert.match(pipeline, /IMPORT_PRODUCTION_WRITES_ENABLED/);
+});
+
 pass("confirm requires explicit Import selected members with count", () => {
   assert.match(confirm, /Import selected members/);
   assert.match(confirm, /selectedCount/);
