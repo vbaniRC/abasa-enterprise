@@ -150,7 +150,8 @@ pass("pipeline copies duplicateTransparency and passes rowNumber", () => {
   const pipeline = read(`${root}/_lib/pipeline.ts`);
   assert.match(pipeline, /duplicateTransparency:\s*classification\.transparency/);
   assert.match(pipeline, /rowNumber:\s*entry\.rowNumber/);
-  assert.match(pipeline, /IMPORT_PRODUCTION_WRITES_ENABLED/);
+  // Write gate is enforced in execute/import-actions (not bundled into pipeline).
+  assert.match(pipeline, /Production writes remain gated off/);
 });
 
 pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
