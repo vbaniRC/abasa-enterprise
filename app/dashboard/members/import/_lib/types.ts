@@ -1,9 +1,13 @@
 /**
- * Members Import 1.2 — shared contracts for Agents 1–6.
+ * Members Import 1.3 — shared contracts (extends 1.2 identity matching).
  *
- * IDENTITY COLUMNS: public.members now includes oib and external_code (plus
+ * IDENTITY COLUMNS: public.members includes oib and external_code (plus
  * gender/address behind MEMBERS_IDENTITY_COLUMNS_ENABLED). Duplicate matching
- * uses oib / external_code when present; see duplicates.ts.
+ * uses oib / external_code when present; see duplicates.ts + match-evidence.
+ *
+ * DUPLICATE TRANSPARENCY: MatchReasonCode / MatchEvidence explain WHY a row
+ * was flagged. UI and XLSX report consume these codes — do not invent new ones
+ * outside Import 1.3 interface docs.
  *
  * Source fields that remain unsupported for persistence (while the flag is
  * false) are retained on ImportRow as schemaUnsupported — never silently
@@ -79,6 +83,64 @@ export type DuplicateClass =
   | "INVALID"
   | "NEEDS_REVIEW";
 
+/**
+ * Stable match reason codes for Import 1.3 transparency.
+ * UI and report map these to copy — do not invent codes in presentation layers.
+ */
+export type MatchReasonCode =
+  | "SAME_OIB"
+  | "SAME_EXTERNAL_CODE"
+  | "SAME_NAME_DOB"
+  | "CONFLICTING_IDENTITY"
+  | "WITHIN_FILE_DUPLICATE"
+  | "EXISTING_DATABASE_MATCH"
+  | "SOFT_EMAIL"
+  | "SOFT_PHONE";
+
+export type MatchSourceKind = "within_file" | "existing_member";
+
+export type MatchStrength =
+  | "strong_identifier"
+  | "possible_match"
+  | "conflicting_information";
+
+export type SuggestedDuplicateAction =
+  | "review_existing"
+  | "skip"
+  | "manual_verification_required"
+  | "import_as_new";
+
+/** Structured evidence for one match target (file row or club member). */
+export type MatchEvidence = {
+  reasonCodes: MatchReasonCode[];
+  /** Primary reason for display (first strong, else first). */
+  primaryReason: MatchReasonCode;
+  sourceKind: MatchSourceKind;
+  /** 1-based Excel/CSV source row when within_file; null for DB. */
+  matchingRowNumber: number | null;
+  /** Safe opaque ref for DB matches — e.g. "club member #42". */
+  matchingMemberRef: string | null;
+  strength: MatchStrength;
+  suggestedAction: SuggestedDuplicateAction;
+  /** Short human explanation (no full OIB, no extra PII). */
+  summary: string;
+};
+
+export type DuplicateTransparency = {
+  classification: DuplicateClass;
+  evidences: MatchEvidence[];
+  /** Best evidence for the row (or null when NEW with no matches). */
+  primary: MatchEvidence | null;
+};
+
+/** Mutually exclusive report summary category (exactly one per row). */
+export type DuplicateReportCategory =
+  | "confirmed_match"
+  | "possible_match"
+  | "conflicting_identity"
+  | "invalid"
+  | "new_candidate";
+
 export type PlannedAction =
   | "import_as_new"
   | "skip"
@@ -129,7 +191,10 @@ export type ExistingMemberMatch = {
   /** Optional when roster load / within-file peers include identity columns. */
   oib?: string | null;
   external_code?: string | null;
+  /** Legacy string tokens (kept for regression); prefer evidence.reasonCodes. */
   matchReasons: string[];
+  /** Import 1.3 structured evidence for this match target. */
+  evidence?: MatchEvidence;
 };
 
 export type ParentImportPlan = {
@@ -152,6 +217,8 @@ export type ImportRow = {
   /** Fields present in the file that cannot be persisted without a migration. */
   schemaUnsupported: SchemaUnsupportedField[];
   selected: boolean;
+  /** Import 1.3 explainable duplicate evidence (always set by pipeline). */
+  duplicateTransparency?: DuplicateTransparency;
 };
 
 export type ImportPreviewSummary = {
