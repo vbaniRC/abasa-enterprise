@@ -212,10 +212,33 @@ export function ImportManualResolutionStep({
               Duplicate group {cluster.rowNumbers.join(" / ")}
             </p>
             <p className="mt-1 text-sm leading-6 text-content-muted">
-              More than two rows share an identity key. No row from this group
-              can be imported. Exclude the group, or leave it in manual review.
+              {cluster.importableRowNumber == null
+                ? "More than two rows share an identity key. No row from this group can be imported. Exclude the group, or leave it in manual review."
+                : "Invalid rows in this group cannot be imported. Keep the valid row, exclude the group, or leave it in manual review."}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
+              {cluster.importableRowNumber == null ? null : (
+                <button
+                  type="button"
+                  className={
+                    decisions.clusters[cluster.id] === "keep_importable"
+                      ? ui.btnPrimary
+                      : ui.btnSecondary
+                  }
+                  aria-pressed={decisions.clusters[cluster.id] === "keep_importable"}
+                  onClick={() =>
+                    onDecisionsChange({
+                      ...decisions,
+                      clusters: {
+                        ...decisions.clusters,
+                        [cluster.id]: "keep_importable",
+                      },
+                    })
+                  }
+                >
+                  Keep row {cluster.importableRowNumber}
+                </button>
+              )}
               <button
                 type="button"
                 className={

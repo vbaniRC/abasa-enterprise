@@ -68,7 +68,10 @@ export type PairDecision =
   | "exclude_both"
   | "needs_manual_review";
 
-export type ClusterDecision = "exclude_all" | "needs_manual_review";
+export type ClusterDecision =
+  | "exclude_all"
+  | "needs_manual_review"
+  | "keep_importable";
 
 export type OwnerRowDecision = {
   status: OwnerRowStatus;
@@ -103,6 +106,11 @@ export type WithinFilePair = {
 export type WithinFileCluster = {
   id: string;
   rowNumbers: number[];
+  /**
+   * The one row the owner may keep. Set only when every other row is invalid
+   * and cannot be imported. Null when the group is three or more mutual rows.
+   */
+  importableRowNumber: number | null;
 };
 
 export type ResolutionCounts = {
@@ -173,6 +181,7 @@ const PAIR_DECISIONS = new Set<PairDecision>([
 const CLUSTER_DECISIONS = new Set<ClusterDecision>([
   "exclude_all",
   "needs_manual_review",
+  "keep_importable",
 ]);
 
 const PARENT_WRITE_STATUSES = new Set<ParentLinkPlanStatus>([
@@ -363,22 +372,6 @@ export function discoverWithinFileGroups(
     });
   });
 
-  // Invalid rows never record within-file matches, so a valid row whose only
-  // peer is invalid has a one-way edge. Surface that collision unless the
-  // valid row is already in a mutual pair or cluster — attaching it there
-  // would hide a resolvable keeper choice inside an exclude-all group.
-  rows.forEach((row, index) => {
-    if (adjacent.has(row.rowNumber)) return;
-    peers[index]!.forEach((peer) => {
-      const peerIndex = indexByRow.get(peer);
-      if (peerIndex == null) return;
-      if (peers[peerIndex]!.has(row.rowNumber)) return;
-      if (classifications[peerIndex]?.class !== "INVALID") return;
-      ensure(row.rowNumber).add(peer);
-      ensure(peer).add(row.rowNumber);
-    });
-  });
-
   const seen = new Set<number>();
   const components: number[][] = [];
   Array.from(adjacent.keys()).forEach((start) => {
@@ -410,32 +403,63 @@ export function discoverWithinFileGroups(
   const pairs: WithinFilePair[] = [];
   const clusters: WithinFileCluster[] = [];
 
+  const pushPair = (leftRowNumber: number, rightRowNumber: number) => {
+    const left = rowByNumber.get(leftRowNumber);
+    const right = rowByNumber.get(rightRowNumber);
+    if (!left || !right) return;
+    pairs.push({
+      id: `${leftRowNumber}-${rightRowNumber}`,
+      leftRowNumber,
+      rightRowNumber,
+      matchLabels: mergeLabels(
+        matchLabelsBetween(classByNumber.get(leftRowNumber)!, rightRowNumber),
+        matchLabelsBetween(classByNumber.get(rightRowNumber)!, leftRowNumber)
+      ),
+      recommendation: recommendDuplicateKeeper(left.mapped, right.mapped),
+    });
+  };
+
   for (const component of components) {
     if (component.length > 2) {
       clusters.push({
         id: `cluster:${component.join("-")}`,
         rowNumbers: component,
+        importableRowNumber: null,
       });
       continue;
     }
     if (component.length !== 2) continue;
-    const leftRowNumber = component[0]!;
-    const rightRowNumber = component[1]!;
-    const left = rowByNumber.get(leftRowNumber);
-    const right = rowByNumber.get(rightRowNumber);
-    if (!left || !right) continue;
-    const labels = mergeLabels(
-      matchLabelsBetween(classByNumber.get(leftRowNumber)!, rightRowNumber),
-      matchLabelsBetween(classByNumber.get(rightRowNumber)!, leftRowNumber)
-    );
-    pairs.push({
-      id: `${leftRowNumber}-${rightRowNumber}`,
-      leftRowNumber,
-      rightRowNumber,
-      matchLabels: labels,
-      recommendation: recommendDuplicateKeeper(left.mapped, right.mapped),
-    });
+    pushPair(component[0]!, component[1]!);
   }
+
+  // Invalid rows never record within-file matches. Attach those one-way
+  // peers per valid row, without merging two valid rows through a shared
+  // invalid row. A single invalid peer stays a pair. Several invalid peers
+  // stay one group whose only keepable row is the valid one.
+  rows.forEach((row, index) => {
+    if (adjacent.has(row.rowNumber)) return;
+    const invalidPeers: number[] = [];
+    peers[index]!.forEach((peer) => {
+      const peerIndex = indexByRow.get(peer);
+      if (peerIndex == null) return;
+      if (peers[peerIndex]!.has(row.rowNumber)) return;
+      if (classifications[peerIndex]?.class !== "INVALID") return;
+      invalidPeers.push(peer);
+    });
+    if (invalidPeers.length === 0) return;
+    invalidPeers.sort((a, b) => a - b);
+    if (invalidPeers.length === 1) {
+      const peer = invalidPeers[0]!;
+      pushPair(Math.min(row.rowNumber, peer), Math.max(row.rowNumber, peer));
+      return;
+    }
+    const rowNumbers = [row.rowNumber, ...invalidPeers].sort((a, b) => a - b);
+    clusters.push({
+      id: `cluster:${rowNumbers.join("-")}`,
+      rowNumbers,
+      importableRowNumber: row.rowNumber,
+    });
+  });
 
   pairs.sort((a, b) => a.leftRowNumber - b.leftRowNumber || a.rightRowNumber - b.rightRowNumber);
   clusters.sort((a, b) => a.rowNumbers[0]! - b.rowNumbers[0]!);
@@ -526,6 +550,33 @@ function publicMessageFor(
     );
   }
   return "Manual resolution accepted. Dry-run may assemble a member payload.";
+}
+
+const OUTCOME_RANK: Record<RowResolutionOutcome, number> = {
+  needs_manual_review: 6,
+  included_keeper: 5,
+  included_new: 5,
+  excluded_non_member: 4,
+  invalid: 3,
+  excluded_confirmed: 3,
+  excluded_possible: 3,
+  excluded_duplicate: 2,
+  unselected_new: 1,
+};
+
+function mergeResolutionOutcomes(
+  items: ReadonlyArray<{ rowNumber: number; outcome: RowResolutionOutcome }>
+): Array<{ rowNumber: number; outcome: RowResolutionOutcome }> {
+  const byRow = new Map<number, RowResolutionOutcome>();
+  items.forEach((item) => {
+    const previous = byRow.get(item.rowNumber);
+    if (previous == null || OUTCOME_RANK[item.outcome] > OUTCOME_RANK[previous]) {
+      byRow.set(item.rowNumber, item.outcome);
+    }
+  });
+  return Array.from(byRow.keys())
+    .sort((a, b) => a - b)
+    .map((rowNumber) => ({ rowNumber, outcome: byRow.get(rowNumber)! }));
 }
 
 function bump(counts: ResolutionCounts, outcome: RowResolutionOutcome): void {
@@ -766,6 +817,82 @@ export function assessManualResolution(
     const rowsInCluster = cluster.rowNumbers
       .map((rowNumber) => classByNumber.get(rowNumber)?.row)
       .filter((row): row is ImportRow => Boolean(row));
+    if (decision === "keep_importable") {
+      const keeperNumber = cluster.importableRowNumber;
+      const keeper =
+        keeperNumber == null ? undefined : classByNumber.get(keeperNumber);
+      if (
+        keeperNumber == null ||
+        !keeper ||
+        !cluster.rowNumbers.includes(keeperNumber)
+      ) {
+        rejectionReasons.push(
+          "Rejected manipulated import state: unknown manual-resolution decision."
+        );
+        for (const row of rowsInCluster) considerClaim(row, false);
+        for (const rowNumber of cluster.rowNumbers) {
+          outcomes.push({ rowNumber, outcome: "needs_manual_review" });
+        }
+        continue;
+      }
+      for (const row of rowsInCluster) {
+        if (row.rowNumber !== keeperNumber) considerClaim(row, false);
+      }
+      const excludeRest = () => {
+        for (const rowNumber of cluster.rowNumbers) {
+          if (rowNumber === keeperNumber) continue;
+          outcomes.push({ rowNumber, outcome: "excluded_duplicate" });
+        }
+      };
+      const keeperStatus = decisions.rows[String(keeperNumber)]?.status;
+      if (keeperStatus === "needs_manual_review") {
+        blockReasons.push(`Row ${keeperNumber} is marked needs manual review.`);
+        outcomes.push({ rowNumber: keeperNumber, outcome: "needs_manual_review" });
+        excludeRest();
+        continue;
+      }
+      if (keeperStatus === "exclude_non_member") {
+        considerClaim(keeper.row, false);
+        outcomes.push({
+          rowNumber: keeperNumber,
+          outcome: "excluded_non_member",
+        });
+        excludeRest();
+        continue;
+      }
+      if (keeperStatus === "exclude_as_duplicate") {
+        considerClaim(keeper.row, false);
+        for (const rowNumber of cluster.rowNumbers) {
+          outcomes.push({ rowNumber, outcome: "excluded_duplicate" });
+        }
+        continue;
+      }
+      const allowed = isKeeperImportable(
+        keeper.classification,
+        keeper.issues,
+        keeper.row.mapped
+      );
+      if (!allowed) {
+        blockReasons.push(
+          `Duplicate group ${cluster.rowNumbers.join("/")} keeper row ${keeperNumber} stays excluded (confirmed match, invalid, or existing-member match). Exclude the group.`
+        );
+        considerClaim(keeper.row, false);
+        const blockedOutcome: RowResolutionOutcome =
+          keeper.classification.class === "EXACT_MATCH" ||
+          hasExistingMemberMatch(keeper.classification)
+            ? "excluded_confirmed"
+            : keeper.classification.class === "INVALID"
+              ? "invalid"
+              : "excluded_possible";
+        outcomes.push({ rowNumber: keeperNumber, outcome: blockedOutcome });
+        excludeRest();
+        continue;
+      }
+      admitted.push(keeperNumber);
+      outcomes.push({ rowNumber: keeperNumber, outcome: "included_keeper" });
+      excludeRest();
+      continue;
+    }
     if (decision !== "exclude_all") {
       blockReasons.push(
         `Duplicate group ${cluster.rowNumbers.join("/")} needs an explicit owner decision. Exclude the whole group, or mark it needs manual review.`
@@ -835,8 +962,8 @@ export function assessManualResolution(
     outcomes.push({ rowNumber: entry.row.rowNumber, outcome: "unselected_new" });
   }
 
-  outcomes.sort((a, b) => a.rowNumber - b.rowNumber);
-  for (const outcome of outcomes) bump(counts, outcome.outcome);
+  const mergedOutcomes = mergeResolutionOutcomes(outcomes);
+  for (const outcome of mergedOutcomes) bump(counts, outcome.outcome);
 
   const rejected = rejectionReasons.length > 0;
   const confirmBlocked = blockReasons.length > 0;
@@ -863,7 +990,7 @@ export function assessManualResolution(
     pairs,
     clusters,
     admittedRowNumbers: admitPayload ? uniqueAdmitted : [],
-    outcomes,
+    outcomes: mergedOutcomes,
   };
 }
 
@@ -872,24 +999,56 @@ export function assessManualResolution(
  * duplicateClass NEW is applied only after assessManualResolution admitted
  * the row. Callers must not pass client rows straight to persist.
  * Parent plans are recomputed and stay non-writing.
- * Email disposition is classified on admitted rows only. An excluded
- * duplicate twin is the same person, so their copy must not turn a unique
- * keeper address into family_contact.
+ * Email disposition counts every submitted row except a non-admitted
+ * duplicate of an admitted person who carries that same address. A different
+ * unselected, excluded, invalid, or matched person still makes a shared
+ * address family_contact.
  */
+function identityKeys(mapped: MappedImportValues): string[] {
+  const keys: string[] = [];
+  const oib = oibKey(mapped.oib);
+  const code = normalizeExternalCode(mapped.external_code);
+  const first = fold(mapped.first_name);
+  const last = fold(mapped.last_name);
+  const dob = normalizeDob(mapped.date_of_birth);
+  if (oib) keys.push(`oib:${oib}`);
+  if (code) keys.push(`code:${code}`);
+  if (first && last && dob) keys.push(`namedob:${last}|${first}|${dob}`);
+  return keys;
+}
+
+function samePersonEmailCopy(
+  row: ImportRow,
+  admittedRows: readonly ImportRow[]
+): boolean {
+  const email = normalizeEmail(row.mapped.email);
+  if (!email) return false;
+  const keys = identityKeys(row.mapped);
+  if (keys.length === 0) return false;
+  return admittedRows.some((keeper) => {
+    if (normalizeEmail(keeper.mapped.email) !== email) return false;
+    const keeperKeys = identityKeys(keeper.mapped);
+    return keys.some((key) => keeperKeys.includes(key));
+  });
+}
+
 export function materializeAdmittedImportRows(
   rows: readonly ImportRow[],
   admittedRowNumbers: readonly number[]
 ): ImportRow[] {
   const wanted = new Set(admittedRowNumbers);
   const admittedRows = rows.filter((row) => wanted.has(row.rowNumber));
+  const shareRows = rows.filter(
+    (row) => wanted.has(row.rowNumber) || !samePersonEmailCopy(row, admittedRows)
+  );
   const dispositions = classifyEmailDispositions(
-    admittedRows.map((row) => ({
+    shareRows.map((row) => ({
       rowNumber: row.rowNumber,
       email: row.mapped.email,
     }))
   );
   const dispositionByRow = new Map(
-    admittedRows.map((row, index) => [row.rowNumber, dispositions[index]!])
+    shareRows.map((row, index) => [row.rowNumber, dispositions[index]!])
   );
 
   return admittedRows.map((row) => {

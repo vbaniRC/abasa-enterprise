@@ -721,7 +721,15 @@ describe("manual resolution", () => {
     );
     const open = assessManualResolution(rows, emptyManualResolutionDecisions(), []);
     assert.equal(open.clusters.length, 1);
+    assert.equal(open.clusters[0]!.importableRowNumber, null);
     assert.equal(open.admitPayload, false);
+    const forcedKeep = assessManualResolution(
+      rows,
+      decisions({ clusters: { [open.clusters[0]!.id]: "keep_importable" } }),
+      []
+    );
+    assert.equal(forcedKeep.rejected, true);
+    assert.equal(forcedKeep.admitPayload, false);
     const closed = assessManualResolution(
       rows,
       decisions({ clusters: { [open.clusters[0]!.id]: "exclude_all" } }),
@@ -773,6 +781,76 @@ describe("manual resolution", () => {
     });
     assert.equal(siblings.rows[0]?.emailDisposition?.disposition, "family_contact");
     assert.equal(siblings.rows[1]?.emailDisposition?.disposition, "family_contact");
+  });
+
+  it("keeps a shared family email when the other person is not admitted", () => {
+    const member = row({
+      rowNumber: 2,
+      mapped: mapped({
+        first_name: "Luka",
+        last_name: "Maric",
+        date_of_birth: "2011-11-11",
+        email: "family@example.test",
+      }),
+    });
+    const coach = row({
+      rowNumber: 3,
+      selected: false,
+      mapped: mapped({
+        first_name: "Ana",
+        last_name: "Horvat",
+        email: "family@example.test",
+      }),
+    });
+    const excluded = prepareResolvedMemberPayload({
+      rows: [member, coach],
+      decisions: decisions({
+        rows: { "3": status("exclude_non_member", "coach") },
+      }),
+    });
+    assert.equal(
+      excluded.rows.find((item) => item.rowNumber === 2)?.emailDisposition?.disposition,
+      "family_contact"
+    );
+    const excludedPayload = persistImportMembersBatch({
+      clubId: "00000000-0000-4000-8000-0000000000aa",
+      mode: "dry_run",
+      rows: excluded.rows,
+    });
+    assert.equal(excludedPayload.outcomes[0]?.payload?.email, null);
+    assert.equal(
+      excludedPayload.outcomes[0]?.payload?.family_contact_email,
+      "family@example.test"
+    );
+
+    const unselected = prepareResolvedMemberPayload({
+      rows: [member, { ...coach, selected: false }],
+      decisions: emptyManualResolutionDecisions(),
+    });
+    assert.equal(
+      unselected.rows.find((item) => item.rowNumber === 2)?.emailDisposition
+        ?.disposition,
+      "family_contact"
+    );
+
+    const invalidOther = row({
+      rowNumber: 4,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "Horvat",
+        email: "family@example.test",
+      }),
+    });
+    const withInvalid = prepareResolvedMemberPayload({
+      rows: [member, invalidOther],
+      decisions: emptyManualResolutionDecisions(),
+    });
+    assert.equal(
+      withInvalid.rows.find((item) => item.rowNumber === 2)?.emailDisposition
+        ?.disposition,
+      "family_contact"
+    );
   });
 
   it("shows a valid row whose only duplicate is invalid and blocks confirm", () => {
@@ -906,6 +984,97 @@ describe("manual resolution", () => {
     assert.equal(canonical.assessment.admitPayload, true);
     assert.deepEqual(canonical.assessment.admittedRowNumbers, []);
     assert.equal(canonical.assessment.counts.excludedNonMemberRows, 1);
+  });
+
+  it("lets the owner keep a valid row that collides only with invalid peers", () => {
+    const valid = row({
+      rowNumber: 9,
+      selected: false,
+      mapped: mapped({
+        first_name: "Mia",
+        last_name: "Kovac",
+        date_of_birth: "2012-03-03",
+        external_code: "A-1",
+        email: "mia.only@example.test",
+      }),
+    });
+    const invalidA = row({
+      rowNumber: 4,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "Kovac",
+        external_code: "A-1",
+      }),
+    });
+    const invalidB = row({
+      rowNumber: 5,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "Other",
+        external_code: "A-1",
+      }),
+    });
+    const open = assessManualResolution(
+      [valid, invalidA, invalidB],
+      emptyManualResolutionDecisions(),
+      []
+    );
+    assert.equal(open.pairs.length, 0);
+    assert.equal(open.clusters.length, 1);
+    assert.equal(open.clusters[0]!.importableRowNumber, 9);
+    assert.equal(open.confirmBlocked, true);
+    assert.equal(open.admitPayload, false);
+
+    const kept = assessManualResolution(
+      [valid, invalidA, invalidB, newAna(2)],
+      decisions({ clusters: { [open.clusters[0]!.id]: "keep_importable" } }),
+      []
+    );
+    assert.equal(kept.admitPayload, true);
+    assert.deepEqual(kept.admittedRowNumbers, [2, 9]);
+    assert.equal(kept.counts.includedResolvedDuplicateKeepers, 1);
+    assert.equal(kept.counts.excludedDuplicateRows, 2);
+
+    const validOib = row({
+      rowNumber: 8,
+      selected: false,
+      mapped: mapped({
+        first_name: "Teo",
+        last_name: "Novak",
+        date_of_birth: "2011-01-01",
+        oib: SYNTHETIC_OIB,
+        email: "teo.only@example.test",
+      }),
+    });
+    const sharedInvalid = row({
+      rowNumber: 3,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "X",
+        external_code: "A-1",
+        oib: SYNTHETIC_OIB,
+      }),
+    });
+    const split = assessManualResolution(
+      [valid, validOib, sharedInvalid],
+      emptyManualResolutionDecisions(),
+      []
+    );
+    assert.equal(split.clusters.length, 0);
+    assert.equal(split.pairs.length, 2);
+    assert.equal(split.confirmBlocked, true);
+
+    const both = assessManualResolution(
+      [valid, validOib, sharedInvalid, newAna(2)],
+      decisions({ pairs: { "3-8": "keep_right", "3-9": "keep_right" } }),
+      []
+    );
+    assert.equal(both.admitPayload, true);
+    assert.deepEqual(both.admittedRowNumbers, [2, 8, 9]);
+    assert.equal(both.counts.excludedDuplicateRows, 1);
   });
 });
 
