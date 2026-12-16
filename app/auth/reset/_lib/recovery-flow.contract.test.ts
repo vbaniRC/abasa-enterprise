@@ -81,6 +81,25 @@ pass("branded recovery: server verifyOtp type=recovery + grant", () => {
   assert.doesNotMatch(fn, /SERVICE_ROLE|service_role/);
 });
 
+pass("branded recovery: failed verify ends session with containment", () => {
+  const start = recoveryServer.indexOf(
+    "export async function consumeRecoveryTokenHash"
+  );
+  const nextExport = recoveryServer.indexOf("\nexport ", start + 1);
+  const fn = recoveryServer.slice(
+    start,
+    nextExport === -1 ? undefined : nextExport
+  );
+  const verifyFail = fn.indexOf("if (error || !data?.session || !data?.user)");
+  assert.ok(verifyFail >= 0);
+  const failBlock = fn.slice(verifyFail, fn.indexOf("return {", verifyFail) + 80);
+  assert.match(failBlock, /endRecoverySessionWithContainment/);
+  assert.doesNotMatch(
+    failBlock,
+    /clearRecoveryAuthCookie\(\);\s*return/
+  );
+});
+
 pass("branded recovery bootstrap prefers token_hash and strips secrets", () => {
   const bootstrap = readFileSync(
     resolve("app/auth/reset/_lib/reset-bootstrap.ts"),

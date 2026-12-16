@@ -299,8 +299,11 @@ export async function consumeRecoveryTokenHash(
     };
   }
 
+  const supabase = createAuthServerClient();
   const signingSecret = getRecoverySigningSecretOrNull();
   if (!signingSecret) {
+    // Do not leave a prior recovery session uncontained without a grant.
+    await endRecoverySessionWithContainment(supabase);
     return {
       ok: false,
       message:
@@ -308,14 +311,15 @@ export async function consumeRecoveryTokenHash(
     };
   }
 
-  const supabase = createAuthServerClient();
   const { data, error } = await supabase.auth.verifyOtp({
     token_hash: tokenHash,
     type: RECOVERY_VERIFY_OTP_TYPE,
   });
 
   if (error || !data?.session || !data?.user) {
-    clearRecoveryAuthCookie();
+    // Failed / reused / expired verify must not clear only the grant cookie
+    // while leaving an existing recovery session able to reach the dashboard.
+    await endRecoverySessionWithContainment(supabase);
     return {
       ok: false,
       message: mapRecoveryVerifyOtpError(error?.message),

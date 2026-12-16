@@ -176,6 +176,21 @@ describe("source safeguards (no token logging / signup isolation)", () => {
     assert.doesNotMatch(recoveryServer, /SERVICE_ROLE|service_role/);
   });
 
+  it("failed branded verify uses containment, not grant-only clear", () => {
+    const start = recoveryServer.indexOf(
+      "export async function consumeRecoveryTokenHash"
+    );
+    const nextExport = recoveryServer.indexOf("\nexport ", start + 1);
+    const fn = recoveryServer.slice(
+      start,
+      nextExport === -1 ? undefined : nextExport
+    );
+    assert.match(
+      fn,
+      /if \(error \|\| !data\?\.session \|\| !data\?\.user\) \{[\s\S]*endRecoverySessionWithContainment/
+    );
+  });
+
   it("does not log token_hash", () => {
     assert.doesNotMatch(recoveryServer, /console\.(log|info|debug|warn|error)\([^\)]*token/i);
     assert.doesNotMatch(bootstrap, /console\.(log|info|debug|warn|error)\([^\)]*token/i);
