@@ -11,6 +11,7 @@ name: RLS security tests
       - "supabase/tests/rls_grant_club_hardening_v1_assertions.sql"
       - "app/dashboard/_lib/rls-grant-club-hardening-contract.test.ts"
       - "app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts"
+      - "app/dashboard/members/_lib/parents-club-isolation.contract.test.ts"
       - "scripts/ci-rls-security-run.sh"
       - "scripts/rls-grant-club-hardening-isolated-check.mjs"
       - "docs/rls-grant-club-hardening-v1.md"
@@ -77,6 +78,7 @@ jobs:
           # Must run before quarantine so supabase/migrations still holds the
           # complete repo history (contract also accepts migrations.repo).
           npx --yes tsx app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts
+          npx --yes tsx app/dashboard/members/_lib/parents-club-isolation.contract.test.ts
 
       - name: Quarantine repo migrations for controlled baseline
         run: |

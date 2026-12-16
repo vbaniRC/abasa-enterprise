@@ -2,6 +2,8 @@
 
 **PREPARED FOR OWNER REVIEW — DO NOT EXECUTE MIGRATIONS**
 
+The executable parent-club migration is now prepared separately as `supabase/migrations/20261216220000_parents_club_id_v1.sql`, with runbook `docs/migrations/parents-club-id-v1.md`. It is not applied to production. This document and the commented draft below stay reference material. Members Import still does not write parents.
+
 Parent rows today have **no `club_id`**. Import 1.4 keeps parent **writes disabled** and only plans (`none` / `deferred` / `review`). This document recommends how to make future `link_existing` / `create_candidate` paths multi-club safe.
 
 Related:
@@ -56,7 +58,7 @@ Option B remains acceptable **only** for read/unlink of already-linked parents (
 
 ## Required schema (Option A — draft only)
 
-Do **not** place this under `supabase/migrations/` until owner-approved. See commented draft: `docs/migrations/members-import-1-4-parent-club-id-draft.sql`.
+The commented draft remains `docs/migrations/members-import-1-4-parent-club-id-draft.sql`. The prepared, still-unapplied migration is `supabase/migrations/20261216220000_parents_club_id_v1.sql`.
 
 1. `ALTER TABLE public.parents ADD COLUMN club_id uuid REFERENCES public.club(id);`
 2. Backfill (see below).
