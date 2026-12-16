@@ -27,6 +27,7 @@ import {
 } from "@/app/dashboard/members/import/_lib/pipeline";
 import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
 import {
+  acceptedAutoSafeRecommendations,
   assessManualResolution,
   emptyManualResolutionDecisions,
   type ManualResolutionDecisions,
@@ -224,6 +225,10 @@ export function ImportWizard() {
           version: 1,
           rows: sanitized,
           decisions,
+          recommendations: acceptedAutoSafeRecommendations(
+            resolution.pairs,
+            decisions
+          ),
         })
       );
       if (response.ok !== true) {
@@ -355,7 +360,16 @@ export function ImportWizard() {
 
       {step === "confirm" ? (
         <ImportConfirmStep
-          selectedCount={resolution.counts.finalMemberCandidateCount}
+          selectedCount={
+            resolution.admitPayload
+              ? resolution.counts.finalMemberCandidateCount
+              : 0
+          }
+          wouldCreateMembers={
+            resolution.admitPayload
+              ? resolution.counts.finalMemberCandidateCount
+              : 0
+          }
           summary={summary}
           counts={resolution.counts}
           confirmBlocked={!resolution.admitPayload}
@@ -374,6 +388,7 @@ export function ImportWizard() {
         <ImportResultStep
           result={result}
           onStartOver={handleStartOver}
+          onBackToResolution={() => setStep("review")}
           onDownloadExecutionReport={() => {
             void (async () => {
               try {

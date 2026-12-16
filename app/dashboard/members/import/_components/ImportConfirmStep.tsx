@@ -16,6 +16,8 @@ type ImportConfirmStepProps = {
   selectedCount: number;
   summary: ImportPreviewSummary;
   counts: ResolutionCounts;
+  /** Admitted payload length. Zero while confirm is blocked. */
+  wouldCreateMembers: number;
   confirmBlocked?: boolean;
   blockReasons?: string[];
   busy?: boolean;
@@ -27,6 +29,7 @@ export function ImportConfirmStep({
   selectedCount,
   summary,
   counts,
+  wouldCreateMembers,
   confirmBlocked = false,
   blockReasons = [],
   busy = false,
@@ -112,7 +115,7 @@ export function ImportConfirmStep({
         </ModuleChip>
         <ModuleChip>
           <p className="font-semibold text-heading">{summary.newCandidates}</p>
-          <p className="mt-1">New candidates</p>
+          <p className="mt-1">Pre-resolution New candidates</p>
         </ModuleChip>
         <ModuleChip>
           <p className="font-semibold text-heading">{summary.exactMatches}</p>
@@ -131,13 +134,16 @@ export function ImportConfirmStep({
           <p className="mt-1">Parent review</p>
         </ModuleChip>
         <ModuleChip>
-          <p className="font-semibold text-heading">{summary.wouldCreateMembers}</p>
+          <p className="font-semibold text-heading">{wouldCreateMembers}</p>
           <p className="mt-1">Would create members</p>
         </ModuleChip>
       </div>
 
       <ModuleInset>
         <p className="text-sm leading-6 text-content-muted">
+          Would create members is the admitted member payload: pre-resolution
+          New candidates that stay included, plus resolved duplicate keepers.
+          Excluded non-members and losing duplicate rows are not in that count.
           Confirming runs <span className="text-heading">executeMemberImportDryRun</span>{" "}
           only. No members, parents, Auth users, or invitations are created.
           Update-existing remains unavailable in this milestone.

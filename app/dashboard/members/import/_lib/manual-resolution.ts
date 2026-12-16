@@ -6,8 +6,9 @@
  * - Verified New candidates stay eligible under isMemberImportRowEligible.
  * - Possible matches, confirmed matches, and invalid rows stay out until
  *   (and unless) a within-file pair keeper is explicitly chosen.
- * - A recommendation is never applied by itself. Confirm stays blocked until
- *   every pair has keep-left, keep-right, or exclude-both.
+ * - AUTO-SAFE is a recommendation only. It is not applied until the owner
+ *   accepts it. Confirm stays blocked until every pair has keep-left,
+ *   keep-right, or exclude-both.
  * - Role labels (coach, staff, administrator, former member, other) are
  *   stored only when the owner sends them. Never infer a role from a date
  *   of birth, name, email, parent text, or any other personal field.
@@ -89,16 +90,38 @@ export type PairRecommendation = {
   basis: "more_complete" | "equivalent";
 };
 
+/**
+ * AUTO-SAFE may be applied in bulk only after the owner accepts it.
+ * Owner review and manual required never have a bulk action.
+ */
+export type DuplicateResolutionConfidence =
+  | "auto_safe"
+  | "owner_review"
+  | "manual_required";
+
+/** Client claim. The server recomputes this and rejects a mismatch. */
+export type SubmittedPairRecommendation = {
+  decision: "keep_left" | "keep_right";
+  basis: "more_complete" | "equivalent";
+  confidence: "auto_safe";
+};
+
+export type PairResolution = {
+  confidence: DuplicateResolutionConfidence;
+  /** Non-null only for AUTO-SAFE. Never applied without an owner decision. */
+  recommendation: PairRecommendation | null;
+};
+
 export type WithinFilePair = {
   id: string;
   leftRowNumber: number;
   rightRowNumber: number;
   /** Stable labels such as "Same OIB". No personal values. */
   matchLabels: string[];
+  confidence: DuplicateResolutionConfidence;
   /**
-   * Set only when one side is a field-superset of the other, or the compared
-   * fields are equal. Conflicting non-empty fields leave this null.
-   * The UI must not apply it without an explicit owner action.
+   * Set only for an AUTO-SAFE keeper. Conflicting or ambiguous pairs leave
+   * this null. The UI must not apply it without an explicit owner action.
    */
   recommendation: PairRecommendation | null;
 };
@@ -231,6 +254,59 @@ export function withPairDecision(
   };
 }
 
+/**
+ * Fill unresolved AUTO-SAFE pairs with the recommended keeper.
+ * Pairs the owner already decided, owner-review pairs, and manual-required
+ * pairs are left unchanged. Confirm stays blocked while any pair is open.
+ */
+/**
+ * True only when Apply safe recommendations would fill this pair.
+ * Any existing decision, including needs_manual_review, is left alone.
+ */
+export function isApplicableAutoSafePair(
+  pair: WithinFilePair,
+  decisions: ManualResolutionDecisions
+): boolean {
+  return (
+    pair.confidence === "auto_safe" &&
+    pair.recommendation != null &&
+    decisions.pairs[pair.id] == null
+  );
+}
+
+export function applySafeDuplicateRecommendations(
+  rows: readonly ImportRow[],
+  decisions: ManualResolutionDecisions,
+  existingMembers: readonly ExistingMemberCandidate[] = []
+): ManualResolutionDecisions {
+  const assessed = assessManualResolution(rows, decisions, existingMembers);
+  let next = decisions;
+  for (const pair of assessed.pairs) {
+    if (!isApplicableAutoSafePair(pair, next)) continue;
+    if (pair.recommendation == null) continue;
+    next = withPairDecision(next, pair, pair.recommendation.decision);
+  }
+  return next;
+}
+
+/** Claims for keepers the owner already accepted as AUTO-SAFE. */
+export function acceptedAutoSafeRecommendations(
+  pairs: readonly WithinFilePair[],
+  decisions: ManualResolutionDecisions
+): Record<string, SubmittedPairRecommendation> {
+  const recommendations: Record<string, SubmittedPairRecommendation> = {};
+  for (const pair of pairs) {
+    if (pair.confidence !== "auto_safe" || pair.recommendation == null) continue;
+    if (decisions.pairs[pair.id] !== pair.recommendation.decision) continue;
+    recommendations[pair.id] = {
+      decision: pair.recommendation.decision,
+      basis: pair.recommendation.basis,
+      confidence: "auto_safe",
+    };
+  }
+  return recommendations;
+}
+
 type Compared = "both_empty" | "left_only" | "right_only" | "equal" | "conflict";
 
 function blankToNull(value: string | null | undefined): string | null {
@@ -268,37 +344,160 @@ function phoneKey(raw: string | null | undefined): string | null {
   return normalizePhone(raw) ?? fold(raw);
 }
 
+function oibToken(raw: string | null | undefined): string | null {
+  const result = validateOib(raw);
+  if (!result.formatValid || !result.normalized) return null;
+  return result.normalized;
+}
+
+function validOib(raw: string | null | undefined): string | null {
+  const result = validateOib(raw);
+  if (!result.checksumValid || !result.normalized) return null;
+  return result.normalized;
+}
+
+function compareOib(
+  left: MappedImportValues,
+  right: MappedImportValues
+): Compared {
+  return compareValues(oibToken(left.oib), oibToken(right.oib));
+}
+
+type ComparedField = {
+  material: boolean;
+  identity: boolean;
+  compared: Compared;
+};
+
 /**
- * Recommend a keeper only when every overlapping non-empty field agrees.
- * Parent text is compared as written — token order is not normalized — so a
- * reordered parent name is a conflict and gets no recommendation.
+ * Member-persistence and review fields. Family-contact email is not a source
+ * column; shared-email disposition is applied later and is not compared here.
+ * Parent text is review metadata only — it never creates a parent or Auth user.
+ */
+function comparedMemberFields(
+  left: MappedImportValues,
+  right: MappedImportValues
+): ComparedField[] {
+  return [
+    {
+      material: true,
+      identity: true,
+      compared: compareValues(
+        normalizeExternalCode(left.external_code),
+        normalizeExternalCode(right.external_code)
+      ),
+    },
+    {
+      material: true,
+      identity: true,
+      compared: compareValues(nameKey(left), nameKey(right)),
+    },
+    {
+      material: false,
+      identity: false,
+      compared: compareValues(fold(left.parent_names_raw), fold(right.parent_names_raw)),
+    },
+    {
+      material: true,
+      identity: true,
+      compared: compareValues(
+        normalizeDob(left.date_of_birth),
+        normalizeDob(right.date_of_birth)
+      ),
+    },
+    {
+      material: true,
+      identity: false,
+      compared: compareValues(fold(left.gender), fold(right.gender)),
+    },
+    { material: true, identity: true, compared: compareOib(left, right) },
+    {
+      material: false,
+      identity: false,
+      compared: compareValues(phoneKey(left.phone), phoneKey(right.phone)),
+    },
+    {
+      material: false,
+      identity: false,
+      compared: compareValues(fold(left.address), fold(right.address)),
+    },
+    {
+      material: true,
+      identity: false,
+      compared: compareValues(normalizeEmail(left.email), normalizeEmail(right.email)),
+    },
+  ];
+}
+
+/**
+ * AUTO-SAFE only when identity is deterministic, one row is a strict superset
+ * or the member fields are equivalent, and no populated value conflicts.
+ * A blank never beats a populated value. Parent-text differences are review
+ * metadata, not a silent merge and not a parent write.
+ */
+export function classifyDuplicatePairResolution(
+  left: MappedImportValues,
+  right: MappedImportValues
+): PairResolution {
+  const fields = comparedMemberFields(left, right);
+  const materialConflict = fields.some(
+    (field) => field.material && field.compared === "conflict"
+  );
+  const identityConflict = fields.some(
+    (field) => field.identity && field.compared === "conflict"
+  );
+  const nonMaterialConflict = fields.some(
+    (field) => !field.material && field.compared === "conflict"
+  );
+  const sameOib = (() => {
+    const leftOib = validOib(left.oib);
+    const rightOib = validOib(right.oib);
+    return Boolean(leftOib && rightOib && leftOib === rightOib);
+  })();
+  const sameName = nameKey(left) != null && nameKey(left) === nameKey(right);
+  const sameDob =
+    normalizeDob(left.date_of_birth) != null &&
+    normalizeDob(left.date_of_birth) === normalizeDob(right.date_of_birth);
+  const strongIdentity = (sameOib || (sameName && sameDob)) && !identityConflict;
+
+  if (!strongIdentity || materialConflict) {
+    return { confidence: "manual_required", recommendation: null };
+  }
+
+  const leftOnly = fields.some((field) => field.compared === "left_only");
+  const rightOnly = fields.some((field) => field.compared === "right_only");
+  if (nonMaterialConflict || (leftOnly && rightOnly)) {
+    return { confidence: "owner_review", recommendation: null };
+  }
+  if (leftOnly) {
+    return {
+      confidence: "auto_safe",
+      recommendation: { decision: "keep_left", basis: "more_complete" },
+    };
+  }
+  if (rightOnly) {
+    return {
+      confidence: "auto_safe",
+      recommendation: { decision: "keep_right", basis: "more_complete" },
+    };
+  }
+  return {
+    confidence: "auto_safe",
+    recommendation: { decision: "keep_left", basis: "equivalent" },
+  };
+}
+
+/**
+ * AUTO-SAFE keeper only. Owner-review and manual-required pairs return null
+ * so a recommendation is never applied by itself.
+ * Parent text is compared as written — token order is not normalized.
  */
 export function recommendDuplicateKeeper(
   left: MappedImportValues,
   right: MappedImportValues
 ): PairRecommendation | null {
-  const fields: Compared[] = [
-    compareValues(
-      normalizeExternalCode(left.external_code),
-      normalizeExternalCode(right.external_code)
-    ),
-    compareValues(nameKey(left), nameKey(right)),
-    compareValues(fold(left.parent_names_raw), fold(right.parent_names_raw)),
-    compareValues(normalizeDob(left.date_of_birth), normalizeDob(right.date_of_birth)),
-    compareValues(fold(left.gender), fold(right.gender)),
-    compareValues(oibKey(left.oib), oibKey(right.oib)),
-    compareValues(phoneKey(left.phone), phoneKey(right.phone)),
-    compareValues(fold(left.address), fold(right.address)),
-    compareValues(normalizeEmail(left.email), normalizeEmail(right.email)),
-  ];
-
-  if (fields.some((field) => field === "conflict")) return null;
-  const leftOnly = fields.some((field) => field === "left_only");
-  const rightOnly = fields.some((field) => field === "right_only");
-  if (leftOnly && rightOnly) return null;
-  if (leftOnly) return { decision: "keep_left", basis: "more_complete" };
-  if (rightOnly) return { decision: "keep_right", basis: "more_complete" };
-  return { decision: "keep_left", basis: "equivalent" };
+  const resolution = classifyDuplicatePairResolution(left, right);
+  return resolution.confidence === "auto_safe" ? resolution.recommendation : null;
 }
 
 function peerRowNumber(match: DuplicateClassification["matches"][number]): number | null {
@@ -337,7 +536,8 @@ function hasExistingMemberMatch(classification: DuplicateClassification): boolea
 
 export function discoverWithinFileGroups(
   rows: readonly ImportRow[],
-  classifications: readonly DuplicateClassification[]
+  classifications: readonly DuplicateClassification[],
+  issuesByRow: ReadonlyMap<number, readonly ValidationIssue[]> = new Map()
 ): { pairs: WithinFilePair[]; clusters: WithinFileCluster[] } {
   const indexByRow = new Map<number, number>();
   rows.forEach((row, index) => indexByRow.set(row.rowNumber, index));
@@ -407,6 +607,24 @@ export function discoverWithinFileGroups(
     const left = rowByNumber.get(leftRowNumber);
     const right = rowByNumber.get(rightRowNumber);
     if (!left || !right) return;
+    const resolution = classifyDuplicatePairResolution(left.mapped, right.mapped);
+    let confidence = resolution.confidence;
+    let recommendation = resolution.recommendation;
+    if (confidence === "auto_safe" && recommendation) {
+      const keeperNumber =
+        recommendation.decision === "keep_left" ? leftRowNumber : rightRowNumber;
+      const keeperRow = rowByNumber.get(keeperNumber);
+      const keeperClass = classByNumber.get(keeperNumber);
+      const keeperIssues = issuesByRow.get(keeperNumber) ?? keeperRow?.issues ?? [];
+      if (
+        !keeperRow ||
+        !keeperClass ||
+        !isKeeperImportable(keeperClass, keeperIssues, keeperRow.mapped)
+      ) {
+        confidence = "manual_required";
+        recommendation = null;
+      }
+    }
     pairs.push({
       id: `${leftRowNumber}-${rightRowNumber}`,
       leftRowNumber,
@@ -415,7 +633,8 @@ export function discoverWithinFileGroups(
         matchLabelsBetween(classByNumber.get(leftRowNumber)!, rightRowNumber),
         matchLabelsBetween(classByNumber.get(rightRowNumber)!, leftRowNumber)
       ),
-      recommendation: recommendDuplicateKeeper(left.mapped, right.mapped),
+      confidence,
+      recommendation,
     });
   };
 
@@ -619,7 +838,8 @@ function bump(counts: ResolutionCounts, outcome: RowResolutionOutcome): void {
 export function assessManualResolution(
   rows: readonly ImportRow[],
   decisions: ManualResolutionDecisions,
-  existingMembers: readonly ExistingMemberCandidate[] = []
+  existingMembers: readonly ExistingMemberCandidate[] = [],
+  recommendations: Readonly<Record<string, SubmittedPairRecommendation>> = {}
 ): ManualResolutionAssessment {
   const rejectionReasons: string[] = [];
   const blockReasons: string[] = [];
@@ -673,9 +893,13 @@ export function assessManualResolution(
   }
 
   const classified = classifySubmittedRows(rows, existingMembers);
+  const issuesByRow = new Map(
+    classified.map((entry) => [entry.row.rowNumber, entry.issues] as const)
+  );
   const { pairs, clusters } = discoverWithinFileGroups(
     rows,
-    classified.map((entry) => entry.classification)
+    classified.map((entry) => entry.classification),
+    issuesByRow
   );
   const pairIds = new Set(pairs.map((pair) => pair.id));
   const clusterIds = new Set(clusters.map((cluster) => cluster.id));
@@ -691,6 +915,28 @@ export function assessManualResolution(
     if (!clusterIds.has(id) || !CLUSTER_DECISIONS.has(decisions.clusters[id]!)) {
       rejectionReasons.push(
         "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+    }
+  }
+
+  for (const [id, claim] of Object.entries(recommendations)) {
+    const pair = pairs.find((item) => item.id === id);
+    const server = pair?.recommendation;
+    const claimShape =
+      claim?.confidence === "auto_safe" &&
+      (claim.decision === "keep_left" || claim.decision === "keep_right") &&
+      (claim.basis === "more_complete" || claim.basis === "equivalent");
+    const matchesServer =
+      claimShape &&
+      pair != null &&
+      pair.confidence === "auto_safe" &&
+      server != null &&
+      server.decision === claim.decision &&
+      server.basis === claim.basis &&
+      decisions.pairs[id] === claim.decision;
+    if (!matchesServer) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: duplicate recommendation does not match server evidence."
       );
     }
   }
@@ -1082,6 +1328,7 @@ export function prepareResolvedMemberPayload(params: {
   rows: readonly ImportRow[];
   decisions: ManualResolutionDecisions;
   existingMembers?: readonly ExistingMemberCandidate[];
+  recommendations?: Readonly<Record<string, SubmittedPairRecommendation>>;
 }): {
   assessment: ManualResolutionAssessment;
   rows: ImportRow[];
@@ -1089,7 +1336,8 @@ export function prepareResolvedMemberPayload(params: {
   const assessment = assessManualResolution(
     params.rows,
     params.decisions,
-    params.existingMembers ?? []
+    params.existingMembers ?? [],
+    params.recommendations ?? {}
   );
   if (!assessment.admitPayload) {
     return { assessment, rows: [] };
@@ -1181,10 +1429,29 @@ function parseSubmittedRow(value: unknown): ImportRow | null {
   };
 }
 
+function parseSubmittedRecommendation(
+  value: unknown
+): SubmittedPairRecommendation | null {
+  if (!isRecord(value)) return null;
+  if (value.confidence !== "auto_safe") return null;
+  if (value.decision !== "keep_left" && value.decision !== "keep_right") return null;
+  if (value.basis !== "more_complete" && value.basis !== "equivalent") return null;
+  return {
+    decision: value.decision,
+    basis: value.basis,
+    confidence: "auto_safe",
+  };
+}
+
 export function parseManualResolutionEnvelope(
   payloadJson: string
 ):
-  | { ok: true; rows: ImportRow[]; decisions: ManualResolutionDecisions }
+  | {
+      ok: true;
+      rows: ImportRow[];
+      decisions: ManualResolutionDecisions;
+      recommendations: Record<string, SubmittedPairRecommendation>;
+    }
   | { ok: false; message: string } {
   let parsed: unknown;
   try {
@@ -1272,5 +1539,21 @@ export function parseManualResolutionEnvelope(
     decisions.rows[id] = parsedDecision;
   }
 
-  return { ok: true, rows, decisions };
+  const recommendations: Record<string, SubmittedPairRecommendation> = {};
+  if (parsed.recommendations != null && !isRecord(parsed.recommendations)) {
+    return { ok: false, message: "Invalid import payload." };
+  }
+  for (const [id, recommendation] of Object.entries(parsed.recommendations ?? {})) {
+    const parsedRecommendation = parseSubmittedRecommendation(recommendation);
+    if (!parsedRecommendation) {
+      return {
+        ok: false,
+        message:
+          "Rejected manipulated import state: duplicate recommendation does not match server evidence.",
+      };
+    }
+    recommendations[id] = parsedRecommendation;
+  }
+
+  return { ok: true, rows, decisions, recommendations };
 }

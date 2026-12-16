@@ -251,6 +251,7 @@ export async function runMemberImportDryRun(
     rows: envelope.rows,
     decisions: envelope.decisions,
     existingMembers: existing,
+    recommendations: envelope.recommendations,
   });
   if (!resolved.assessment.admitPayload) {
     console.info("[members-import] manual resolution refused", {
@@ -422,6 +423,7 @@ export async function runMemberImportLive(
     rows: envelope.rows,
     decisions: envelope.decisions,
     existingMembers: loaded.members,
+    recommendations: envelope.recommendations,
   });
   if (!resolved.assessment.admitPayload) {
     return {

@@ -10,7 +10,9 @@ import {
 } from "@/app/dashboard/_components/ModuleShell";
 import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
 import {
+  applySafeDuplicateRecommendations,
   assessManualResolution,
+  isApplicableAutoSafePair,
   withPairDecision,
   type ManualResolutionDecisions,
   type NonMemberNote,
@@ -124,6 +126,33 @@ export function ImportManualResolutionStep({
     onDecisionsChange(withPairDecision(decisions, pair, decision));
   }
 
+  const autoSafePairs = assessment.pairs.filter(
+    (pair) => pair.confidence === "auto_safe"
+  );
+  const stillOpen = (pair: WithinFilePair) => {
+    const decision = decisions.pairs[pair.id];
+    return (
+      decision !== "keep_left" &&
+      decision !== "keep_right" &&
+      decision !== "exclude_both"
+    );
+  };
+  const unresolvedAutoSafe = autoSafePairs.filter((pair) =>
+    isApplicableAutoSafePair(pair, decisions)
+  ).length;
+  const ownerReviewRemaining = assessment.pairs.filter(
+    (pair) => pair.confidence === "owner_review" && stillOpen(pair)
+  ).length;
+  const manualRequiredRemaining = assessment.pairs.filter(
+    (pair) => pair.confidence === "manual_required" && stillOpen(pair)
+  ).length;
+
+  function applySafe() {
+    onDecisionsChange(
+      applySafeDuplicateRecommendations(rows, decisions, existingMembers)
+    );
+  }
+
   function chooseStatus(rowNumber: number, status: OwnerRowStatus) {
     const key = String(rowNumber);
     const previous = decisions.rows[key];
@@ -188,9 +217,40 @@ export function ImportManualResolutionStep({
           <p className="mt-1 text-sm leading-6 text-content-subtle">
             {assessment.pairs.length === 0
               ? "No within-file duplicate pairs."
-              : `${assessment.pairs.length} pairs. A recommendation is a hint only — choose an action before confirm. Both rows of a pair cannot be imported.`}
+              : `${assessment.pairs.length} pairs. AUTO-SAFE is a recommendation until you accept it. Both rows of a pair cannot be imported.`}
           </p>
         </div>
+        <ModuleInset>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <p>
+              <span className="font-semibold text-heading">{autoSafePairs.length}</span>{" "}
+              AUTO-SAFE
+            </p>
+            <p>
+              <span className="font-semibold text-heading">{ownerReviewRemaining}</span>{" "}
+              remaining for owner review
+            </p>
+            <p>
+              <span className="font-semibold text-heading">{manualRequiredRemaining}</span>{" "}
+              manual required
+            </p>
+          </div>
+          <p className="mt-3 text-sm leading-6 text-content-subtle">
+            Apply safe recommendations fills only unresolved AUTO-SAFE pairs.
+            Owner review and manual required pairs stay for you. You can change
+            any applied keeper before confirm. There is no bulk action for
+            manual required pairs.
+          </p>
+          <button
+            type="button"
+            className={`${ui.btnSecondary} mt-3`}
+            disabled={unresolvedAutoSafe === 0}
+            onClick={applySafe}
+          >
+            Apply safe recommendations
+            {unresolvedAutoSafe > 0 ? ` (${unresolvedAutoSafe})` : ""}
+          </button>
+        </ModuleInset>
         {assessment.pairs.map((pair) => {
           const left = rowByNumber.get(pair.leftRowNumber);
           const right = rowByNumber.get(pair.rightRowNumber);
@@ -462,6 +522,24 @@ function ResolutionCounts({ counts }: { counts: ResolutionCounts }) {
   );
 }
 
+function confidenceCopy(pair: WithinFilePair): string {
+  if (pair.confidence === "auto_safe" && pair.recommendation) {
+    const row =
+      pair.recommendation.decision === "keep_left"
+        ? pair.leftRowNumber
+        : pair.rightRowNumber;
+    const basis =
+      pair.recommendation.basis === "more_complete"
+        ? "more complete source row"
+        : "equivalent source rows";
+    return `AUTO-SAFE: keep row ${row} (${basis}). Not applied until you accept it.`;
+  }
+  if (pair.confidence === "owner_review") {
+    return "Owner review. Likely the same member, but a difference needs your decision. Not safe to apply in bulk.";
+  }
+  return "Manual required. Conflicting or insufficient identity. Choose a keeper, exclude both, or leave it for review.";
+}
+
 function PairCard({
   pair,
   left,
@@ -502,20 +580,7 @@ function PairCard({
               : "Within-file duplicate"}
           </p>
         </div>
-        {pair.recommendation == null ? (
-          <p className="text-sm font-semibold text-heading">Needs manual review</p>
-        ) : (
-          <p className="text-sm text-content-muted">
-            Recommendation:{" "}
-            {pair.recommendation.decision === "keep_left"
-              ? `keep row ${pair.leftRowNumber}`
-              : `keep row ${pair.rightRowNumber}`}{" "}
-            ({pair.recommendation.basis === "more_complete"
-              ? "more complete source row"
-              : "equivalent source rows"}
-            ). Not applied until you choose it.
-          </p>
-        )}
+        <p className="text-sm text-content-muted">{confidenceCopy(pair)}</p>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <PairSide row={left} />

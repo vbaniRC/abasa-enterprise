@@ -28,7 +28,7 @@ export default async function MembersImportPage() {
       }
     >
       <ModuleAlert tone="warning">
-        Production writes are disabled for Import 1.0 development. Dry-run only.
+        Members Import 1.7. Production writes are disabled. Dry-run only.
       </ModuleAlert>
 
       <MembersCard

@@ -29,7 +29,7 @@ pass("page is a server shell with dry-run banner and ImportWizard", () => {
   assert.doesNotMatch(page, /requireMembersUser/);
   assert.match(
     page,
-    /Production writes are disabled for Import 1\.0 development\. Dry-run only\./
+    /Members Import 1\.7\. Production writes are disabled\. Dry-run only\./
   );
   assert.match(page, /<ImportWizard/);
   assert.match(
@@ -161,6 +161,10 @@ pass("manual resolution step is owner-controlled and masks contact fields", () =
   assert.match(review, /maskPhone/);
   assert.match(review, /maskEmail/);
   assert.match(review, /review notes only/);
+  assert.match(review, /Apply safe recommendations/);
+  assert.match(review, /isApplicableAutoSafePair/);
+  assert.match(review, /manual required/i);
+  assert.doesNotMatch(review, /Apply manual recommendations/);
   assert.doesNotMatch(review, /\bage\b/i);
   assert.doesNotMatch(review, /clanovi|\.xlsx/i);
 });
@@ -191,11 +195,13 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   assert.match(confirm, /selectedCount/);
   assert.match(confirm, /summary\.totalRows/);
   assert.match(confirm, /summary\.newCandidates/);
+  assert.match(confirm, /Pre-resolution New candidates/);
+  assert.match(confirm, /wouldCreateMembers/);
+  assert.doesNotMatch(confirm, /summary\.wouldCreateMembers/);
   assert.match(confirm, /summary\.exactMatches/);
   assert.match(confirm, /summary\.possibleDuplicates/);
   assert.match(confirm, /summary\.invalidRows/);
   assert.match(confirm, /summary\.parentReviewRows/);
-  assert.match(confirm, /summary\.wouldCreateMembers/);
   assert.match(confirm, /Would create members/);
   assert.match(confirm, /Included New candidates/);
   assert.match(confirm, /Included resolved duplicate keepers/);
@@ -236,6 +242,16 @@ pass("result shows simulated labeling and never IMPORTED when not persisted", ()
   assert.match(result, /Download execution report/);
   assert.match(result, /never labeled as actually imported/i);
   assert.match(result, /Back to members/);
+  assert.match(result, /Back to manual resolution/);
+  assert.match(wizard, /onBackToResolution/);
+  // Back from Confirm or Result only changes the step. Decisions stay in
+  // wizard React state. A new file, a rebuilt preview, and Start over clear
+  // them. Refresh and leaving the page drop that state; persisting it would
+  // be a separate change.
+  assert.match(wizard, /onBack=\{\(\) => setStep\("review"\)\}/);
+  assert.match(wizard, /onBackToResolution=\{\(\) => setStep\("review"\)\}/);
+  assert.match(wizard, /finalMemberCandidateCount/);
+  assert.doesNotMatch(wizard, /localStorage|sessionStorage/);
 });
 
 pass("wizard wires execution report download on result step", () => {
