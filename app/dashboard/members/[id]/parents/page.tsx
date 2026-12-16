@@ -50,7 +50,18 @@ export default async function MemberParentsPage({ params }: PageProps) {
       backHref={`/dashboard/members/${result.member.id}`}
     >
       <MemberParentsPanel
-        key={result.parents.map((parent) => parent.parentId).join("-")}
+        key={result.parents
+          .map((parent) =>
+            [
+              parent.parentId,
+              parent.firstName,
+              parent.lastName,
+              parent.email,
+              parent.phone,
+              parent.relation,
+            ].join(":")
+          )
+          .join("|")}
         memberId={result.member.id}
         memberName={memberName}
         initialParents={result.parents}

@@ -96,6 +96,17 @@ pass("22. parent update does not include club_id or member writes", () => {
   assert.doesNotMatch(body, /club_id:/);
   assert.doesNotMatch(body, /\.from\("members"\)/);
   assert.match(body, /\.eq\("club_id", contact\.contact\.clubId\)/);
+  assert.match(body, /revalidateParent\(parsedId, linkedMemberIds\)/);
+});
+
+pass("detail and directory show club and load errors instead of hiding them", () => {
+  const detail = read("app/dashboard/parents/[id]/page.tsx");
+  const directory = read("app/dashboard/parents/page.tsx");
+  const forms = read("app/dashboard/members/_components/AddMemberParentForms.tsx");
+  assert.match(detail, /Parent not found/);
+  assert.match(detail, /loaded\.message/);
+  assert.match(directory, /directory\.message/);
+  assert.match(forms, /searchGeneration/);
 });
 
 pass("23. unlink deletes the link only", () => {

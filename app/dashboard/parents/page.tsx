@@ -24,7 +24,11 @@ export default async function ParentsPage({ searchParams }: PageProps) {
     >
       {isFailure(directory) ? (
         <ModuleCard title="Parent management">
-          <p className="text-content-muted">{PARENT_MANAGEMENT_PREPARED_MESSAGE}</p>
+          <p className="text-content-muted">
+            {directory.message === PARENT_MANAGEMENT_PREPARED_MESSAGE
+              ? PARENT_MANAGEMENT_PREPARED_MESSAGE
+              : directory.message}
+          </p>
         </ModuleCard>
       ) : (
         <ModuleCard title="Directory">

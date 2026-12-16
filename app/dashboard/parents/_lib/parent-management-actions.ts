@@ -62,15 +62,43 @@ function parseParentId(value: number | string) {
   return parsed;
 }
 
-function revalidateParent(parentId: number, memberId?: number) {
+function revalidateParent(parentId: number, memberIds: number[] = []) {
   revalidatePath("/dashboard/parents");
   revalidatePath(`/dashboard/parents/${parentId}`);
   revalidatePath(`/dashboard/parents/${parentId}/children`);
 
-  if (memberId) {
+  for (const memberId of memberIds) {
     revalidatePath(`/dashboard/members/${memberId}`);
     revalidatePath(`/dashboard/members/${memberId}/parents`);
   }
+}
+
+async function linkedMemberIdsInClub(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string,
+  parentId: number
+) {
+  const { data: links, error } = await supabase
+    .from("members_parents")
+    .select("member_id")
+    .eq("parent_id", parentId);
+
+  if (error || !links || links.length === 0) {
+    return [];
+  }
+
+  const memberIds = Array.from(new Set(links.map((link) => link.member_id)));
+  const { data: members, error: memberError } = await supabase
+    .from("members")
+    .select("id")
+    .eq("club_id", clubId)
+    .in("id", memberIds);
+
+  if (memberError || !members) {
+    return [];
+  }
+
+  return members.map((member) => member.id);
 }
 
 async function managerClub() {
@@ -407,7 +435,12 @@ export async function updateParentContact(input: {
     return { ok: false, message: "Parent not found." };
   }
 
-  revalidateParent(parsedId);
+  const linkedMemberIds = await linkedMemberIdsInClub(
+    supabase,
+    contact.contact.clubId,
+    parsedId
+  );
+  revalidateParent(parsedId, linkedMemberIds);
 
   return { ok: true, message: "Parent updated." };
 }

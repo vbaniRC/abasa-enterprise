@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { linkMemberParent } from "@/app/dashboard/members/_lib/member-parents-actions";
@@ -41,45 +41,57 @@ export function AddMemberParentForms({
     }>
   >([]);
   const [message, setMessage] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSearching, setIsSearching] = useState(false);
+  const [isLinking, setIsLinking] = useState(false);
+  const searchGeneration = useRef(0);
   const router = useRouter();
 
   function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!canSearch || isPending) {
+    if (!canSearch) {
       return;
     }
 
-    startTransition(() => {
-      void searchClubParents(query).then((result) => {
-        if (isFailure(result)) {
-          setResults([]);
-          setMessage(result.message);
-          return;
-        }
+    const generation = searchGeneration.current + 1;
+    searchGeneration.current = generation;
+    const term = query;
+    setIsSearching(true);
 
-        setResults(result.parents);
-        setMessage(
-          result.parents.length === 0 ? "No matching parents in this club." : null
-        );
-      });
+    void searchClubParents(term).then((result) => {
+      if (generation !== searchGeneration.current) {
+        return;
+      }
+
+      setIsSearching(false);
+
+      if (isFailure(result)) {
+        setResults([]);
+        setMessage(result.message);
+        return;
+      }
+
+      setResults(result.parents);
+      setMessage(
+        result.parents.length === 0 ? "No matching parents in this club." : null
+      );
     });
   }
 
   function link(parentId: number) {
-    if (!canWrite || isPending) {
+    if (!canWrite || isLinking) {
       return;
     }
 
-    startTransition(() => {
-      void linkMemberParent(memberId, parentId, relation).then((result) => {
-        setMessage(result.message);
+    setIsLinking(true);
 
-        if (result.ok) {
-          router.refresh();
-        }
-      });
+    void linkMemberParent(memberId, parentId, relation).then((result) => {
+      setIsLinking(false);
+      setMessage(result.message);
+
+      if (result.ok) {
+        router.refresh();
+      }
     });
   }
 
@@ -105,7 +117,7 @@ export function AddMemberParentForms({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className={ui.input}
-              disabled={!canSearch || isPending}
+              disabled={!canSearch || isSearching}
               autoComplete="off"
             />
           </div>
@@ -118,7 +130,7 @@ export function AddMemberParentForms({
               value={relation}
               onChange={(event) => setRelation(event.target.value as ParentRelation)}
               className={ui.input}
-              disabled={!canWrite || isPending}
+              disabled={!canWrite || isLinking}
             >
               {PARENT_RELATION_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -130,7 +142,7 @@ export function AddMemberParentForms({
           <button
             type="submit"
             className={ui.btnSecondary}
-            disabled={!canSearch || isPending}
+            disabled={!canSearch || isSearching}
           >
             Search
           </button>
@@ -150,7 +162,7 @@ export function AddMemberParentForms({
               <button
                 type="button"
                 className={ui.btnPrimary}
-                disabled={!canWrite || isPending}
+                disabled={!canWrite || isLinking}
                 onClick={() => link(parent.id)}
               >
                 Link

@@ -34,26 +34,26 @@ export default async function EditParentPage({ params }: PageProps) {
   ]);
 
   if (isFailure(loaded)) {
-    if (
-      loaded.message === PARENT_MANAGEMENT_PREPARED_MESSAGE ||
-      loaded.message === "Unable to load parent." ||
-      loaded.message === "Unable to load linked members."
-    ) {
-      return (
-        <ModuleShell
-          eyebrow="Parents"
-          title="Parent"
-          description="Parent contact details for this club."
-          backHref="/dashboard/parents"
-        >
-          <ModuleCard title="Parent management">
-            <p className="text-content-muted">{loaded.message}</p>
-          </ModuleCard>
-        </ModuleShell>
-      );
+    if (loaded.message === "Parent not found.") {
+      notFound();
     }
 
-    notFound();
+    return (
+      <ModuleShell
+        eyebrow="Parents"
+        title="Parent"
+        description="Parent contact details for this club."
+        backHref="/dashboard/parents"
+      >
+        <ModuleCard title="Parent management">
+          <p className="text-content-muted">
+            {loaded.message === PARENT_MANAGEMENT_PREPARED_MESSAGE
+              ? PARENT_MANAGEMENT_PREPARED_MESSAGE
+              : loaded.message}
+          </p>
+        </ModuleCard>
+      </ModuleShell>
+    );
   }
 
   const parent = loaded.parent;
