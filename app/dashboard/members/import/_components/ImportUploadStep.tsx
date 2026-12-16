@@ -37,8 +37,8 @@ export function ImportUploadStep({
         <p className={ui.kicker}>Step 1</p>
         <h3 className="mt-2 text-xl font-semibold text-heading">Upload file</h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Choose a CSV roster export. XLSX support wires in with the parse
-          module; CSV works for Import 1.0 UI dry-runs.
+          Choose a CSV or XLSX roster. Members Import 1.7 runs a dry-run until
+          production writes are enabled.
         </p>
       </div>
 

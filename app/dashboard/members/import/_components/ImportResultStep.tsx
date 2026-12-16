@@ -10,6 +10,8 @@ type RowStatus = ImportExecutionResult["rowResults"][number]["status"];
 type ImportResultStepProps = {
   result: ImportExecutionResult;
   onStartOver: () => void;
+  /** Returns to manual resolution without clearing wizard-session decisions. */
+  onBackToResolution?: () => void;
   /**
    * Agent 5 / download wiring: when omitted, the execution report control stays hidden.
    */
@@ -45,6 +47,7 @@ export function executionStatusLabel(
 export function ImportResultStep({
   result,
   onStartOver,
+  onBackToResolution,
   onDownloadExecutionReport,
 }: ImportResultStepProps) {
   const simulated = result.persisted !== true;
@@ -143,9 +146,20 @@ export function ImportResultStep({
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-        <button type="button" className={ui.btnSecondary} onClick={onStartOver}>
-          Start over
-        </button>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          {onBackToResolution ? (
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              onClick={onBackToResolution}
+            >
+              Back to manual resolution
+            </button>
+          ) : null}
+          <button type="button" className={ui.btnSecondary} onClick={onStartOver}>
+            Start over
+          </button>
+        </div>
         <Link href="/dashboard/members" className={ui.btnPrimary}>
           Back to members
         </Link>

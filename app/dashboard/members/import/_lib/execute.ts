@@ -87,7 +87,7 @@ const PRODUCTION_WRITES_DISABLED =
   "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false).";
 
 const PARENTS_NOT_INSERTED =
-  "Parent rows are not inserted in Import 1.4; parent linking stays deferred.";
+  "Parent rows are not inserted in Members Import 1.7; parent linking stays deferred.";
 
 const UPDATE_EXISTING_UNAVAILABLE =
   "Update-existing is unavailable in this milestone.";
