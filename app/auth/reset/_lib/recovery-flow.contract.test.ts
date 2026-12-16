@@ -82,10 +82,10 @@ pass("branded recovery: server verifyOtp type=recovery + grant", () => {
 });
 
 pass("branded recovery: failed verify contains only when grant was present", () => {
-  assert.match(recoveryServer, /containExistingRecoveryOrClearGrant/);
+  assert.match(recoveryServer, /containExistingRecoveryGrant/);
   assert.match(recoveryServer, /hadRecoveryGrant/);
   const helperStart = recoveryServer.indexOf(
-    "async function containExistingRecoveryOrClearGrant"
+    "async function containExistingRecoveryGrant"
   );
   assert.ok(helperStart >= 0);
   const helper = recoveryServer.slice(
@@ -95,9 +95,10 @@ pass("branded recovery: failed verify contains only when grant was present", () 
       helperStart
     )
   );
-  assert.match(helper, /if \(hadRecoveryGrant\)/);
+  assert.match(helper, /if \(!hadRecoveryGrant\)/);
   assert.match(helper, /endRecoverySessionWithContainment/);
-  assert.match(helper, /clearRecoveryAuthCookie/);
+  // Must not clear grant on the no-prior-grant path (concurrent mint race).
+  assert.doesNotMatch(helper, /clearRecoveryAuthCookie/);
 });
 
 pass("branded recovery bootstrap prefers token_hash and strips secrets", () => {

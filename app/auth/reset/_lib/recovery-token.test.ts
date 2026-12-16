@@ -177,11 +177,22 @@ describe("source safeguards (no token logging / signup isolation)", () => {
   });
 
   it("failed branded verify contains only prior recovery grants", () => {
-    assert.match(recoveryServer, /containExistingRecoveryOrClearGrant/);
+    assert.match(recoveryServer, /containExistingRecoveryGrant/);
     assert.match(
       recoveryServer,
-      /hadRecoveryGrant[\s\S]*containExistingRecoveryOrClearGrant/
+      /hadRecoveryGrant[\s\S]*containExistingRecoveryGrant/
     );
+    const helperStart = recoveryServer.indexOf(
+      "async function containExistingRecoveryGrant"
+    );
+    const helper = recoveryServer.slice(
+      helperStart,
+      recoveryServer.indexOf(
+        "export async function consumeRecoveryTokenHash",
+        helperStart
+      )
+    );
+    assert.doesNotMatch(helper, /clearRecoveryAuthCookie/);
   });
 
   it("does not log token_hash", () => {

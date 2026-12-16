@@ -289,19 +289,21 @@ export type ConsumeRecoveryTokenHashResult =
  * server-requested OTP type + verified session_id binding.
  */
 /**
- * On branded-verify failure: if a recovery grant was already present, end the
- * recovery session with full containment. Otherwise leave ordinary logins alone
- * and only clear any grant cookie residue.
+ * On branded-verify failure before a grant is minted:
+ * - If a recovery grant was already present, end that recovery session with
+ *   full containment (do not leave an ungated recovery login).
+ * - If no prior grant, leave cookies alone. Clearing `abasa_pw_recovery` here
+ *   can race with a concurrent successful verify that just minted the grant;
+ *   ordinary logins must also stay intact.
  */
-async function containExistingRecoveryOrClearGrant(
+async function containExistingRecoveryGrant(
   supabase: ReturnType<typeof createAuthServerClient>,
   hadRecoveryGrant: boolean
 ): Promise<void> {
-  if (hadRecoveryGrant) {
-    await endRecoverySessionWithContainment(supabase);
+  if (!hadRecoveryGrant) {
     return;
   }
-  clearRecoveryAuthCookie();
+  await endRecoverySessionWithContainment(supabase);
 }
 
 export async function consumeRecoveryTokenHash(
@@ -320,7 +322,7 @@ export async function consumeRecoveryTokenHash(
   const signingSecret = getRecoverySigningSecretOrNull();
   if (!signingSecret) {
     // Mirror getPasswordRecoveryStatus: only tear down when a grant was present.
-    await containExistingRecoveryOrClearGrant(supabase, hadRecoveryGrant);
+    await containExistingRecoveryGrant(supabase, hadRecoveryGrant);
     return {
       ok: false,
       message:
@@ -334,9 +336,9 @@ export async function consumeRecoveryTokenHash(
   });
 
   if (error || !data?.session || !data?.user) {
-    // Failed verify must not clear only the grant while leaving a prior
-    // recovery session uncontained — but must not sign out ordinary logins.
-    await containExistingRecoveryOrClearGrant(supabase, hadRecoveryGrant);
+    // Prior grant → contain. No prior grant → do not touch cookies (avoids
+    // wiping a concurrently minted grant and avoids signing out ordinary logins).
+    await containExistingRecoveryGrant(supabase, hadRecoveryGrant);
     return {
       ok: false,
       message: mapRecoveryVerifyOtpError(error?.message),
