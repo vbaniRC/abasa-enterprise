@@ -1,194 +1,101 @@
-"use client";
-
-import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { createClient } from "@/utils/supabase/client";
-import {
-  ModuleAlert,
-  ModuleCard,
-  ModuleShell,
-  ui,
-} from "@/app/dashboard/_components/ModuleShell";
 
-type CoachListRow = {
-  id: string;
-  first_name: string;
-  last_name: string;
-  email: string;
-  phone: string | null;
-  active: boolean;
-  cijena_po_satu: number | null;
-  created_at: string | null;
-  club_id: string;
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { listCoachContacts } from "@/app/dashboard/coaches/_lib/coach-management-actions";
+import { COACH_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/coaches/_lib/coach-management-gate";
+import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type PageProps = {
+  searchParams?: { q?: string };
 };
 
-const COACH_LIST_SELECT =
-  "id, first_name, last_name, email, phone, active, cijena_po_satu, created_at, club_id";
-
-export default function CoachesPage() {
-  const supabase = useMemo(() => createClient(), []);
-  const [coaches, setCoaches] = useState<CoachListRow[]>([]);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function run() {
-      setLoading(true);
-      setLoadError(null);
-
-      const { data, error } = await supabase
-        .from("coaches")
-        .select(COACH_LIST_SELECT)
-        .order("created_at", { ascending: false });
-
-      if (cancelled) {
-        return;
-      }
-
-      if (error) {
-        setCoaches([]);
-        setLoadError("Unable to load coaches. Please try again.");
-        setLoading(false);
-        return;
-      }
-
-      setCoaches((data as CoachListRow[] | null) ?? []);
-      setLoading(false);
-    }
-
-    void run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [supabase, reloadToken]);
-
-  const filtered = coaches.filter((c) => {
-    const full = `${c.first_name} ${c.last_name}`.toLowerCase();
-    return full.includes(search.toLowerCase());
-  });
+export default async function CoachesPage({ searchParams }: PageProps) {
+  const query = searchParams?.q ?? "";
+  const directory = await listCoachContacts(query);
 
   return (
     <ModuleShell
       eyebrow="Coaches"
       title="Coaches"
-      description="Search and manage coaching staff records."
-      action={
-        <Link href="/coaches/add" className={ui.btnPrimary}>
+      description="Coach contacts for this club. A contact is not a login account."
+    >
+      <div className="mb-4">
+        <Link href="/dashboard/coaches/new" className={ui.btnPrimary}>
           Add Coach
         </Link>
-      }
-    >
-      <ModuleCard>
-        {loadError ? (
-          <div className="mb-6">
-            <ModuleAlert tone="danger">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p>{loadError}</p>
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  onClick={() => setReloadToken((token) => token + 1)}
-                >
-                  Retry
-                </button>
-              </div>
-            </ModuleAlert>
-          </div>
-        ) : null}
-
-        <input
-          type="text"
-          placeholder="Search coaches..."
-          className={ui.input}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          disabled={loading || Boolean(loadError)}
-        />
-
-        <div className={`mt-6 ${ui.tableWrap}`}>
-          <table className={ui.table}>
-            <thead className={ui.thead}>
-              <tr>
-                <th className={ui.th}>Name</th>
-                <th className={ui.th}>Email</th>
-                <th className={ui.th}>Phone</th>
-                <th className={ui.th}>Hourly Rate</th>
-                <th className={ui.th}>Active</th>
-                <th className={ui.th}>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td
-                    className={`${ui.td} text-center text-content-subtle`}
-                    colSpan={6}
-                  >
-                    Loading coaches...
-                  </td>
-                </tr>
-              ) : null}
-
-              {!loading && loadError ? (
-                <tr>
-                  <td
-                    className={`${ui.td} text-center text-content-subtle`}
-                    colSpan={6}
-                  >
-                    Coach records could not be loaded.
-                  </td>
-                </tr>
-              ) : null}
-
-              {!loading && !loadError
-                ? filtered.map((c) => (
-                    <tr key={c.id} className={ui.tr}>
+      </div>
+      {isFailure(directory) ? (
+        <ModuleCard title="Coach management">
+          <p className="text-content-muted">{directory.message}</p>
+        </ModuleCard>
+      ) : (
+        <ModuleCard title="Directory">
+          <form method="get" className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <label className={ui.label} htmlFor="coach-directory-search">
+                Search by name or email
+              </label>
+              <input
+                id="coach-directory-search"
+                name="q"
+                defaultValue={query}
+                className={ui.input}
+                autoComplete="off"
+              />
+            </div>
+            <button type="submit" className={ui.btnSecondary}>
+              Search
+            </button>
+          </form>
+          {directory.coaches.length === 0 ? (
+            <p className="mt-6 text-sm text-content-subtle">
+              {query.trim()
+                ? "No matching coaches."
+                : "No coaches in this club."}
+            </p>
+          ) : (
+            <div className={`${ui.tableWrap} mt-6`}>
+              <table className={ui.table}>
+                <thead className={ui.thead}>
+                  <tr>
+                    <th className={ui.th}>Name</th>
+                    <th className={ui.th}>Email</th>
+                    <th className={ui.th}>Phone</th>
+                    <th className={ui.th}>Active</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {directory.coaches.map((coach) => (
+                    <tr key={coach.id} className={ui.tr}>
                       <td className={ui.td}>
-                        {c.first_name} {c.last_name}
-                      </td>
-                      <td className={ui.td}>{c.email}</td>
-                      <td className={ui.td}>{c.phone}</td>
-                      <td className={ui.td}>{c.cijena_po_satu || "—"}</td>
-                      <td className={ui.td}>
-                        <span
-                          className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${
-                            c.active
-                              ? "border-success/25 bg-success/10 text-success"
-                              : "border-panel bg-panel-inset text-content-muted"
-                          }`}
+                        <Link
+                          href={`/dashboard/coaches/${coach.id}`}
+                          className={ui.link}
                         >
-                          {c.active ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-                      <td className={ui.td}>
-                        <Link href={`/coaches/${c.id}`} className={ui.link}>
-                          Edit
+                          {coach.firstName} {coach.lastName}
                         </Link>
                       </td>
+                      <td className={ui.td}>{coach.email}</td>
+                      <td className={ui.td}>{coach.phone || "No phone"}</td>
+                      <td className={ui.td}>
+                        {coach.active ? "Active" : "Inactive"}
+                      </td>
                     </tr>
-                  ))
-                : null}
-
-              {!loading && !loadError && filtered.length === 0 ? (
-                <tr>
-                  <td
-                    className={`${ui.td} text-center text-content-subtle`}
-                    colSpan={6}
-                  >
-                    No coaches found.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </ModuleCard>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!directory.canWrite ? (
+            <p className="mt-4 text-sm text-warning">
+              {COACH_MANAGEMENT_PREPARED_MESSAGE}
+            </p>
+          ) : null}
+        </ModuleCard>
+      )}
     </ModuleShell>
   );
 }

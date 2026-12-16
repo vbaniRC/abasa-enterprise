@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+function source(path: string) {
+  return readFileSync(resolve(path), "utf8");
+}
+
+function pass(label: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${label}`);
+}
+
+const actions = source("app/dashboard/coaches/_lib/coach-management-actions.ts");
+const form = source("app/dashboard/coaches/_components/CoachContactForm.tsx");
+const listPage = source("app/dashboard/coaches/page.tsx");
+const editPage = source("app/dashboard/coaches/[id]/page.tsx");
+const newPage = source("app/dashboard/coaches/new/page.tsx");
+const gate = source("app/dashboard/coaches/_lib/coach-management-gate.ts");
+const schema = source("app/dashboard/coaches/_lib/coach-schema.ts");
+const layout = source("app/dashboard/coaches/layout.tsx");
+
+pass("mutations check the gate before a write", () => {
+  const createAt = actions.indexOf("export async function createCoachContact");
+  const updateAt = actions.indexOf("export async function updateCoachContact");
+  assert.ok(createAt > 0);
+  assert.ok(updateAt > createAt);
+  const createBody = actions.slice(createAt, updateAt);
+  const updateBody = actions.slice(updateAt);
+  for (const body of [createBody, updateBody]) {
+    const gateAt = body.indexOf("rejectClosedWrites");
+    const writeAt = Math.min(
+      ...[".insert(", ".update("]
+        .map((token) => body.indexOf(token))
+        .filter((index) => index >= 0)
+    );
+    assert.ok(gateAt >= 0);
+    assert.ok(writeAt > gateAt);
+  }
+});
+
+pass("writes use the session club and never client identity fields", () => {
+  assert.match(actions, /requireClubManager/);
+  assert.match(actions, /\.eq\("club_id", access\.clubId\)/);
+  assert.doesNotMatch(actions, /input\.clientClubId|input\.profileId|body\.club_id/);
+  assert.doesNotMatch(form, /name="clubId"|name="profileId"|name="club_id"|name="profile_id"/);
+});
+
+pass("save stays hidden while the gate is closed", () => {
+  assert.match(form, /canWrite \?/);
+  assert.match(form, /COACH_MANAGEMENT_PREPARED_MESSAGE/);
+  assert.match(
+    gate,
+    /Coach management is being prepared and is not yet available\./
+  );
+  assert.match(listPage, /COACH_MANAGEMENT_PREPARED_MESSAGE/);
+  assert.match(gate, /=== "true"/);
+  assert.doesNotMatch(newPage, /process\.env\.COACH_MANAGEMENT_WRITES_ENABLED/);
+  assert.doesNotMatch(editPage, /process\.env\.COACH_MANAGEMENT_WRITES_ENABLED/);
+});
+
+pass("contact writes do not call coach auth routes", () => {
+  assert.doesNotMatch(actions, /create-coach|createUser|auth\.admin|from\("profiles"\)/);
+  assert.doesNotMatch(form, /\/api\/users\/create/);
+  const clubActions = source("app/dashboard/club/_lib/actions.ts");
+  assert.match(clubActions, /export async function addCoachAction/);
+  assert.doesNotMatch(clubActions, /coach-management-actions/);
+});
+
+pass("schema probe does not treat the repository as production RLS", () => {
+  assert.match(schema, /policyCatalog: null/);
+  assert.doesNotMatch(schema, /from\("coaches"\)|pg_policies|schema\.sql/);
+});
+
+pass("directory is club scoped and omits payroll fields", () => {
+  assert.match(actions, /id, club_id, first_name, last_name, email, phone, active/);
+  assert.doesNotMatch(actions, /\boib\b|\biban\b|cijena_po_satu/);
+  assert.match(actions, /coachesVisibleToClub/);
+  assert.match(layout, /ManagerOnlyGate/);
+  assert.doesNotMatch(listPage, /SERVICE_ROLE|createClient/);
+  assert.doesNotMatch(editPage, /\.update\(/);
+});
+
+pass("existing auth and session files are not the contact writer", () => {
+  const createCoach = source("app/api/users/create-coach/route.ts");
+  assert.match(createCoach, /createUser/);
+  assert.doesNotMatch(createCoach, /coach-management-actions/);
+  const coachGate = source("app/dashboard/_lib/coach-gate.ts");
+  assert.match(coachGate, /access\.canManageClub/);
+});
+
+console.log("Coach management security contract complete.");
