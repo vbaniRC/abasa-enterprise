@@ -1,0 +1,1082 @@
+/**
+ * Members Import 1.7 — manual resolution of within-file duplicate pairs
+ * and owner-marked non-members.
+ *
+ * Fail-closed:
+ * - Verified New candidates stay eligible under isMemberImportRowEligible.
+ * - Possible matches, confirmed matches, and invalid rows stay out until
+ *   (and unless) a within-file pair keeper is explicitly chosen.
+ * - A recommendation is never applied by itself. Confirm stays blocked until
+ *   every pair has keep-left, keep-right, or exclude-both.
+ * - Role labels (coach, staff, administrator, former member, other) are
+ *   stored only when the owner sends them. Never infer a role from a date
+ *   of birth, name, email, parent text, or any other personal field.
+ *
+ * Decisions live in the wizard session. This module does not write members,
+ * parents, profiles, or Auth users.
+ */
+
+import {
+  classifyImportRows,
+  normalizeDob,
+  normalizeEmail,
+  normalizeExternalCode,
+  normalizePhone,
+  type DuplicateClassification,
+  type ExistingMemberCandidate,
+} from "./duplicates";
+import {
+  classifyEmailDispositions,
+  emailDispositionIssues,
+  toRowEmailDisposition,
+} from "./email-disposition";
+import {
+  legacyTokensToReasonCodes,
+  matchSourceKind,
+  matchingRowNumberFromReasons,
+} from "./match-evidence";
+import { planParentImport } from "./parents";
+import { isMemberImportRowEligible } from "./selection";
+import { validateOib } from "./oib";
+import type {
+  ImportRow,
+  MappedImportValues,
+  ParentLinkPlanStatus,
+  ValidationIssue,
+} from "./types";
+import { validateMappedRow } from "./validate";
+
+export const MANUAL_RESOLUTION_VERSION = 1 as const;
+
+export type OwnerRowStatus =
+  | "include_as_member"
+  | "exclude_non_member"
+  | "exclude_as_duplicate"
+  | "needs_manual_review";
+
+/** Review metadata only. Never a reason to create a coach, profile, or Auth row. */
+export type NonMemberNote =
+  | "coach"
+  | "staff"
+  | "administrator"
+  | "former_member"
+  | "other_non_member";
+
+export type PairDecision =
+  | "keep_left"
+  | "keep_right"
+  | "exclude_both"
+  | "needs_manual_review";
+
+export type ClusterDecision = "exclude_all" | "needs_manual_review";
+
+export type OwnerRowDecision = {
+  status: OwnerRowStatus;
+  note: NonMemberNote | null;
+};
+
+export type ManualResolutionDecisions = {
+  pairs: Record<string, PairDecision>;
+  clusters: Record<string, ClusterDecision>;
+  rows: Record<string, OwnerRowDecision>;
+};
+
+export type PairRecommendation = {
+  decision: "keep_left" | "keep_right";
+  basis: "more_complete" | "equivalent";
+};
+
+export type WithinFilePair = {
+  id: string;
+  leftRowNumber: number;
+  rightRowNumber: number;
+  /** Stable labels such as "Same OIB". No personal values. */
+  matchLabels: string[];
+  /**
+   * Set only when one side is a field-superset of the other, or the compared
+   * fields are equal. Conflicting non-empty fields leave this null.
+   * The UI must not apply it without an explicit owner action.
+   */
+  recommendation: PairRecommendation | null;
+};
+
+export type WithinFileCluster = {
+  id: string;
+  rowNumbers: number[];
+};
+
+export type ResolutionCounts = {
+  includedNewCandidates: number;
+  includedResolvedDuplicateKeepers: number;
+  excludedDuplicateRows: number;
+  excludedNonMemberRows: number;
+  needsManualReview: number;
+  invalid: number;
+  finalMemberCandidateCount: number;
+  /** Confirmed existing-member matches. Always excluded. */
+  excludedConfirmedMatches: number;
+  /** Club possible matches and identity conflicts that are not pair keepers. */
+  excludedUnresolvedMatches: number;
+};
+
+export type RowResolutionOutcome =
+  | "included_new"
+  | "included_keeper"
+  | "excluded_duplicate"
+  | "excluded_non_member"
+  | "needs_manual_review"
+  | "invalid"
+  | "excluded_confirmed"
+  | "excluded_possible"
+  | "unselected_new";
+
+export type ManualResolutionAssessment = {
+  /** False when the client contradicted the server classification. */
+  rejected: boolean;
+  /** True when the owner still owes a pair or row decision. */
+  confirmBlocked: boolean;
+  /** True only when a persistence payload may be assembled. */
+  admitPayload: boolean;
+  publicMessage: string;
+  blockReasons: string[];
+  rejectionReasons: string[];
+  counts: ResolutionCounts;
+  pairs: WithinFilePair[];
+  clusters: WithinFileCluster[];
+  /** Empty unless admitPayload is true. */
+  admittedRowNumbers: number[];
+  outcomes: Array<{ rowNumber: number; outcome: RowResolutionOutcome }>;
+};
+
+const OWNER_ROW_STATUSES = new Set<OwnerRowStatus>([
+  "include_as_member",
+  "exclude_non_member",
+  "exclude_as_duplicate",
+  "needs_manual_review",
+]);
+
+const NON_MEMBER_NOTES = new Set<NonMemberNote>([
+  "coach",
+  "staff",
+  "administrator",
+  "former_member",
+  "other_non_member",
+]);
+
+const PAIR_DECISIONS = new Set<PairDecision>([
+  "keep_left",
+  "keep_right",
+  "exclude_both",
+  "needs_manual_review",
+]);
+
+const CLUSTER_DECISIONS = new Set<ClusterDecision>([
+  "exclude_all",
+  "needs_manual_review",
+]);
+
+const PARENT_WRITE_STATUSES = new Set<ParentLinkPlanStatus>([
+  "link_existing",
+  "create_candidate",
+]);
+
+const EMPTY_COUNTS: ResolutionCounts = {
+  includedNewCandidates: 0,
+  includedResolvedDuplicateKeepers: 0,
+  excludedDuplicateRows: 0,
+  excludedNonMemberRows: 0,
+  needsManualReview: 0,
+  invalid: 0,
+  finalMemberCandidateCount: 0,
+  excludedConfirmedMatches: 0,
+  excludedUnresolvedMatches: 0,
+};
+
+export function emptyManualResolutionDecisions(): ManualResolutionDecisions {
+  return { pairs: {}, clusters: {}, rows: {} };
+}
+
+export function withPairDecision(
+  decisions: ManualResolutionDecisions,
+  pair: Pick<WithinFilePair, "id" | "leftRowNumber" | "rightRowNumber">,
+  decision: PairDecision
+): ManualResolutionDecisions {
+  const rows = { ...decisions.rows };
+  const clearInclude = (rowNumber: number) => {
+    const key = String(rowNumber);
+    const current = rows[key];
+    if (current?.status === "include_as_member") {
+      delete rows[key];
+    }
+  };
+  if (decision === "keep_left") clearInclude(pair.rightRowNumber);
+  else if (decision === "keep_right") clearInclude(pair.leftRowNumber);
+  else {
+    clearInclude(pair.leftRowNumber);
+    clearInclude(pair.rightRowNumber);
+  }
+  return {
+    ...decisions,
+    pairs: { ...decisions.pairs, [pair.id]: decision },
+    rows,
+  };
+}
+
+type Compared = "both_empty" | "left_only" | "right_only" | "equal" | "conflict";
+
+function blankToNull(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function fold(value: string | null | undefined): string | null {
+  const trimmed = blankToNull(value);
+  return trimmed ? trimmed.toLocaleLowerCase("hr") : null;
+}
+
+function compareValues(left: string | null, right: string | null): Compared {
+  if (left == null && right == null) return "both_empty";
+  if (left == null) return "right_only";
+  if (right == null) return "left_only";
+  return left === right ? "equal" : "conflict";
+}
+
+function nameKey(row: MappedImportValues): string | null {
+  const first = fold(row.first_name);
+  const last = fold(row.last_name);
+  if (!first && !last) return null;
+  return `${last ?? ""}|${first ?? ""}`;
+}
+
+function oibKey(raw: string | null | undefined): string | null {
+  const result = validateOib(raw);
+  if (result.formatValid && result.normalized) return result.normalized;
+  return null;
+}
+
+function phoneKey(raw: string | null | undefined): string | null {
+  return normalizePhone(raw) ?? fold(raw);
+}
+
+/**
+ * Recommend a keeper only when every overlapping non-empty field agrees.
+ * Parent text is compared as written — token order is not normalized — so a
+ * reordered parent name is a conflict and gets no recommendation.
+ */
+export function recommendDuplicateKeeper(
+  left: MappedImportValues,
+  right: MappedImportValues
+): PairRecommendation | null {
+  const fields: Compared[] = [
+    compareValues(
+      normalizeExternalCode(left.external_code),
+      normalizeExternalCode(right.external_code)
+    ),
+    compareValues(nameKey(left), nameKey(right)),
+    compareValues(fold(left.parent_names_raw), fold(right.parent_names_raw)),
+    compareValues(normalizeDob(left.date_of_birth), normalizeDob(right.date_of_birth)),
+    compareValues(fold(left.gender), fold(right.gender)),
+    compareValues(oibKey(left.oib), oibKey(right.oib)),
+    compareValues(phoneKey(left.phone), phoneKey(right.phone)),
+    compareValues(fold(left.address), fold(right.address)),
+    compareValues(normalizeEmail(left.email), normalizeEmail(right.email)),
+  ];
+
+  if (fields.some((field) => field === "conflict")) return null;
+  const leftOnly = fields.some((field) => field === "left_only");
+  const rightOnly = fields.some((field) => field === "right_only");
+  if (leftOnly && rightOnly) return null;
+  if (leftOnly) return { decision: "keep_left", basis: "more_complete" };
+  if (rightOnly) return { decision: "keep_right", basis: "more_complete" };
+  return { decision: "keep_left", basis: "equivalent" };
+}
+
+function peerRowNumber(match: DuplicateClassification["matches"][number]): number | null {
+  return (
+    match.evidence?.matchingRowNumber ??
+    matchingRowNumberFromReasons(match.matchReasons)
+  );
+}
+
+function matchLabelsBetween(
+  classification: DuplicateClassification,
+  otherRowNumber: number
+): string[] {
+  const labels: string[] = [];
+  const add = (label: string) => {
+    if (!labels.includes(label)) labels.push(label);
+  };
+  for (const match of classification.matches) {
+    if (matchSourceKind(match) !== "within_file") continue;
+    if (peerRowNumber(match) !== otherRowNumber) continue;
+    const codes =
+      match.evidence?.reasonCodes ??
+      legacyTokensToReasonCodes(match.matchReasons);
+    if (codes.includes("SAME_OIB")) add("Same OIB");
+    if (codes.includes("SAME_EXTERNAL_CODE")) add("Same external code");
+    if (codes.includes("SAME_NAME_DOB")) add("Same name and date of birth");
+  }
+  return labels;
+}
+
+function hasExistingMemberMatch(classification: DuplicateClassification): boolean {
+  return classification.matches.some(
+    (match) => matchSourceKind(match) === "existing_member"
+  );
+}
+
+export function discoverWithinFileGroups(
+  rows: readonly ImportRow[],
+  classifications: readonly DuplicateClassification[]
+): { pairs: WithinFilePair[]; clusters: WithinFileCluster[] } {
+  const indexByRow = new Map<number, number>();
+  rows.forEach((row, index) => indexByRow.set(row.rowNumber, index));
+
+  const peers = classifications.map((classification) => {
+    const set = new Set<number>();
+    for (const match of classification.matches) {
+      if (matchSourceKind(match) !== "within_file") continue;
+      const peer = peerRowNumber(match);
+      if (peer != null) set.add(peer);
+    }
+    return set;
+  });
+
+  const adjacent = new Map<number, Set<number>>();
+  const ensure = (rowNumber: number) => {
+    let set = adjacent.get(rowNumber);
+    if (!set) {
+      set = new Set();
+      adjacent.set(rowNumber, set);
+    }
+    return set;
+  };
+
+  rows.forEach((row, index) => {
+    peers[index]!.forEach((peer) => {
+      const peerIndex = indexByRow.get(peer);
+      if (peerIndex == null) return;
+      if (!peers[peerIndex]!.has(row.rowNumber)) return;
+      ensure(row.rowNumber).add(peer);
+      ensure(peer).add(row.rowNumber);
+    });
+  });
+
+  const seen = new Set<number>();
+  const components: number[][] = [];
+  Array.from(adjacent.keys()).forEach((start) => {
+    if (seen.has(start)) return;
+    const stack = [start];
+    const component: number[] = [];
+    seen.add(start);
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      component.push(current);
+      const neighbors = adjacent.get(current);
+      if (neighbors) {
+        neighbors.forEach((next) => {
+          if (seen.has(next)) return;
+          seen.add(next);
+          stack.push(next);
+        });
+      }
+    }
+    component.sort((a, b) => a - b);
+    components.push(component);
+  });
+
+  const rowByNumber = new Map(rows.map((row) => [row.rowNumber, row]));
+  const classByNumber = new Map(
+    rows.map((row, index) => [row.rowNumber, classifications[index]!])
+  );
+
+  const pairs: WithinFilePair[] = [];
+  const clusters: WithinFileCluster[] = [];
+
+  for (const component of components) {
+    if (component.length > 2) {
+      clusters.push({
+        id: `cluster:${component.join("-")}`,
+        rowNumbers: component,
+      });
+      continue;
+    }
+    if (component.length !== 2) continue;
+    const leftRowNumber = component[0]!;
+    const rightRowNumber = component[1]!;
+    const left = rowByNumber.get(leftRowNumber);
+    const right = rowByNumber.get(rightRowNumber);
+    if (!left || !right) continue;
+    const labels = matchLabelsBetween(
+      classByNumber.get(leftRowNumber)!,
+      rightRowNumber
+    );
+    pairs.push({
+      id: `${leftRowNumber}-${rightRowNumber}`,
+      leftRowNumber,
+      rightRowNumber,
+      matchLabels: labels,
+      recommendation: recommendDuplicateKeeper(left.mapped, right.mapped),
+    });
+  }
+
+  pairs.sort((a, b) => a.leftRowNumber - b.leftRowNumber || a.rightRowNumber - b.rightRowNumber);
+  clusters.sort((a, b) => a.rowNumbers[0]! - b.rowNumbers[0]!);
+  return { pairs, clusters };
+}
+
+function claimsInclusion(
+  row: ImportRow,
+  decision: OwnerRowDecision | undefined
+): boolean {
+  if (!decision) return row.selected === true;
+  if (decision.status === "include_as_member") return true;
+  return false;
+}
+
+function isKeeperImportable(
+  classification: DuplicateClassification,
+  serverIssues: readonly ValidationIssue[],
+  mapped: MappedImportValues
+): boolean {
+  if (classification.class !== "POSSIBLE_DUPLICATE") return false;
+  if (hasExistingMemberMatch(classification)) return false;
+  if (serverIssues.some((issue) => issue.severity === "error")) return false;
+  return Boolean(blankToNull(mapped.first_name) && blankToNull(mapped.last_name));
+}
+
+type ClassifiedRow = {
+  row: ImportRow;
+  classification: DuplicateClassification;
+  issues: ValidationIssue[];
+};
+
+function classifySubmittedRows(
+  rows: readonly ImportRow[],
+  existingMembers: readonly ExistingMemberCandidate[]
+): ClassifiedRow[] {
+  const inputs = rows.map((row) => {
+    const issues = validateMappedRow(row.mapped).issues;
+    return {
+      ...row.mapped,
+      issues,
+      rowNumber: row.rowNumber,
+    };
+  });
+  const classifications = classifyImportRows([...inputs], [...existingMembers]);
+  return rows.map((row, index) => ({
+    row,
+    classification: classifications[index]!,
+    issues: inputs[index]!.issues ?? [],
+  }));
+}
+
+// DuplicateClassification has no issuesWouldBlock. I referenced it by mistake.
+// I'll fix keeperAllowed before finishing — remove that property.
+
+function publicMessageFor(
+  rejected: boolean,
+  confirmBlocked: boolean,
+  rejectionReasons: string[],
+  blockReasons: string[]
+): string {
+  if (rejected) {
+    return (
+      rejectionReasons[0] ??
+      "Rejected manipulated import state. Dry-run was not run."
+    );
+  }
+  if (confirmBlocked) {
+    return (
+      blockReasons[0] ??
+      "Confirm is blocked until every duplicate pair has an explicit owner decision."
+    );
+  }
+  return "Manual resolution accepted. Dry-run may assemble a member payload.";
+}
+
+function bump(counts: ResolutionCounts, outcome: RowResolutionOutcome): void {
+  switch (outcome) {
+    case "included_new":
+      counts.includedNewCandidates += 1;
+      counts.finalMemberCandidateCount += 1;
+      break;
+    case "included_keeper":
+      counts.includedResolvedDuplicateKeepers += 1;
+      counts.finalMemberCandidateCount += 1;
+      break;
+    case "excluded_duplicate":
+      counts.excludedDuplicateRows += 1;
+      break;
+    case "excluded_non_member":
+      counts.excludedNonMemberRows += 1;
+      break;
+    case "needs_manual_review":
+      counts.needsManualReview += 1;
+      break;
+    case "invalid":
+      counts.invalid += 1;
+      break;
+    case "excluded_confirmed":
+      counts.excludedConfirmedMatches += 1;
+      break;
+    case "excluded_possible":
+      counts.excludedUnresolvedMatches += 1;
+      break;
+    case "unselected_new":
+      break;
+    default: {
+      const _exhaustive: never = outcome;
+      void _exhaustive;
+    }
+  }
+}
+
+export function assessManualResolution(
+  rows: readonly ImportRow[],
+  decisions: ManualResolutionDecisions,
+  existingMembers: readonly ExistingMemberCandidate[] = []
+): ManualResolutionAssessment {
+  const rejectionReasons: string[] = [];
+  const blockReasons: string[] = [];
+  const counts: ResolutionCounts = { ...EMPTY_COUNTS };
+  const outcomes: ManualResolutionAssessment["outcomes"] = [];
+  const admitted: number[] = [];
+
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (!Number.isInteger(row.rowNumber) || row.rowNumber <= 0) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: a source row number is invalid."
+      );
+      continue;
+    }
+    if (seen.has(row.rowNumber)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: duplicate source row numbers."
+      );
+    }
+    seen.add(row.rowNumber);
+    if (row.parentPlan?.willCreateAuthUser !== false) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: parent or Auth write was requested."
+      );
+    } else if (PARENT_WRITE_STATUSES.has(row.parentPlan.status)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: parent or Auth write was requested."
+      );
+    }
+  }
+
+  for (const [key, decision] of Object.entries(decisions.rows)) {
+    const rowNumber = Number(key);
+    if (!seen.has(rowNumber) || !OWNER_ROW_STATUSES.has(decision?.status)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+      continue;
+    }
+    if (decision.note != null && !NON_MEMBER_NOTES.has(decision.note)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+    }
+    if (decision.note != null && decision.status !== "exclude_non_member") {
+      rejectionReasons.push(
+        "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+    }
+  }
+
+  const classified = classifySubmittedRows(rows, existingMembers);
+  const { pairs, clusters } = discoverWithinFileGroups(
+    rows,
+    classified.map((entry) => entry.classification)
+  );
+  const pairIds = new Set(pairs.map((pair) => pair.id));
+  const clusterIds = new Set(clusters.map((cluster) => cluster.id));
+
+  for (const id of Object.keys(decisions.pairs)) {
+    if (!pairIds.has(id) || !PAIR_DECISIONS.has(decisions.pairs[id]!)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+    }
+  }
+  for (const id of Object.keys(decisions.clusters)) {
+    if (!clusterIds.has(id) || !CLUSTER_DECISIONS.has(decisions.clusters[id]!)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: unknown manual-resolution decision."
+      );
+    }
+  }
+
+  const classByNumber = new Map(
+    classified.map((entry) => [entry.row.rowNumber, entry])
+  );
+  const inGroup = new Set<number>();
+
+  const considerClaim = (row: ImportRow, allowed: boolean) => {
+    const decision = decisions.rows[String(row.rowNumber)];
+    if (!allowed && claimsInclusion(row, decision)) {
+      rejectionReasons.push(
+        "Rejected manipulated import state: a row that must stay excluded was marked included."
+      );
+    }
+  };
+
+  for (const pair of pairs) {
+    inGroup.add(pair.leftRowNumber);
+    inGroup.add(pair.rightRowNumber);
+    const left = classByNumber.get(pair.leftRowNumber);
+    const right = classByNumber.get(pair.rightRowNumber);
+    if (!left || !right) continue;
+    const decision = decisions.pairs[pair.id];
+    const terminal =
+      decision === "keep_left" ||
+      decision === "keep_right" ||
+      decision === "exclude_both";
+
+    if (!terminal) {
+      blockReasons.push(
+        decision === "needs_manual_review"
+          ? `Pair ${pair.leftRowNumber}/${pair.rightRowNumber} is marked needs manual review.`
+          : `Pair ${pair.leftRowNumber}/${pair.rightRowNumber} has no explicit owner decision.`
+      );
+      considerClaim(left.row, false);
+      considerClaim(right.row, false);
+      outcomes.push(
+        { rowNumber: pair.leftRowNumber, outcome: "needs_manual_review" },
+        { rowNumber: pair.rightRowNumber, outcome: "needs_manual_review" }
+      );
+      continue;
+    }
+
+    if (decision === "exclude_both") {
+      considerClaim(left.row, false);
+      considerClaim(right.row, false);
+      outcomes.push(
+        { rowNumber: pair.leftRowNumber, outcome: "excluded_duplicate" },
+        { rowNumber: pair.rightRowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+
+    const keepLeft = decision === "keep_left";
+    const keeper = keepLeft ? left : right;
+    const loser = keepLeft ? right : left;
+    considerClaim(loser.row, false);
+
+    const keeperDecision = decisions.rows[String(keeper.row.rowNumber)];
+    const keeperStatus = keeperDecision?.status;
+    if (keeperStatus === "needs_manual_review") {
+      blockReasons.push(
+        `Row ${keeper.row.rowNumber} is marked needs manual review.`
+      );
+      outcomes.push(
+        { rowNumber: keeper.row.rowNumber, outcome: "needs_manual_review" },
+        { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+    if (keeperStatus === "exclude_non_member") {
+      considerClaim(keeper.row, false);
+      outcomes.push(
+        { rowNumber: keeper.row.rowNumber, outcome: "excluded_non_member" },
+        { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+    if (keeperStatus === "exclude_as_duplicate") {
+      considerClaim(keeper.row, false);
+      outcomes.push(
+        { rowNumber: keeper.row.rowNumber, outcome: "excluded_duplicate" },
+        { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+
+    const allowed = isKeeperImportable(
+      keeper.classification,
+      keeper.issues,
+      keeper.row.mapped
+    );
+    if (!allowed) {
+      blockReasons.push(
+        `Pair ${pair.leftRowNumber}/${pair.rightRowNumber} keeper row ${keeper.row.rowNumber} stays excluded (confirmed match, invalid, or existing-member match). Choose exclude both.`
+      );
+      considerClaim(keeper.row, false);
+      const blockedOutcome: RowResolutionOutcome =
+        keeper.classification.class === "EXACT_MATCH" ||
+        hasExistingMemberMatch(keeper.classification)
+          ? "excluded_confirmed"
+          : keeper.classification.class === "INVALID"
+            ? "invalid"
+            : "excluded_possible";
+      outcomes.push(
+        { rowNumber: keeper.row.rowNumber, outcome: blockedOutcome },
+        { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+
+    admitted.push(keeper.row.rowNumber);
+    outcomes.push(
+      { rowNumber: keeper.row.rowNumber, outcome: "included_keeper" },
+      { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+    );
+  }
+
+  for (const cluster of clusters) {
+    for (const rowNumber of cluster.rowNumbers) inGroup.add(rowNumber);
+    const decision = decisions.clusters[cluster.id];
+    const rowsInCluster = cluster.rowNumbers
+      .map((rowNumber) => classByNumber.get(rowNumber)?.row)
+      .filter((row): row is ImportRow => Boolean(row));
+    if (decision !== "exclude_all") {
+      blockReasons.push(
+        `Duplicate group ${cluster.rowNumbers.join("/")} needs an explicit owner decision. Exclude the whole group, or mark it needs manual review.`
+      );
+      for (const row of rowsInCluster) considerClaim(row, false);
+      for (const rowNumber of cluster.rowNumbers) {
+        outcomes.push({ rowNumber, outcome: "needs_manual_review" });
+      }
+      continue;
+    }
+    for (const row of rowsInCluster) considerClaim(row, false);
+    for (const rowNumber of cluster.rowNumbers) {
+      outcomes.push({ rowNumber, outcome: "excluded_duplicate" });
+    }
+  }
+
+  for (const entry of classified) {
+    if (inGroup.has(entry.row.rowNumber)) continue;
+    const decision = decisions.rows[String(entry.row.rowNumber)];
+    const status = decision?.status;
+    const cls = entry.classification.class;
+    const approvedNew = isMemberImportRowEligible({
+      duplicateClass: cls,
+      plannedAction: entry.classification.plannedAction,
+      issues: entry.issues,
+    });
+
+    if (!approvedNew) {
+      considerClaim(entry.row, false);
+      const outcome: RowResolutionOutcome =
+        cls === "INVALID" || entry.issues.some((issue) => issue.severity === "error")
+          ? "invalid"
+          : cls === "EXACT_MATCH"
+            ? "excluded_confirmed"
+            : "excluded_possible";
+      outcomes.push({ rowNumber: entry.row.rowNumber, outcome });
+      continue;
+    }
+
+    if (status === "needs_manual_review") {
+      blockReasons.push(`Row ${entry.row.rowNumber} is marked needs manual review.`);
+      outcomes.push({
+        rowNumber: entry.row.rowNumber,
+        outcome: "needs_manual_review",
+      });
+      continue;
+    }
+    if (status === "exclude_non_member") {
+      outcomes.push({
+        rowNumber: entry.row.rowNumber,
+        outcome: "excluded_non_member",
+      });
+      continue;
+    }
+    if (status === "exclude_as_duplicate") {
+      outcomes.push({
+        rowNumber: entry.row.rowNumber,
+        outcome: "excluded_duplicate",
+      });
+      continue;
+    }
+    if (status === "include_as_member" || entry.row.selected) {
+      admitted.push(entry.row.rowNumber);
+      outcomes.push({ rowNumber: entry.row.rowNumber, outcome: "included_new" });
+      continue;
+    }
+    outcomes.push({ rowNumber: entry.row.rowNumber, outcome: "unselected_new" });
+  }
+
+  outcomes.sort((a, b) => a.rowNumber - b.rowNumber);
+  for (const outcome of outcomes) bump(counts, outcome.outcome);
+
+  const rejected = rejectionReasons.length > 0;
+  const confirmBlocked = blockReasons.length > 0;
+  const admitPayload = !rejected && !confirmBlocked;
+  const uniqueAdmitted = Array.from(new Set(admitted)).sort((a, b) => a - b);
+
+  if (rejected || confirmBlocked) {
+    // Counts stay visible. The payload itself stays empty.
+  }
+
+  return {
+    rejected,
+    confirmBlocked,
+    admitPayload,
+    publicMessage: publicMessageFor(
+      rejected,
+      confirmBlocked,
+      rejectionReasons,
+      blockReasons
+    ),
+    blockReasons,
+    rejectionReasons,
+    counts,
+    pairs,
+    clusters,
+    admittedRowNumbers: admitPayload ? uniqueAdmitted : [],
+    outcomes,
+  };
+}
+
+/**
+ * Server-stamped copies for dry-run planning.
+ * duplicateClass NEW is applied only after assessManualResolution admitted
+ * the row. Callers must not pass client rows straight to persist.
+ * Parent plans are recomputed and stay non-writing.
+ */
+export function materializeAdmittedImportRows(
+  rows: readonly ImportRow[],
+  admittedRowNumbers: readonly number[]
+): ImportRow[] {
+  const wanted = new Set(admittedRowNumbers);
+  const admittedRows = rows.filter((row) => wanted.has(row.rowNumber));
+  const dispositions = classifyEmailDispositions(
+    rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      email: row.mapped.email,
+    }))
+  );
+  const dispositionByRow = new Map(
+    rows.map((row, index) => [row.rowNumber, dispositions[index]!])
+  );
+
+  return admittedRows.map((row) => {
+    const assignment = dispositionByRow.get(row.rowNumber)!;
+    const emailDisposition = toRowEmailDisposition(assignment);
+    const fieldIssues = validateMappedRow(row.mapped).issues;
+    const parentPlan = planParentImport(
+      row.mapped.parent_names_raw,
+      row.mapped.email,
+      row.mapped.phone,
+      {
+        familyContactHint:
+          assignment.disposition === "family_contact"
+            ? assignment.normalizedEmail
+            : null,
+      }
+    );
+    return {
+      ...row,
+      issues: [...fieldIssues, ...emailDispositionIssues(assignment)],
+      duplicateClass: "NEW" as const,
+      plannedAction: "import_as_new" as const,
+      selected: true,
+      parentPlan,
+      emailDisposition,
+    };
+  });
+}
+
+export function prepareResolvedMemberPayload(params: {
+  rows: readonly ImportRow[];
+  decisions: ManualResolutionDecisions;
+  existingMembers?: readonly ExistingMemberCandidate[];
+}): {
+  assessment: ManualResolutionAssessment;
+  rows: ImportRow[];
+} {
+  const assessment = assessManualResolution(
+    params.rows,
+    params.decisions,
+    params.existingMembers ?? []
+  );
+  if (!assessment.admitPayload) {
+    return { assessment, rows: [] };
+  }
+  return {
+    assessment,
+    rows: materializeAdmittedImportRows(
+      params.rows,
+      assessment.admittedRowNumbers
+    ),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseOwnerDecision(value: unknown): OwnerRowDecision | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.status !== "string" || !OWNER_ROW_STATUSES.has(value.status as OwnerRowStatus)) {
+    return null;
+  }
+  if (value.note != null && (typeof value.note !== "string" || !NON_MEMBER_NOTES.has(value.note as NonMemberNote))) {
+    return null;
+  }
+  const note = value.note == null ? null : (value.note as NonMemberNote);
+  return { status: value.status as OwnerRowStatus, note };
+}
+
+function parseMapped(value: unknown): MappedImportValues | null {
+  if (!isRecord(value)) return null;
+  const text = (key: keyof MappedImportValues): string | null => {
+    const raw = value[key];
+    if (raw == null) return null;
+    if (typeof raw !== "string") return null;
+    return raw;
+  };
+  return {
+    external_code: text("external_code"),
+    first_name: text("first_name"),
+    last_name: text("last_name"),
+    parent_names_raw: text("parent_names_raw"),
+    date_of_birth: text("date_of_birth"),
+    gender: text("gender"),
+    oib: text("oib"),
+    phone: text("phone"),
+    address: text("address"),
+    email: text("email"),
+    nameParse: null,
+  };
+}
+
+function parseSubmittedRow(value: unknown): ImportRow | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.rowNumber !== "number" || !Number.isInteger(value.rowNumber)) {
+    return null;
+  }
+  const mapped = parseMapped(value.mapped);
+  if (!mapped) return null;
+  if (!isRecord(value.parentPlan)) return null;
+  if (value.parentPlan.willCreateAuthUser !== false) return null;
+  const status = value.parentPlan.status;
+  if (
+    status !== "none" &&
+    status !== "deferred" &&
+    status !== "review" &&
+    status !== "link_existing" &&
+    status !== "create_candidate"
+  ) {
+    return null;
+  }
+  const selected = value.selected === true;
+  return {
+    rowNumber: value.rowNumber,
+    source: {},
+    mapped,
+    issues: [],
+    duplicateClass: "NEW",
+    matches: [],
+    plannedAction: "import_as_new",
+    parentPlan: {
+      raw: typeof value.parentPlan.raw === "string" ? value.parentPlan.raw : null,
+      status,
+      note: typeof value.parentPlan.note === "string" ? value.parentPlan.note : "",
+      willCreateAuthUser: false,
+    },
+    schemaUnsupported: [],
+    selected,
+  };
+}
+
+export function parseManualResolutionEnvelope(
+  payloadJson: string
+):
+  | { ok: true; rows: ImportRow[]; decisions: ManualResolutionDecisions }
+  | { ok: false; message: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payloadJson);
+  } catch {
+    return { ok: false, message: "Import payload is not valid JSON." };
+  }
+  if (Array.isArray(parsed)) {
+    return {
+      ok: false,
+      message:
+        "Rejected manipulated import state: manual resolution decisions are required.",
+    };
+  }
+  if (!isRecord(parsed)) {
+    return { ok: false, message: "Invalid import payload." };
+  }
+  if (parsed.version !== MANUAL_RESOLUTION_VERSION) {
+    return {
+      ok: false,
+      message: "Rejected manipulated import state: unknown manual-resolution decision.",
+    };
+  }
+  if (!Array.isArray(parsed.rows)) {
+    return { ok: false, message: "Import payload must include the source rows." };
+  }
+  if (!isRecord(parsed.decisions)) {
+    return {
+      ok: false,
+      message:
+        "Rejected manipulated import state: manual resolution decisions are required.",
+    };
+  }
+
+  const rows: ImportRow[] = [];
+  for (const entry of parsed.rows) {
+    const row = parseSubmittedRow(entry);
+    if (!row) {
+      return {
+        ok: false,
+        message: "Rejected manipulated import state: a source row is invalid.",
+      };
+    }
+    rows.push(row);
+  }
+
+  const decisions = emptyManualResolutionDecisions();
+  const rawDecisions = parsed.decisions;
+  if (rawDecisions.pairs != null && !isRecord(rawDecisions.pairs)) {
+    return { ok: false, message: "Invalid import payload." };
+  }
+  if (rawDecisions.clusters != null && !isRecord(rawDecisions.clusters)) {
+    return { ok: false, message: "Invalid import payload." };
+  }
+  if (rawDecisions.rows != null && !isRecord(rawDecisions.rows)) {
+    return { ok: false, message: "Invalid import payload." };
+  }
+
+  for (const [id, decision] of Object.entries(rawDecisions.pairs ?? {})) {
+    if (typeof decision !== "string" || !PAIR_DECISIONS.has(decision as PairDecision)) {
+      return {
+        ok: false,
+        message: "Rejected manipulated import state: unknown manual-resolution decision.",
+      };
+    }
+    decisions.pairs[id] = decision as PairDecision;
+  }
+  for (const [id, decision] of Object.entries(rawDecisions.clusters ?? {})) {
+    if (typeof decision !== "string" || !CLUSTER_DECISIONS.has(decision as ClusterDecision)) {
+      return {
+        ok: false,
+        message: "Rejected manipulated import state: unknown manual-resolution decision.",
+      };
+    }
+    decisions.clusters[id] = decision as ClusterDecision;
+  }
+  for (const [id, decision] of Object.entries(rawDecisions.rows ?? {})) {
+    const parsedDecision = parseOwnerDecision(decision);
+    if (!parsedDecision) {
+      return {
+        ok: false,
+        message: "Rejected manipulated import state: unknown manual-resolution decision.",
+      };
+    }
+    decisions.rows[id] = parsedDecision;
+  }
+
+  return { ok: true, rows, decisions };
+}

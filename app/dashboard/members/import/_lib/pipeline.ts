@@ -84,6 +84,28 @@ export function maskOib(raw: string | null | undefined): string {
   return `** *** **${last2}`;
 }
 
+/** Mask email for normal UI. Keeps the first character and the public suffix only. */
+export function maskEmail(raw: string | null | undefined): string {
+  if (raw == null) return "—";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "—";
+  const at = trimmed.indexOf("@");
+  if (at <= 0) return "••••";
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1);
+  const dot = domain.lastIndexOf(".");
+  const suffix = dot > 0 ? domain.slice(dot) : "";
+  return `${local.slice(0, 1)}•••@•••${suffix}`;
+}
+
+/** Mask phone for normal UI. Shows only the last two digits. */
+export function maskPhone(raw: string | null | undefined): string {
+  if (raw == null) return "—";
+  const digits = String(raw).replace(/\D/g, "");
+  if (!digits) return "—";
+  return `••• ••${digits.slice(-2)}`;
+}
+
 /**
  * Browser File → ParsedImportSheet via exceljs/CSV parsers.
  */

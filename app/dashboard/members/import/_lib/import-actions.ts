@@ -20,13 +20,16 @@ import {
   type ImportMemberPersistPayloadWithContact,
 } from "./persist-members";
 import {
+  parseManualResolutionEnvelope,
+  prepareResolvedMemberPayload,
+} from "./manual-resolution";
+import {
   findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
 } from "./preflight-recheck";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
-  type ImportRow,
   type ImportRunId,
 } from "./types";
 
@@ -211,18 +214,12 @@ export async function runMemberImportDryRun(
     return { ok: false, message: "Import payload is too large." };
   }
 
-  let rows: ImportRow[];
-  try {
-    const parsed: unknown = JSON.parse(selectedRowsJson);
-    if (!Array.isArray(parsed)) {
-      return { ok: false, message: "Import payload must be a JSON array of rows." };
-    }
-    rows = parsed as ImportRow[];
-  } catch {
-    return { ok: false, message: "Import payload is not valid JSON." };
+  const envelope = parseManualResolutionEnvelope(selectedRowsJson);
+  if (envelope.ok === false) {
+    return { ok: false, message: envelope.message };
   }
 
-  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(envelope.rows);
   if (duplicateRowNumbers.length > 0) {
     return {
       ok: false,
@@ -234,8 +231,7 @@ export async function runMemberImportDryRun(
   // Belt-and-suspenders with execute.ts: flag is always false this milestone.
   void IMPORT_PRODUCTION_WRITES_ENABLED;
 
-  // Fresh club roster + server-side duplicate recheck (fail-closed).
-  // Apply recheck onto row copies so execute outcomes match eligibility.
+  // Fresh club roster. Manual decisions are revalidated before any payload.
   const loaded = await loadImportExistingMembers();
   const rosterComplete = loaded.ok === true;
   const existing = loaded.ok === true ? loaded.members : [];
@@ -251,11 +247,42 @@ export async function runMemberImportDryRun(
     };
   }
 
+  const resolved = prepareResolvedMemberPayload({
+    rows: envelope.rows,
+    decisions: envelope.decisions,
+    existingMembers: existing,
+  });
+  if (!resolved.assessment.admitPayload) {
+    console.info("[members-import] manual resolution refused", {
+      clubIdPresent: Boolean(clubId),
+      rejected: resolved.assessment.rejected,
+      confirmBlocked: resolved.assessment.confirmBlocked,
+      pairCount: resolved.assessment.pairs.length,
+      clusterCount: resolved.assessment.clusters.length,
+    });
+    return { ok: false, message: resolved.assessment.publicMessage };
+  }
+
   const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
-    rows,
+    resolved.rows,
     existing,
     { rosterComplete: true }
   );
+  if (
+    !preflight.ok ||
+    preflight.blockedRows.length > 0 ||
+    preflight.eligibleRowNumbers.length !== resolved.rows.length
+  ) {
+    console.info("[members-import] manual resolution recheck refused", {
+      clubIdPresent: Boolean(clubId),
+      blockedCount: preflight.blockedRows.length,
+      eligibleCount: preflight.eligibleRowNumbers.length,
+    });
+    return {
+      ok: false,
+      message: "Server recheck refused the resolved member payload.",
+    };
+  }
 
   const result = executeMemberImport({
     clubId,
@@ -356,28 +383,17 @@ export async function runMemberImportLive(
     };
   }
 
-  let rows: ImportRow[];
-  try {
-    const parsed: unknown = JSON.parse(selectedRowsJson);
-    if (!Array.isArray(parsed)) {
-      return {
-        ok: false,
-        persisted: false,
-        code: "invalid_payload",
-        message: "Import payload must be a JSON array of rows.",
-      };
-    }
-    rows = parsed as ImportRow[];
-  } catch {
+  const envelope = parseManualResolutionEnvelope(selectedRowsJson);
+  if (envelope.ok === false) {
     return {
       ok: false,
       persisted: false,
       code: "invalid_payload",
-      message: "Import payload is not valid JSON.",
+      message: envelope.message,
     };
   }
 
-  const duplicateRowNumbers = findDuplicateImportRowNumbers(rows);
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(envelope.rows);
   if (duplicateRowNumbers.length > 0) {
     return {
       ok: false,
@@ -402,6 +418,21 @@ export async function runMemberImportLive(
     };
   }
 
+  const resolved = prepareResolvedMemberPayload({
+    rows: envelope.rows,
+    decisions: envelope.decisions,
+    existingMembers: loaded.members,
+  });
+  if (!resolved.assessment.admitPayload) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "manual_resolution_rejected",
+      message: resolved.assessment.publicMessage,
+    };
+  }
+
+  const rows = resolved.rows;
   const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
     rows,
     loaded.members,
