@@ -9,7 +9,7 @@ import {
   DuplicateEvidencePanel,
   isDuplicateReviewRow,
 } from "@/app/dashboard/members/import/_components/DuplicateEvidencePanel";
-import { maskOib } from "@/app/dashboard/members/import/_lib/pipeline";
+import { maskEmail, maskOib } from "@/app/dashboard/members/import/_lib/pipeline";
 import { isMemberImportRowEligible } from "@/app/dashboard/members/import/_lib/selection";
 import type {
   ImportPreviewSummary,
@@ -301,7 +301,7 @@ export function ImportPreviewStep({
                     <td className={ui.td}>{name || "—"}</td>
                     <td className={ui.td}>{row.mapped.date_of_birth ?? "—"}</td>
                     <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
-                    <td className={ui.td}>{row.mapped.email ?? "—"}</td>
+                    <td className={ui.td}>{maskEmail(row.mapped.email)}</td>
                     <td className={`${ui.td} min-w-[10rem]`}>
                       <div className="flex flex-col gap-1">
                         <span>{statusLabel(row)}</span>

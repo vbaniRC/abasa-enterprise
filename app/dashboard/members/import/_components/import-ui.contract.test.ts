@@ -43,6 +43,7 @@ pass("wizard owns upload→mapping→preview→confirm→result flow", () => {
   assert.match(wizard, /ImportUploadStep/);
   assert.match(wizard, /ImportMappingStep/);
   assert.match(wizard, /ImportPreviewStep/);
+  assert.match(wizard, /ImportManualResolutionStep/);
   assert.match(wizard, /ImportConfirmStep/);
   assert.match(wizard, /ImportResultStep/);
   assert.match(wizard, /parseImportFile/);
@@ -85,6 +86,7 @@ pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () =>
   assert.match(preview, /maskOib/);
   assert.doesNotMatch(preview, /row\.mapped\.oib\s*\?\?/ );
   assert.match(preview, /maskOib\(row\.mapped\.oib\)/);
+  assert.match(preview, /maskEmail\(row\.mapped\.email\)/);
   assert.match(preview, /parentPlan\.status === "review"/);
   assert.match(preview, /Parent review/);
   assert.match(preview, /parentHint/);
@@ -148,6 +150,21 @@ pass("wizard select-all uses shared rowMatchesFilter", () => {
   assert.match(wizard, /handlePreviewContinue/);
 });
 
+pass("manual resolution step is owner-controlled and masks contact fields", () => {
+  const review = read(`${root}/_components/ImportManualResolutionStep.tsx`);
+  assert.match(review, /Keep row/);
+  assert.match(review, /Exclude both/);
+  assert.match(review, /Needs manual review/);
+  assert.match(review, /Exclude as coach\/staff\/non-member/);
+  assert.match(review, /does not infer/);
+  assert.match(review, /maskOib/);
+  assert.match(review, /maskPhone/);
+  assert.match(review, /maskEmail/);
+  assert.match(review, /review notes only/);
+  assert.doesNotMatch(review, /\bage\b/i);
+  assert.doesNotMatch(review, /clanovi|\.xlsx/i);
+});
+
 pass("wizard wires duplicate report download", () => {
   const wizard = read(`${root}/_components/ImportWizard.tsx`);
   assert.match(wizard, /downloadDuplicateReviewReport/);
@@ -180,6 +197,13 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   assert.match(confirm, /summary\.parentReviewRows/);
   assert.match(confirm, /summary\.wouldCreateMembers/);
   assert.match(confirm, /Would create members/);
+  assert.match(confirm, /Included New candidates/);
+  assert.match(confirm, /Included resolved duplicate keepers/);
+  assert.match(confirm, /Excluded duplicate rows/);
+  assert.match(confirm, /Excluded coach\/staff\/non-member rows/);
+  assert.match(confirm, /Needs manual review/);
+  assert.match(confirm, /Final member candidate count/);
+  assert.match(confirm, /confirmBlocked/);
   assert.match(confirm, /Parent review/);
   assert.match(confirm, /member only/);
   assert.match(confirm, /willCreateAuthUser=false/);

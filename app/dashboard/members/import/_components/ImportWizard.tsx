@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
 import { ImportConfirmStep } from "@/app/dashboard/members/import/_components/ImportConfirmStep";
+import { ImportManualResolutionStep } from "@/app/dashboard/members/import/_components/ImportManualResolutionStep";
 import {
   ImportPreviewStep,
   rowMatchesFilter,
@@ -24,6 +25,12 @@ import {
   suggestColumnMapping,
   summarizePreview,
 } from "@/app/dashboard/members/import/_lib/pipeline";
+import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
+import {
+  assessManualResolution,
+  emptyManualResolutionDecisions,
+  type ManualResolutionDecisions,
+} from "@/app/dashboard/members/import/_lib/manual-resolution";
 import {
   clearIneligibleImportSelection,
   isMemberImportRowEligible,
@@ -37,14 +44,14 @@ import type {
 
 /**
  * Wizard steps (UI surface):
- * 1 Upload → 2 Mapping → 3 Preview → 4 Confirm → 5 Result
- * Pipeline under the hood also covers validate / duplicates / parents / dry-run
- * (compose step 6 conceptually via confirm → result execution).
+ * 1 Upload → 2 Mapping → 3 Preview → 4 Manual resolution → 5 Confirm → 6 Result
+ * Pipeline under the hood also covers validate / duplicates / parents / dry-run.
  */
 type WizardStep =
   | "upload"
   | "mapping"
   | "preview"
+  | "review"
   | "confirm"
   | "result";
 
@@ -52,6 +59,7 @@ const STEP_ORDER: WizardStep[] = [
   "upload",
   "mapping",
   "preview",
+  "review",
   "confirm",
   "result",
 ];
@@ -60,6 +68,7 @@ const STEP_LABELS: Record<WizardStep, string> = {
   upload: "Upload",
   mapping: "Mapping",
   preview: "Preview",
+  review: "Manual resolution",
   confirm: "Confirm",
   result: "Result",
 };
@@ -71,15 +80,21 @@ export function ImportWizard() {
   const [sheet, setSheet] = useState<ParsedImportSheet | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [rows, setRows] = useState<ImportRow[]>([]);
+  const [existingMembers, setExistingMembers] = useState<
+    ExistingMemberCandidate[]
+  >([]);
+  const [decisions, setDecisions] = useState<ManualResolutionDecisions>(
+    emptyManualResolutionDecisions
+  );
   const [filter, setFilter] = useState<PreviewFilter>("all");
   const [result, setResult] = useState<ImportExecutionResult | null>(null);
   /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
   const loadGenerationRef = useRef(0);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
-  const selectedCount = useMemo(
-    () => rows.filter((row) => row.selected).length,
-    [rows]
+  const resolution = useMemo(
+    () => assessManualResolution(rows, decisions, existingMembers),
+    [rows, decisions, existingMembers]
   );
   const stepIndex = STEP_ORDER.indexOf(step);
 
@@ -100,6 +115,8 @@ export function ImportWizard() {
       setSheet(parsed);
       setMapping(suggestColumnMapping(parsed.headers));
       setRows([]);
+      setExistingMembers([]);
+      setDecisions(emptyManualResolutionDecisions());
       setResult(null);
       setFilter("all");
       setStep("mapping");
@@ -126,11 +143,13 @@ export function ImportWizard() {
         setError(loaded.message);
         return;
       }
+      setExistingMembers(loaded.members);
       const built = buildImportRows(sheet, mapping, loaded.members);
       if (generation !== loadGenerationRef.current) {
         return;
       }
       setRows(built);
+      setDecisions(emptyManualResolutionDecisions());
       setFilter("all");
       setStep("preview");
     } catch (err) {
@@ -180,25 +199,33 @@ export function ImportWizard() {
   }
 
   function handlePreviewContinue() {
-    // Defence-in-depth before Confirm: drop any ineligible selection flags.
+    // Defence-in-depth before manual resolution: drop ineligible selection flags.
     setRows((current) => clearIneligibleImportSelection(current));
-    setStep("confirm");
+    setStep("review");
   }
 
   async function handleConfirm() {
+    if (!resolution.admitPayload) {
+      setError(resolution.publicMessage);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       // Explicit user action only — server dry-run with preflight recheck.
+      // Manual resolution is revalidated before any payload is assembled.
       // Never persists while IMPORT_PRODUCTION_WRITES_ENABLED is false.
       const sanitized = clearIneligibleImportSelection(rows);
       if (sanitized !== rows) {
         setRows(sanitized);
       }
-      const selected = sanitized.filter(
-        (row) => row.selected && isMemberImportRowEligible(row)
+      const response = await runMemberImportDryRun(
+        JSON.stringify({
+          version: 1,
+          rows: sanitized,
+          decisions,
+        })
       );
-      const response = await runMemberImportDryRun(JSON.stringify(selected));
       if (response.ok !== true) {
         setError(response.message);
         return;
@@ -228,6 +255,8 @@ export function ImportWizard() {
     setSheet(null);
     setMapping({});
     setRows([]);
+    setExistingMembers([]);
+    setDecisions(emptyManualResolutionDecisions());
     setFilter("all");
     setResult(null);
   }
@@ -258,8 +287,8 @@ export function ImportWizard() {
           })}
         </ol>
         <p className={`${ui.kicker} mt-4`}>
-          Pipeline: parse → map → validate → duplicates → parents → preflight →
-          dry-run
+          Pipeline:           parse → map → validate → duplicates → manual resolution → parents
+          → preflight → dry-run
         </p>
       </nav>
 
@@ -313,13 +342,31 @@ export function ImportWizard() {
         />
       ) : null}
 
+      {step === "review" ? (
+        <ImportManualResolutionStep
+          rows={rows}
+          decisions={decisions}
+          existingMembers={existingMembers}
+          onDecisionsChange={setDecisions}
+          onContinue={() => setStep("confirm")}
+          onBack={() => setStep("preview")}
+        />
+      ) : null}
+
       {step === "confirm" ? (
         <ImportConfirmStep
-          selectedCount={selectedCount}
+          selectedCount={resolution.counts.finalMemberCandidateCount}
           summary={summary}
+          counts={resolution.counts}
+          confirmBlocked={!resolution.admitPayload}
+          blockReasons={
+            resolution.rejected
+              ? resolution.rejectionReasons
+              : resolution.blockReasons
+          }
           busy={busy}
           onConfirm={handleConfirm}
-          onBack={() => setStep("preview")}
+          onBack={() => setStep("review")}
         />
       ) : null}
 

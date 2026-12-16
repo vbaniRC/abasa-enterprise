@@ -19,7 +19,7 @@ export default async function MembersImportPage() {
   return (
     <MembersShell
       title="Import members"
-      description="Upload a club roster, map columns, preview validation, and dry-run the import. Production writes stay disabled for Import 1.0."
+      description="Upload a club roster, map columns, resolve duplicates manually, and dry-run the import. Production writes stay disabled."
       backHref="/dashboard/members"
       action={
         <div className="rounded-2xl border border-panel bg-panel-chip p-4 text-accent-strong">
