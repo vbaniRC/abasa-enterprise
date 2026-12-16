@@ -388,6 +388,35 @@ export function acceptedOwnerReviewRecommendations(
 export type OwnerReviewBulkClaim = "keep_left" | "keep_right";
 
 /**
+ * Remove only the pair decisions this bulk acceptance wrote, and only while
+ * they still match that acceptance. Later edits to other pairs, clusters,
+ * row exclusions, and a changed decision on an accepted pair stay in place.
+ */
+export function revertBulkPairDecisions(
+  decisions: ManualResolutionDecisions,
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>>
+): ManualResolutionDecisions {
+  const pairs = { ...decisions.pairs };
+  for (const [id, decision] of Object.entries(applied)) {
+    if (pairs[id] === decision) delete pairs[id];
+  }
+  return { ...decisions, pairs };
+}
+
+/** Drop bulk claims for the pairs this undo reverts. Other claims stay. */
+export function claimsAfterBulkUndo(
+  claims: Readonly<Record<string, OwnerReviewBulkClaim>>,
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>>
+): Record<string, OwnerReviewBulkClaim> {
+  const kept: Record<string, OwnerReviewBulkClaim> = {};
+  for (const [id, decision] of Object.entries(claims)) {
+    if (applied[id] === decision) continue;
+    kept[id] = decision;
+  }
+  return kept;
+}
+
+/**
  * Claims remembered from an explicit bulk acceptance in this wizard session.
  * They are submitted even when a later roster or input change removes the
  * proposal, so the server can reject the stale decision. A later manual

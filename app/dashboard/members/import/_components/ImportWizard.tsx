@@ -28,9 +28,11 @@ import {
 import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
 import {
   acceptedAutoSafeRecommendations,
+  claimsAfterBulkUndo,
   claimsForAcceptedOwnerReview,
   assessManualResolution,
   emptyManualResolutionDecisions,
+  revertBulkPairDecisions,
   type ManualResolutionDecisions,
   type OwnerReviewBulkClaim,
 } from "@/app/dashboard/members/import/_lib/manual-resolution";
@@ -92,10 +94,10 @@ export function ImportWizard() {
   const [bulkClaims, setBulkClaims] = useState<
     Record<string, OwnerReviewBulkClaim>
   >({});
-  const [bulkUndo, setBulkUndo] = useState<{
-    decisions: ManualResolutionDecisions;
-    claims: Record<string, OwnerReviewBulkClaim>;
-  } | null>(null);
+  const [bulkUndo, setBulkUndo] = useState<Record<
+    string,
+    OwnerReviewBulkClaim
+  > | null>(null);
   const [filter, setFilter] = useState<PreviewFilter>("all");
   const [result, setResult] = useState<ImportExecutionResult | null>(null);
   /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
@@ -129,15 +131,17 @@ export function ImportWizard() {
         applied[id] = decision;
       }
     }
-    setBulkUndo({ decisions, claims: bulkClaims });
+    if (Object.keys(applied).length === 0) return;
+    setBulkUndo(applied);
     setBulkClaims((current) => ({ ...current, ...applied }));
     setDecisions(next);
   }
 
   function handleUndoBulk() {
     if (!bulkUndo) return;
-    setDecisions(bulkUndo.decisions);
-    setBulkClaims(bulkUndo.claims);
+    const applied = bulkUndo;
+    setDecisions((current) => revertBulkPairDecisions(current, applied));
+    setBulkClaims((current) => claimsAfterBulkUndo(current, applied));
     setBulkUndo(null);
   }
 

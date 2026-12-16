@@ -11,7 +11,9 @@ import { applyColumnMapping, suggestColumnMapping } from "./column-mapping";
 import {
   acceptedAutoSafeRecommendations,
   acceptedOwnerReviewRecommendations,
+  claimsAfterBulkUndo,
   claimsForAcceptedOwnerReview,
+  revertBulkPairDecisions,
   applyOwnerReviewProposals,
   applySafeDuplicateRecommendations,
   assessManualResolution,
@@ -2247,6 +2249,30 @@ describe("owner review bulk proposals", () => {
       assessManualResolution(duplicatePair(25, 54), emptyManualResolutionDecisions(), [])
         .pairs[0]?.confidence,
       "auto_safe"
+    );
+  });
+
+  it("undo removes only the bulk decisions that are still unchanged", () => {
+    const applied = { "11-163": "keep_left" as const, "30-31": "keep_right" as const };
+    const later = decisions({
+      pairs: {
+        "11-163": "keep_left",
+        "30-31": "exclude_both",
+        "40-41": "keep_left",
+      },
+      rows: { "2": { status: "exclude_non_member", note: "coach" } },
+    });
+    const reverted = revertBulkPairDecisions(later, applied);
+    assert.equal(reverted.pairs["11-163"], undefined);
+    assert.equal(reverted.pairs["30-31"], "exclude_both");
+    assert.equal(reverted.pairs["40-41"], "keep_left");
+    assert.equal(reverted.rows["2"]?.status, "exclude_non_member");
+    assert.deepEqual(
+      claimsAfterBulkUndo(
+        { "11-163": "keep_left", "30-31": "keep_right", "8-9": "keep_left" },
+        applied
+      ),
+      { "8-9": "keep_left" }
     );
   });
 });

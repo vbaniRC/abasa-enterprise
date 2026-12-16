@@ -167,6 +167,8 @@ pass("manual resolution step is owner-controlled and masks contact fields", () =
   assert.match(review, /Undo bulk acceptance/);
   assert.match(review, /external code will not/);
   assert.match(review, /be imported/);
+  assert.match(review, /ownerReviewProposal && decision == null/);
+  assert.match(review, /It has not been imported/);
   assert.match(review, /isApplicableAutoSafePair/);
   assert.match(review, /applyOwnerReviewProposals/);
   assert.doesNotMatch(review, /localStorage|sessionStorage/);
@@ -259,6 +261,7 @@ pass("result shows simulated labeling and never IMPORTED when not persisted", ()
   assert.match(result, /Back to manual resolution/);
   assert.match(wizard, /onBackToResolution/);
   assert.match(wizard, /claimsForAcceptedOwnerReview/);
+  assert.match(wizard, /revertBulkPairDecisions/);
   assert.match(wizard, /bulkClaims/);
   assert.match(wizard, /canUndoBulk/);
   assert.match(wizard, /onUndoBulk/);

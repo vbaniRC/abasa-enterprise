@@ -632,7 +632,10 @@ function confidenceCopy(pair: WithinFilePair): string {
     return `AUTO-SAFE: keep row ${row} (${basis}). Not applied until you accept it.`;
   }
   if (pair.confidence === "owner_review") {
-    return "Owner review. Likely the same member, but a difference needs your decision. Choose the keeper explicitly. Not safe to apply in bulk.";
+    if (pair.ownerReviewProposal) {
+      return "Owner review. A proposed keeper is listed under Review proposed keeper decisions.";
+    }
+    return "Owner review. Likely the same member, but the difference needs your own decision. This pair is not included in bulk acceptance.";
   }
   return "Manual required. Conflicting or insufficient identity. Choose a keeper, exclude both, or leave it for review.";
 }
@@ -683,11 +686,18 @@ function PairCard({
         </div>
         <p className="text-sm text-content-muted">{confidenceCopy(pair)}</p>
       </div>
-      {pair.ownerReviewProposal ? (
+      {pair.ownerReviewProposal && decision == null ? (
         <p className="mt-3 text-sm leading-6 text-content-muted">
           Proposed keeper is row {pair.ownerReviewProposal.keeperRowNumber}.
           This proposal is not applied until you accept it from Review proposed
           keeper decisions.
+        </p>
+      ) : null}
+      {pair.ownerReviewProposal &&
+      decision === pair.ownerReviewProposal.decision ? (
+        <p className="mt-3 text-sm leading-6 text-content-muted">
+          Proposed keeper row {pair.ownerReviewProposal.keeperRowNumber} is the
+          recorded session decision. It has not been imported.
         </p>
       ) : null}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
