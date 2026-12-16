@@ -363,6 +363,22 @@ export function discoverWithinFileGroups(
     });
   });
 
+  // Invalid rows never record within-file matches, so a valid row whose only
+  // peer is invalid has a one-way edge. Surface that collision unless the
+  // valid row is already in a mutual pair or cluster — attaching it there
+  // would hide a resolvable keeper choice inside an exclude-all group.
+  rows.forEach((row, index) => {
+    if (adjacent.has(row.rowNumber)) return;
+    peers[index]!.forEach((peer) => {
+      const peerIndex = indexByRow.get(peer);
+      if (peerIndex == null) return;
+      if (peers[peerIndex]!.has(row.rowNumber)) return;
+      if (classifications[peerIndex]?.class !== "INVALID") return;
+      ensure(row.rowNumber).add(peer);
+      ensure(peer).add(row.rowNumber);
+    });
+  });
+
   const seen = new Set<number>();
   const components: number[][] = [];
   Array.from(adjacent.keys()).forEach((start) => {
@@ -408,9 +424,9 @@ export function discoverWithinFileGroups(
     const left = rowByNumber.get(leftRowNumber);
     const right = rowByNumber.get(rightRowNumber);
     if (!left || !right) continue;
-    const labels = matchLabelsBetween(
-      classByNumber.get(leftRowNumber)!,
-      rightRowNumber
+    const labels = mergeLabels(
+      matchLabelsBetween(classByNumber.get(leftRowNumber)!, rightRowNumber),
+      matchLabelsBetween(classByNumber.get(rightRowNumber)!, leftRowNumber)
     );
     pairs.push({
       id: `${leftRowNumber}-${rightRowNumber}`,
@@ -424,6 +440,22 @@ export function discoverWithinFileGroups(
   pairs.sort((a, b) => a.leftRowNumber - b.leftRowNumber || a.rightRowNumber - b.rightRowNumber);
   clusters.sort((a, b) => a.rowNumbers[0]! - b.rowNumbers[0]!);
   return { pairs, clusters };
+}
+
+function mergeLabels(left: readonly string[], right: readonly string[]): string[] {
+  const labels = [...left];
+  for (const label of right) {
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+/** Decimal row-number key with no leading zeros or numeric coercion. */
+function canonicalRowNumberKey(key: string): number | null {
+  if (!/^[1-9]\d*$/.test(key)) return null;
+  const rowNumber = Number(key);
+  if (!Number.isSafeInteger(rowNumber) || String(rowNumber) !== key) return null;
+  return rowNumber;
 }
 
 function claimsInclusion(
@@ -570,8 +602,8 @@ export function assessManualResolution(
   }
 
   for (const [key, decision] of Object.entries(decisions.rows)) {
-    const rowNumber = Number(key);
-    if (!seen.has(rowNumber) || !OWNER_ROW_STATUSES.has(decision?.status)) {
+    const rowNumber = canonicalRowNumberKey(key);
+    if (rowNumber == null || !seen.has(rowNumber) || !OWNER_ROW_STATUSES.has(decision?.status)) {
       rejectionReasons.push(
         "Rejected manipulated import state: unknown manual-resolution decision."
       );
@@ -840,6 +872,9 @@ export function assessManualResolution(
  * duplicateClass NEW is applied only after assessManualResolution admitted
  * the row. Callers must not pass client rows straight to persist.
  * Parent plans are recomputed and stay non-writing.
+ * Email disposition is classified on admitted rows only. An excluded
+ * duplicate twin is the same person, so their copy must not turn a unique
+ * keeper address into family_contact.
  */
 export function materializeAdmittedImportRows(
   rows: readonly ImportRow[],
@@ -848,13 +883,13 @@ export function materializeAdmittedImportRows(
   const wanted = new Set(admittedRowNumbers);
   const admittedRows = rows.filter((row) => wanted.has(row.rowNumber));
   const dispositions = classifyEmailDispositions(
-    rows.map((row) => ({
+    admittedRows.map((row) => ({
       rowNumber: row.rowNumber,
       email: row.mapped.email,
     }))
   );
   const dispositionByRow = new Map(
-    rows.map((row, index) => [row.rowNumber, dispositions[index]!])
+    admittedRows.map((row, index) => [row.rowNumber, dispositions[index]!])
   );
 
   return admittedRows.map((row) => {

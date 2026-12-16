@@ -731,6 +731,182 @@ describe("manual resolution", () => {
     assert.deepEqual(closed.admittedRowNumbers, []);
     assert.equal(closed.counts.excludedDuplicateRows, 3);
   });
+
+  it("keeps a keeper email when only the excluded twin shares it", () => {
+    const prepared = prepareResolvedMemberPayload({
+      rows: [...parentOrderPair(136, 360), newAna(2)],
+      decisions: decisions({ pairs: { "136-360": "keep_left" } }),
+    });
+    const keeper = prepared.rows.find((item) => item.rowNumber === 136);
+    assert.equal(keeper?.emailDisposition?.disposition, "member_email");
+    assert.equal(keeper?.emailDisposition?.sharedBatchCount, 1);
+
+    const persisted = persistImportMembersBatch({
+      clubId: "00000000-0000-4000-8000-0000000000aa",
+      mode: "dry_run",
+      rows: prepared.rows,
+    });
+    const outcome = persisted.outcomes.find((item) => item.rowNumber === 136);
+    assert.equal(outcome?.payload?.email, "luka@example.test");
+    assert.equal(outcome?.payload?.family_contact_email, null);
+
+    const siblings = prepareResolvedMemberPayload({
+      rows: [
+        row({
+          rowNumber: 4,
+          mapped: mapped({
+            first_name: "Ana",
+            last_name: "Horvat",
+            email: "family@example.test",
+          }),
+        }),
+        row({
+          rowNumber: 5,
+          mapped: mapped({
+            first_name: "Iva",
+            last_name: "Horvat",
+            email: "family@example.test",
+          }),
+        }),
+      ],
+      decisions: emptyManualResolutionDecisions(),
+    });
+    assert.equal(siblings.rows[0]?.emailDisposition?.disposition, "family_contact");
+    assert.equal(siblings.rows[1]?.emailDisposition?.disposition, "family_contact");
+  });
+
+  it("shows a valid row whose only duplicate is invalid and blocks confirm", () => {
+    const invalid = row({
+      rowNumber: 4,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "Kovac",
+        external_code: "MK-X",
+      }),
+    });
+    const valid = row({
+      rowNumber: 9,
+      selected: false,
+      mapped: mapped({
+        first_name: "Mia",
+        last_name: "Kovac",
+        date_of_birth: "2012-03-03",
+        external_code: "MK-X",
+        email: "mia.only@example.test",
+      }),
+    });
+    const open = assessManualResolution(
+      [invalid, valid, newAna(2)],
+      emptyManualResolutionDecisions(),
+      []
+    );
+    assert.equal(open.pairs.length, 1);
+    assert.equal(open.pairs[0]!.id, "4-9");
+    assert.ok(open.pairs[0]!.matchLabels.includes("Same external code"));
+    assert.equal(open.confirmBlocked, true);
+    assert.equal(open.admitPayload, false);
+    assert.equal(
+      open.outcomes.find((item) => item.rowNumber === 9)?.outcome,
+      "needs_manual_review"
+    );
+
+    const kept = prepareResolvedMemberPayload({
+      rows: [invalid, valid, newAna(2)],
+      decisions: decisions({ pairs: { "4-9": "keep_right" } }),
+    });
+    assert.equal(kept.assessment.admitPayload, true);
+    assert.deepEqual(kept.assessment.admittedRowNumbers, [2, 9]);
+    assert.equal(
+      kept.rows.find((item) => item.rowNumber === 9)?.duplicateClass,
+      "NEW"
+    );
+
+    const keepInvalid = assessManualResolution(
+      [invalid, valid, newAna(2)],
+      decisions({ pairs: { "4-9": "keep_left" } }),
+      []
+    );
+    assert.equal(keepInvalid.confirmBlocked, true);
+    assert.equal(keepInvalid.admitPayload, false);
+    assert.deepEqual(keepInvalid.admittedRowNumbers, []);
+  });
+
+  it("does not fold an invalid peer into an already mutual duplicate pair", () => {
+    const invalid = row({
+      rowNumber: 12,
+      selected: false,
+      mapped: mapped({
+        first_name: null,
+        last_name: "Kovac",
+        external_code: "MK-1",
+      }),
+    });
+    const assessment = assessManualResolution(
+      [...duplicatePair(10, 11), invalid],
+      decisions({ pairs: { "10-11": "keep_left" } }),
+      []
+    );
+    assert.equal(assessment.pairs.length, 1);
+    assert.equal(assessment.pairs[0]!.id, "10-11");
+    assert.equal(assessment.clusters.length, 0);
+    assert.equal(assessment.admitPayload, true);
+    assert.deepEqual(assessment.admittedRowNumbers, [10]);
+    assert.equal(
+      assessment.outcomes.find((item) => item.rowNumber === 12)?.outcome,
+      "invalid"
+    );
+  });
+
+  it("rejects non-canonical row decision keys instead of ignoring them", () => {
+    const ana = newAna(1);
+    const payloadFor = (key: string, decision: ReturnType<typeof status>) =>
+      JSON.stringify({
+        version: 1,
+        rows: [
+          {
+            rowNumber: ana.rowNumber,
+            mapped: ana.mapped,
+            parentPlan: ana.parentPlan,
+            selected: ana.selected,
+          },
+        ],
+        decisions: { rows: { [key]: decision } },
+      });
+
+    const padded = parseManualResolutionEnvelope(
+      payloadFor("01", status("exclude_non_member", "coach"))
+    );
+    if (padded.ok === false) assert.fail(padded.message);
+    const paddedResolution = prepareResolvedMemberPayload({
+      rows: padded.rows,
+      decisions: padded.decisions,
+    });
+    assert.equal(paddedResolution.assessment.rejected, true);
+    assert.equal(paddedResolution.rows.length, 0);
+
+    const scientific = parseManualResolutionEnvelope(
+      payloadFor("1e0", status("needs_manual_review"))
+    );
+    if (scientific.ok === false) assert.fail(scientific.message);
+    const scientificResolution = prepareResolvedMemberPayload({
+      rows: scientific.rows,
+      decisions: scientific.decisions,
+    });
+    assert.equal(scientificResolution.assessment.rejected, true);
+    assert.equal(scientificResolution.rows.length, 0);
+
+    const canonical = prepareResolvedMemberPayload({
+      rows: [ana],
+      decisions: decisions({
+        rows: { "1": status("exclude_non_member", "coach") },
+      }),
+    });
+    assert.equal(canonical.assessment.rejected, false);
+    assert.equal(canonical.assessment.admitPayload, true);
+    assert.deepEqual(canonical.assessment.admittedRowNumbers, []);
+    assert.equal(canonical.assessment.counts.excludedNonMemberRows, 1);
+  });
 });
 
 function duplicatePair(leftNumber: number, rightNumber: number): ImportRow[] {
