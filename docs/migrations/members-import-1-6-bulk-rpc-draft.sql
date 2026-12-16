@@ -708,6 +708,9 @@ end;
 $$;
 
 revoke all on function public.import_members_batch(uuid, jsonb, text) from public;
+-- Explicit anon revoke: PostgREST/anon must never EXECUTE this RPC even if
+-- PUBLIC/default grants would otherwise leave anon callable.
+revoke execute on function public.import_members_batch(uuid, jsonb, text) from anon;
 grant execute on function public.import_members_batch(uuid, jsonb, text) to authenticated;
 -- service_role grant for ops/break-glass only — app live path must use the
 -- authenticated user session (createMembersAuthClient), not bare service_role.

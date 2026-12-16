@@ -115,6 +115,40 @@ describe("Import 1.6 draft SQL — atomic / claim-first / security", () => {
     );
   });
 
+  it("revokes anon EXECUTE on import_members_batch while granting authenticated and service_role", () => {
+    assert.match(
+      sql,
+      /revoke all on function public\.import_members_batch\(uuid, jsonb, text\) from public;/i
+    );
+    assert.match(
+      sql,
+      /revoke execute on function public\.import_members_batch\(uuid, jsonb, text\) from anon;/i
+    );
+    assert.match(
+      sql,
+      /grant execute on function public\.import_members_batch\(uuid, jsonb, text\) to authenticated;/i
+    );
+    assert.match(
+      sql,
+      /grant execute on function public\.import_members_batch\(uuid, jsonb, text\) to service_role;/i
+    );
+    // Order: public revoke → anon revoke → authenticated grant → service_role grant
+    const publicRevoke = sql.search(
+      /revoke all on function public\.import_members_batch\(uuid, jsonb, text\) from public;/i
+    );
+    const anonRevoke = sql.search(
+      /revoke execute on function public\.import_members_batch\(uuid, jsonb, text\) from anon;/i
+    );
+    const authGrant = sql.search(
+      /grant execute on function public\.import_members_batch\(uuid, jsonb, text\) to authenticated;/i
+    );
+    const serviceGrant = sql.search(
+      /grant execute on function public\.import_members_batch\(uuid, jsonb, text\) to service_role;/i
+    );
+    assert.ok(publicRevoke >= 0 && anonRevoke > publicRevoke);
+    assert.ok(authGrant > anonRevoke && serviceGrant > authGrant);
+  });
+
   it("lowercases email and family_contact_email on INSERT", () => {
     assert.match(
       sql,
