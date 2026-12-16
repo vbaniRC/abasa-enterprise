@@ -288,6 +288,22 @@ export type ConsumeRecoveryTokenHashResult =
  * Client verifyOtp does not expose redirectType; recovery proof is the
  * server-requested OTP type + verified session_id binding.
  */
+/**
+ * On branded-verify failure: if a recovery grant was already present, end the
+ * recovery session with full containment. Otherwise leave ordinary logins alone
+ * and only clear any grant cookie residue.
+ */
+async function containExistingRecoveryOrClearGrant(
+  supabase: ReturnType<typeof createAuthServerClient>,
+  hadRecoveryGrant: boolean
+): Promise<void> {
+  if (hadRecoveryGrant) {
+    await endRecoverySessionWithContainment(supabase);
+    return;
+  }
+  clearRecoveryAuthCookie();
+}
+
 export async function consumeRecoveryTokenHash(
   tokenHash: string
 ): Promise<ConsumeRecoveryTokenHashResult> {
@@ -300,10 +316,11 @@ export async function consumeRecoveryTokenHash(
   }
 
   const supabase = createAuthServerClient();
+  const hadRecoveryGrant = Boolean(readRecoveryAuthCookie());
   const signingSecret = getRecoverySigningSecretOrNull();
   if (!signingSecret) {
-    // Do not leave a prior recovery session uncontained without a grant.
-    await endRecoverySessionWithContainment(supabase);
+    // Mirror getPasswordRecoveryStatus: only tear down when a grant was present.
+    await containExistingRecoveryOrClearGrant(supabase, hadRecoveryGrant);
     return {
       ok: false,
       message:
@@ -317,9 +334,9 @@ export async function consumeRecoveryTokenHash(
   });
 
   if (error || !data?.session || !data?.user) {
-    // Failed / reused / expired verify must not clear only the grant cookie
-    // while leaving an existing recovery session able to reach the dashboard.
-    await endRecoverySessionWithContainment(supabase);
+    // Failed verify must not clear only the grant while leaving a prior
+    // recovery session uncontained — but must not sign out ordinary logins.
+    await containExistingRecoveryOrClearGrant(supabase, hadRecoveryGrant);
     return {
       ok: false,
       message: mapRecoveryVerifyOtpError(error?.message),

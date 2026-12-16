@@ -81,23 +81,23 @@ pass("branded recovery: server verifyOtp type=recovery + grant", () => {
   assert.doesNotMatch(fn, /SERVICE_ROLE|service_role/);
 });
 
-pass("branded recovery: failed verify ends session with containment", () => {
-  const start = recoveryServer.indexOf(
-    "export async function consumeRecoveryTokenHash"
+pass("branded recovery: failed verify contains only when grant was present", () => {
+  assert.match(recoveryServer, /containExistingRecoveryOrClearGrant/);
+  assert.match(recoveryServer, /hadRecoveryGrant/);
+  const helperStart = recoveryServer.indexOf(
+    "async function containExistingRecoveryOrClearGrant"
   );
-  const nextExport = recoveryServer.indexOf("\nexport ", start + 1);
-  const fn = recoveryServer.slice(
-    start,
-    nextExport === -1 ? undefined : nextExport
+  assert.ok(helperStart >= 0);
+  const helper = recoveryServer.slice(
+    helperStart,
+    recoveryServer.indexOf(
+      "export async function consumeRecoveryTokenHash",
+      helperStart
+    )
   );
-  const verifyFail = fn.indexOf("if (error || !data?.session || !data?.user)");
-  assert.ok(verifyFail >= 0);
-  const failBlock = fn.slice(verifyFail, fn.indexOf("return {", verifyFail) + 80);
-  assert.match(failBlock, /endRecoverySessionWithContainment/);
-  assert.doesNotMatch(
-    failBlock,
-    /clearRecoveryAuthCookie\(\);\s*return/
-  );
+  assert.match(helper, /if \(hadRecoveryGrant\)/);
+  assert.match(helper, /endRecoverySessionWithContainment/);
+  assert.match(helper, /clearRecoveryAuthCookie/);
 });
 
 pass("branded recovery bootstrap prefers token_hash and strips secrets", () => {
