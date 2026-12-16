@@ -162,7 +162,14 @@ pass("manual resolution step is owner-controlled and masks contact fields", () =
   assert.match(review, /maskEmail/);
   assert.match(review, /review notes only/);
   assert.match(review, /Apply safe recommendations/);
+  assert.match(review, /Review proposed keeper decisions/);
+  assert.match(review, /Accept reviewed recommendations/);
+  assert.match(review, /Undo bulk acceptance/);
+  assert.match(review, /external code will not/);
+  assert.match(review, /be imported/);
   assert.match(review, /isApplicableAutoSafePair/);
+  assert.match(review, /applyOwnerReviewProposals/);
+  assert.doesNotMatch(review, /localStorage|sessionStorage/);
   assert.match(review, /manual required/i);
   assert.match(review, /External codes differ/);
   assert.match(
@@ -251,6 +258,10 @@ pass("result shows simulated labeling and never IMPORTED when not persisted", ()
   assert.match(result, /Back to members/);
   assert.match(result, /Back to manual resolution/);
   assert.match(wizard, /onBackToResolution/);
+  assert.match(wizard, /claimsForAcceptedOwnerReview/);
+  assert.match(wizard, /bulkClaims/);
+  assert.match(wizard, /canUndoBulk/);
+  assert.match(wizard, /onUndoBulk/);
   // Back from Confirm or Result only changes the step. Decisions stay in
   // wizard React state. A new file, a rebuilt preview, and Start over clear
   // them. Refresh and leaving the page drop that state; persisting it would

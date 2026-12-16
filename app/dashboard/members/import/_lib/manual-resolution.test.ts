@@ -10,6 +10,9 @@ import { executeMemberImport } from "./execute";
 import { applyColumnMapping, suggestColumnMapping } from "./column-mapping";
 import {
   acceptedAutoSafeRecommendations,
+  acceptedOwnerReviewRecommendations,
+  claimsForAcceptedOwnerReview,
+  applyOwnerReviewProposals,
   applySafeDuplicateRecommendations,
   assessManualResolution,
   isApplicableAutoSafePair,
@@ -1905,5 +1908,345 @@ describe("auto-safe duplicate recommendations", () => {
     );
     assert.doesNotMatch(source, /inviteUserByEmail|sendInvite|nodemailer|resend/i);
     assert.doesNotMatch(source, /willCreateAuthUser:\s*true/);
+  });
+});
+
+describe("owner review bulk proposals", () => {
+  it("proposes the more complete row and does not apply it on load", () => {
+    const rows = codeDifferPair(11, 163);
+    const before = emptyManualResolutionDecisions();
+    const assessed = assessManualResolution(rows, before, []);
+    const proposal = assessed.pairs[0]?.ownerReviewProposal;
+    assert.equal(assessed.pairs[0]?.confidence, "owner_review");
+    assert.equal(assessed.pairs[0]?.recommendation, null);
+    assert.equal(proposal?.decision, "keep_left");
+    assert.equal(proposal?.keeperRowNumber, 11);
+    assert.equal(proposal?.excludedRowNumber, 163);
+    assert.equal(proposal?.leftExternalCode, "11111");
+    assert.equal(proposal?.rightExternalCode, "22222");
+    assert.equal(proposal?.externalCodesDiffer, true);
+    assert.match(proposal?.differences.join(" ") ?? "", /11111/);
+    assert.match(proposal?.differences.join(" ") ?? "", /22222/);
+    assert.equal(before.pairs["11-163"], undefined);
+    assert.equal(
+      applySafeDuplicateRecommendations(rows, before, []).pairs["11-163"],
+      undefined
+    );
+
+    const mirrored = [
+      row({
+        rowNumber: 11,
+        selected: false,
+        mapped: mapped({
+          ...rows[1]!.mapped,
+          external_code: "11111",
+        }),
+      }),
+      row({
+        rowNumber: 163,
+        selected: false,
+        mapped: mapped({
+          ...rows[0]!.mapped,
+          external_code: "22222",
+        }),
+      }),
+    ];
+    const rightProposal = assessManualResolution(
+      mirrored,
+      emptyManualResolutionDecisions(),
+      []
+    ).pairs[0]?.ownerReviewProposal;
+    assert.equal(rightProposal?.decision, "keep_right");
+    assert.equal(rightProposal?.keeperRowNumber, 163);
+  });
+
+  it("withholds a proposal when identity evidence or a populated value disagrees", () => {
+    const strangers = assessManualResolution(
+      [
+        newAna(2),
+        row({
+          rowNumber: 3,
+          selected: false,
+          mapped: mapped({
+            first_name: "Iva",
+            last_name: "Horvat",
+            date_of_birth: "2014-02-02",
+            external_code: "99999",
+          }),
+        }),
+      ],
+      emptyManualResolutionDecisions(),
+      []
+    );
+    assert.equal(strangers.pairs.length, 0);
+
+    const equivalentCodes = codeDifferPair(4, 5).map((entry) =>
+      row({
+        rowNumber: entry.rowNumber,
+        selected: false,
+        mapped: mapped({
+          first_name: "Mia",
+          last_name: "Kovac",
+          date_of_birth: "2012-03-03",
+          gender: "F",
+          email: "mia@example.test",
+          external_code: entry.mapped.external_code,
+        }),
+      })
+    );
+    assert.equal(
+      assessManualResolution(equivalentCodes, emptyManualResolutionDecisions(), [])
+        .pairs[0]?.ownerReviewProposal,
+      null
+    );
+
+    const oib = codeDifferPair(6, 7);
+    oib[1]!.mapped.oib = OTHER_OIB;
+    assert.equal(
+      classifyDuplicatePairResolution(oib[0]!.mapped, oib[1]!.mapped).confidence,
+      "manual_required"
+    );
+
+    const dob = codeDifferPair(8, 9);
+    dob[1]!.mapped.oib = SYNTHETIC_OIB;
+    dob[1]!.mapped.date_of_birth = "2013-03-03";
+    assert.equal(
+      classifyDuplicatePairResolution(dob[0]!.mapped, dob[1]!.mapped).confidence,
+      "manual_required"
+    );
+
+    const name = codeDifferPair(12, 13);
+    name[1]!.mapped.oib = SYNTHETIC_OIB;
+    name[1]!.mapped.last_name = "Babic";
+    assert.equal(
+      classifyDuplicatePairResolution(name[0]!.mapped, name[1]!.mapped).confidence,
+      "manual_required"
+    );
+
+    const email = codeDifferPair(14, 15);
+    email[1]!.mapped.email = "other@example.test";
+    assert.equal(
+      classifyDuplicatePairResolution(email[0]!.mapped, email[1]!.mapped).confidence,
+      "manual_required"
+    );
+
+    const gender = codeDifferPair(16, 17);
+    gender[1]!.mapped.gender = "M";
+    assert.equal(
+      classifyDuplicatePairResolution(gender[0]!.mapped, gender[1]!.mapped).confidence,
+      "manual_required"
+    );
+
+    const phone = codeDifferPair(18, 19);
+    phone[1]!.mapped.phone = "0922222222";
+    const phoneAssessment = assessManualResolution(
+      phone,
+      emptyManualResolutionDecisions(),
+      []
+    );
+    assert.equal(phoneAssessment.pairs[0]?.confidence, "owner_review");
+    assert.equal(phoneAssessment.pairs[0]?.ownerReviewProposal, null);
+    assert.equal(phone[0]!.mapped.phone, "0911111111");
+    assert.equal(phone[1]!.mapped.phone, "0922222222");
+
+    const address = codeDifferPair(20, 21);
+    address[1]!.mapped.address = "Ulica 9";
+    assert.equal(
+      assessManualResolution(address, emptyManualResolutionDecisions(), []).pairs[0]
+        ?.ownerReviewProposal,
+      null
+    );
+
+    const parent = codeDifferPair(22, 23);
+    parent[1]!.mapped.parent_names_raw = "Other Parent";
+    assert.equal(
+      assessManualResolution(parent, emptyManualResolutionDecisions(), []).pairs[0]
+        ?.ownerReviewProposal,
+      null
+    );
+  });
+
+  it("applies only the proposals the owner kept in the review list", () => {
+    const first = codeDifferPair(11, 163);
+    const second = codeDifferPair(30, 31);
+    second[0]!.mapped.external_code = "33333";
+    second[1]!.mapped.external_code = "44444";
+    second[0]!.mapped.first_name = "Luka";
+    second[1]!.mapped.first_name = "Luka";
+    second[0]!.mapped.last_name = "Maric";
+    second[1]!.mapped.last_name = "Maric";
+    second[0]!.mapped.email = "luka@example.test";
+    second[1]!.mapped.email = "luka@example.test";
+    second[0]!.mapped.oib = null;
+    const manual = emailConflictPair(20, 21);
+    const rows = [...first, ...second, ...manual];
+    const prior = emptyManualResolutionDecisions();
+    const open = assessManualResolution(rows, prior, []);
+    assert.equal(open.pairs.find((pair) => pair.id === "20-21")?.confidence, "manual_required");
+    assert.equal(open.pairs.find((pair) => pair.id === "20-21")?.ownerReviewProposal, null);
+
+    const partial = applyOwnerReviewProposals(rows, prior, [], ["11-163"]);
+    assert.equal(partial.pairs["11-163"], "keep_left");
+    assert.equal(partial.pairs["30-31"], undefined);
+    assert.equal(partial.pairs["20-21"], undefined);
+    assert.equal(prior.pairs["11-163"], undefined);
+
+    const already = decisions({ pairs: { "30-31": "exclude_both" } });
+    const kept = applyOwnerReviewProposals(rows, already, [], ["11-163", "30-31"]);
+    assert.equal(kept.pairs["30-31"], "exclude_both");
+    assert.equal(kept.pairs["11-163"], "keep_left");
+
+    const blocked = assessManualResolution(rows, partial, []);
+    assert.equal(blocked.confirmBlocked, true);
+    assert.equal(blocked.admitPayload, false);
+
+    const both = rows.map((entry) =>
+      entry.rowNumber === 11 || entry.rowNumber === 163
+        ? { ...entry, selected: true }
+        : entry
+    );
+    const rejected = assessManualResolution(both, partial, []);
+    assert.equal(rejected.rejected, true);
+    assert.deepEqual(rejected.admittedRowNumbers, []);
+  });
+
+  it("rejects a stale or manipulated owner-review claim and an external-code collision", () => {
+    const rows = codeDifferPair(11, 163);
+    const decided = decisions({ pairs: { "11-163": "keep_left" } });
+    const fresh = assessManualResolution(rows, decided, []);
+    const claims = acceptedOwnerReviewRecommendations(fresh.pairs, decided);
+    assert.equal(claims["11-163"]?.confidence, "owner_review");
+    const admitted = assessManualResolution(rows, decided, [], claims);
+    assert.equal(admitted.rejected, false);
+    assert.deepEqual(admitted.admittedRowNumbers, [11]);
+    const prepared = prepareResolvedMemberPayload({
+      rows,
+      decisions: decided,
+      recommendations: claims,
+    });
+    assert.equal(prepared.rows.length, 1);
+    assert.equal(prepared.rows[0]?.mapped.external_code, "11111");
+    assert.equal(
+      prepared.rows.some((item) => item.mapped.external_code === "22222"),
+      false
+    );
+    assert.equal(prepared.rows[0]?.parentPlan.willCreateAuthUser, false);
+    assert.equal(prepared.rows[0]?.emailDisposition?.disposition, "member_email");
+
+    const otherPerson = newAna(2);
+    otherPerson.mapped.email = "mia@example.test";
+    const shared = prepareResolvedMemberPayload({
+      rows: [...rows, otherPerson],
+      decisions: decided,
+      recommendations: claims,
+    });
+    assert.equal(
+      shared.rows.find((item) => item.rowNumber === 11)?.emailDisposition?.disposition,
+      "family_contact"
+    );
+
+    const changed = codeDifferPair(11, 163);
+    changed[1]!.mapped.email = "other@example.test";
+    const staleInput = assessManualResolution(changed, decided, [], claims);
+    assert.equal(staleInput.rejected, true);
+    assert.equal(staleInput.admitPayload, false);
+
+    const existing: ExistingMemberCandidate = {
+      id: 80,
+      first_name: "Someone",
+      last_name: "Else",
+      email: null,
+      phone: null,
+      date_of_birth: "2001-01-01",
+      oib: null,
+      external_code: "22222",
+    };
+    const collided = assessManualResolution(rows, decided, [existing], claims);
+    assert.equal(collided.rejected, true);
+    assert.equal(
+      assessManualResolution(rows, emptyManualResolutionDecisions(), [existing]).pairs[0]
+        ?.ownerReviewProposal,
+      null
+    );
+    const remembered = claimsForAcceptedOwnerReview(
+      { "11-163": "keep_left" },
+      decided
+    );
+    assert.equal(remembered["11-163"]?.confidence, "owner_review");
+    const rememberedRejection = assessManualResolution(
+      rows,
+      decided,
+      [existing],
+      remembered
+    );
+    assert.equal(rememberedRejection.rejected, true);
+    assert.equal(rememberedRejection.admitPayload, false);
+    assert.deepEqual(
+      claimsForAcceptedOwnerReview(
+        { "11-163": "keep_left" },
+        decisions({ pairs: { "11-163": "exclude_both" } })
+      ),
+      {}
+    );
+
+    const flipped = assessManualResolution(rows, decided, [], {
+      "11-163": {
+        confidence: "owner_review",
+        decision: "keep_right",
+        basis: "more_complete",
+      },
+    });
+    assert.equal(flipped.rejected, true);
+
+    const pretendedSafe = assessManualResolution(rows, decided, [], {
+      "11-163": {
+        confidence: "auto_safe",
+        decision: "keep_left",
+        basis: "more_complete",
+      },
+    });
+    assert.equal(pretendedSafe.rejected, true);
+  });
+
+  it("keeps staff labels owner-controlled and both write gates closed", () => {
+    const rows = codeDifferPair(11, 163);
+    const applied = applyOwnerReviewProposals(rows, emptyManualResolutionDecisions(), [], [
+      "11-163",
+    ]);
+    assert.equal(Object.keys(applied.rows).length, 0);
+    const prepared = prepareResolvedMemberPayload({
+      rows,
+      decisions: applied,
+    });
+    assert.equal(prepared.rows[0]?.parentPlan.willCreateAuthUser, false);
+    assert.notEqual(prepared.rows[0]?.parentPlan.status, "create_candidate");
+    assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+    const types = readFileSync(
+      "app/dashboard/members/import/_lib/types.ts",
+      "utf8"
+    );
+    assert.match(types, /export const IMPORT_PRODUCTION_WRITES_ENABLED = false/);
+    const sql = readFileSync(
+      "docs/migrations/members-import-1-6-bulk-rpc-draft.sql",
+      "utf8"
+    );
+    assert.match(sql, /writes_enabled boolean not null default false/);
+    const ui = readFileSync(
+      "app/dashboard/members/import/_components/ImportManualResolutionStep.tsx",
+      "utf8"
+    );
+    assert.match(ui, /Review proposed keeper decisions/);
+    assert.match(ui, /Accept reviewed recommendations/);
+    assert.doesNotMatch(ui, /useEffect\(/);
+    assert.equal(
+      assessManualResolution(duplicatePair(25, 54), emptyManualResolutionDecisions(), [])
+        .pairs[0]?.ownerReviewProposal,
+      null
+    );
+    assert.equal(
+      assessManualResolution(duplicatePair(25, 54), emptyManualResolutionDecisions(), [])
+        .pairs[0]?.confidence,
+      "auto_safe"
+    );
   });
 });

@@ -13,12 +13,14 @@ import {
   type ExistingMemberCandidate,
 } from "@/app/dashboard/members/import/_lib/duplicates";
 import {
+  applyOwnerReviewProposals,
   applySafeDuplicateRecommendations,
   assessManualResolution,
   isApplicableAutoSafePair,
   withPairDecision,
   type ManualResolutionDecisions,
   type NonMemberNote,
+  type OwnerReviewProposal,
   type OwnerRowStatus,
   type PairDecision,
   type ResolutionCounts,
@@ -63,7 +65,10 @@ type ImportManualResolutionStepProps = {
   rows: ImportRow[];
   decisions: ManualResolutionDecisions;
   existingMembers: ExistingMemberCandidate[];
+  canUndoBulk: boolean;
   onDecisionsChange: (decisions: ManualResolutionDecisions) => void;
+  onBulkAccept: (decisions: ManualResolutionDecisions) => void;
+  onUndoBulk: () => void;
   onContinue: () => void;
   onBack: () => void;
 };
@@ -84,11 +89,17 @@ export function ImportManualResolutionStep({
   rows,
   decisions,
   existingMembers,
+  canUndoBulk,
   onDecisionsChange,
+  onBulkAccept,
+  onUndoBulk,
   onContinue,
   onBack,
 }: ImportManualResolutionStepProps) {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("included");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [excludedProposalIds, setExcludedProposalIds] = useState<string[]>([]);
+  const [codeLossAcknowledged, setCodeLossAcknowledged] = useState(false);
   const assessment = useMemo(
     () => assessManualResolution(rows, decisions, existingMembers),
     [rows, decisions, existingMembers]
@@ -154,6 +165,54 @@ export function ImportManualResolutionStep({
     onDecisionsChange(
       applySafeDuplicateRecommendations(rows, decisions, existingMembers)
     );
+  }
+
+  const ownerReviewPairs = assessment.pairs.filter(
+    (pair) => pair.confidence === "owner_review"
+  );
+  const proposedPairs = ownerReviewPairs.filter(
+    (pair) => pair.ownerReviewProposal != null && decisions.pairs[pair.id] == null
+  );
+  const ownerReviewWithoutProposal = ownerReviewPairs.filter(
+    (pair) => pair.ownerReviewProposal == null
+  ).length;
+  const completedPairDecisions = assessment.pairs.filter((pair) => {
+    const decision = decisions.pairs[pair.id];
+    return (
+      decision === "keep_left" ||
+      decision === "keep_right" ||
+      decision === "exclude_both"
+    );
+  }).length;
+  const acceptedProposals = proposedPairs.filter(
+    (pair) => !excludedProposalIds.includes(pair.id)
+  );
+
+  function toggleProposal(pairId: string) {
+    setExcludedProposalIds((current) =>
+      current.includes(pairId)
+        ? current.filter((id) => id !== pairId)
+        : [...current, pairId]
+    );
+  }
+
+  function acceptReviewed() {
+    if (!reviewOpen || !codeLossAcknowledged || acceptedProposals.length === 0) {
+      return;
+    }
+    onBulkAccept(
+      applyOwnerReviewProposals(
+        rows,
+        decisions,
+        existingMembers,
+        acceptedProposals.map((pair) => pair.id)
+      )
+    );
+  }
+
+  function undoBulk() {
+    if (!canUndoBulk) return;
+    onUndoBulk();
   }
 
   function chooseStatus(rowNumber: number, status: OwnerRowStatus) {
@@ -240,20 +299,55 @@ export function ImportManualResolutionStep({
           </div>
           <p className="mt-3 text-sm leading-6 text-content-subtle">
             Apply safe recommendations fills only unresolved AUTO-SAFE pairs.
-            Owner review and manual required pairs stay for you. You can change
-            any applied keeper before confirm. There is no bulk action for
-            manual required pairs.
+            Owner review proposals stay in a separate review list until you
+            accept them. Manual required pairs are never applied in bulk. You
+            can change any applied keeper before confirm.
           </p>
-          <button
-            type="button"
-            className={`${ui.btnSecondary} mt-3`}
-            disabled={unresolvedAutoSafe === 0}
-            onClick={applySafe}
-          >
-            Apply safe recommendations
-            {unresolvedAutoSafe > 0 ? ` (${unresolvedAutoSafe})` : ""}
-          </button>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              disabled={unresolvedAutoSafe === 0}
+              onClick={applySafe}
+            >
+              Apply safe recommendations
+              {unresolvedAutoSafe > 0 ? ` (${unresolvedAutoSafe})` : ""}
+            </button>
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              aria-expanded={reviewOpen}
+              onClick={() => setReviewOpen(true)}
+            >
+              Review proposed keeper decisions
+            </button>
+            {canUndoBulk ? (
+              <button type="button" className={ui.btnSecondary} onClick={undoBulk}>
+                Undo bulk acceptance
+              </button>
+            ) : null}
+          </div>
         </ModuleInset>
+        {reviewOpen ? (
+          <OwnerReviewBulkPanel
+            ownerReviewCount={ownerReviewPairs.length}
+            proposedCount={proposedPairs.length}
+            withoutProposalCount={ownerReviewWithoutProposal}
+            manualRequiredCount={
+              assessment.pairs.filter((pair) => pair.confidence === "manual_required")
+                .length
+            }
+            completedCount={completedPairDecisions}
+            excludedProposalIds={excludedProposalIds}
+            acceptedCount={acceptedProposals.length}
+            acknowledged={codeLossAcknowledged}
+            onToggleProposal={toggleProposal}
+            onAcknowledge={setCodeLossAcknowledged}
+            onAccept={acceptReviewed}
+            rowsByNumber={rowByNumber}
+            pairs={proposedPairs}
+          />
+        ) : null}
         {assessment.pairs.map((pair) => {
           const left = rowByNumber.get(pair.leftRowNumber);
           const right = rowByNumber.get(pair.rightRowNumber);
@@ -589,6 +683,13 @@ function PairCard({
         </div>
         <p className="text-sm text-content-muted">{confidenceCopy(pair)}</p>
       </div>
+      {pair.ownerReviewProposal ? (
+        <p className="mt-3 text-sm leading-6 text-content-muted">
+          Proposed keeper is row {pair.ownerReviewProposal.keeperRowNumber}.
+          This proposal is not applied until you accept it from Review proposed
+          keeper decisions.
+        </p>
+      ) : null}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <PairSide row={left} />
         <PairSide row={right} />
@@ -650,5 +751,183 @@ function PairSide({ row }: { row: ImportRow }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function OwnerReviewBulkPanel({
+  ownerReviewCount,
+  proposedCount,
+  withoutProposalCount,
+  manualRequiredCount,
+  completedCount,
+  excludedProposalIds,
+  acceptedCount,
+  acknowledged,
+  onToggleProposal,
+  onAcknowledge,
+  onAccept,
+  rowsByNumber,
+  pairs,
+}: {
+  ownerReviewCount: number;
+  proposedCount: number;
+  withoutProposalCount: number;
+  manualRequiredCount: number;
+  completedCount: number;
+  excludedProposalIds: string[];
+  acceptedCount: number;
+  acknowledged: boolean;
+  onToggleProposal: (pairId: string) => void;
+  onAcknowledge: (checked: boolean) => void;
+  onAccept: () => void;
+  rowsByNumber: Map<number, ImportRow>;
+  pairs: WithinFilePair[];
+}) {
+  const counts: Array<{ label: string; value: number }> = [
+    { label: "Owner review pairs", value: ownerReviewCount },
+    { label: "With a proposed keeper", value: proposedCount },
+    { label: "Without a recommendation", value: withoutProposalCount },
+    { label: "Manual required pairs", value: manualRequiredCount },
+    { label: "Decisions already completed", value: completedCount },
+  ];
+  return (
+    <section className="flex flex-col gap-4" aria-label="Proposed keeper decisions">
+      <div>
+        <h4 className="text-lg font-semibold text-heading">
+          Review proposed keeper decisions
+        </h4>
+        <p className="mt-1 text-sm leading-6 text-content-subtle">
+          These proposals are not applied until you accept them. External codes
+          stay visible. Nothing is imported yet, and manual required pairs are
+          not included.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {counts.map((item) => (
+          <ModuleChip key={item.label}>
+            <p className="font-semibold text-heading">{item.value}</p>
+            <p className="mt-1">{item.label}</p>
+          </ModuleChip>
+        ))}
+      </div>
+      {pairs.length === 0 ? (
+        <p className="text-sm text-content-muted">
+          No unresolved owner-review proposals.
+        </p>
+      ) : (
+        pairs.map((pair) => {
+          const proposal = pair.ownerReviewProposal;
+          if (!proposal) return null;
+          return (
+            <ProposalCard
+              key={pair.id}
+              pair={pair}
+              proposal={proposal}
+              included={!excludedProposalIds.includes(pair.id)}
+              leftName={displayName(rowsByNumber.get(pair.leftRowNumber)!)}
+              rightName={displayName(rowsByNumber.get(pair.rightRowNumber)!)}
+              onToggle={() => onToggleProposal(pair.id)}
+            />
+          );
+        })
+      )}
+      <ModuleInset>
+        <p className="text-sm font-semibold text-heading">
+          This will keep {acceptedCount} keeper {acceptedCount === 1 ? "row" : "rows"} and
+          exclude {acceptedCount} peer {acceptedCount === 1 ? "row" : "rows"}.
+        </p>
+        <label className="mt-3 flex items-start gap-2 text-sm leading-6 text-content">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={acknowledged}
+            onChange={(event) => onAcknowledge(event.target.checked)}
+          />
+          <span>
+            I understand the excluded source row&apos;s external code will not
+            be imported.
+          </span>
+        </label>
+        <button
+          type="button"
+          className={`${ui.btnPrimary} mt-3`}
+          disabled={!acknowledged || acceptedCount === 0}
+          onClick={onAccept}
+        >
+          Accept reviewed recommendations
+        </button>
+      </ModuleInset>
+    </section>
+  );
+}
+
+function ProposalCard({
+  pair,
+  proposal,
+  included,
+  leftName,
+  rightName,
+  onToggle,
+}: {
+  pair: WithinFilePair;
+  proposal: OwnerReviewProposal;
+  included: boolean;
+  leftName: string;
+  rightName: string;
+  onToggle: () => void;
+}) {
+  return (
+    <article className="rounded-3xl border border-panel bg-panel p-5">
+      <label className="flex items-start gap-2 text-sm font-semibold text-heading">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={included}
+          onChange={onToggle}
+        />
+        <span>
+          Include rows {pair.leftRowNumber} and {pair.rightRowNumber}
+        </span>
+      </label>
+      <dl className="mt-3 grid gap-2 text-sm">
+        <div>
+          <dt className="text-content-muted">Source rows</dt>
+          <dd className="text-heading">
+            {pair.leftRowNumber} ({leftName}) and {pair.rightRowNumber} ({rightName})
+          </dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">External codes</dt>
+          <dd className="text-heading">
+            Row {pair.leftRowNumber} is {proposal.leftExternalCode}. Row{" "}
+            {pair.rightRowNumber} is {proposal.rightExternalCode}.
+          </dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Recommended keeper</dt>
+          <dd className="text-heading">Row {proposal.keeperRowNumber}</dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Excluded peer</dt>
+          <dd className="text-heading">Row {proposal.excludedRowNumber}</dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Identity evidence</dt>
+          <dd className="text-heading">{proposal.identitySummary}</dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Completeness</dt>
+          <dd className="text-heading">{proposal.completenessSummary}</dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Differences</dt>
+          <dd className="text-heading">{proposal.differences.join(" ")}</dd>
+        </div>
+        <div>
+          <dt className="text-content-muted">Why this keeper</dt>
+          <dd className="text-heading">{proposal.reason}</dd>
+        </div>
+      </dl>
+    </article>
   );
 }
