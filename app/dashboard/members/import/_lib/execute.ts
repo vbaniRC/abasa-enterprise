@@ -144,6 +144,14 @@ function classifyRow(row: ImportRow): RowClassification {
 
   switch (row.plannedAction) {
     case "import_as_new":
+      // Defence-in-depth: forged import_as_new on non-NEW cannot enter payload.
+      if (row.duplicateClass !== "NEW") {
+        return {
+          status: "needs_review",
+          counter: "needsReview",
+          detail: `Duplicate class ${row.duplicateClass} is not member-import eligible.`,
+        };
+      }
       return {
         status: "dry_run",
         counter: "imported",

@@ -89,6 +89,17 @@ export function ImportConfirmStep({
           only. No members, parents, Auth users, or invitations are created.
           Update-existing remains unavailable in this milestone.
         </p>
+        {summary.parentReviewRows > 0 ? (
+          <p className="mt-3 text-sm leading-6 text-content-muted">
+            <span className="font-semibold text-heading">
+              {summary.parentReviewRows} Parent review
+            </span>{" "}
+            row{summary.parentReviewRows === 1 ? "" : "s"} may be included —
+            selection imports the <span className="font-semibold">member only</span>.
+            Parent names stay review-only (no parents / members_parents writes,
+            willCreateAuthUser=false).
+          </p>
+        ) : null}
       </ModuleInset>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">

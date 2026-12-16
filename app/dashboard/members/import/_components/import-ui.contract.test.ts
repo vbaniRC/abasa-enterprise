@@ -90,12 +90,17 @@ pass("preview filters All/Valid/Warnings/Errors/Duplicates and masks OIB", () =>
   assert.match(preview, /parentHint/);
   assert.match(preview, /parentPlan\.raw/);
   assert.doesNotMatch(preview, /return row\.parentPlan\.note/);
+  // Import 1.7: Parent review stays visible; selection is member-only.
+  assert.match(preview, /member only/);
+  assert.match(preview, /isMemberImportRowEligible/);
+  assert.match(preview, /disabled=\{!selectable\}/);
+  assert.match(preview, /Valid New candidates are selected by default/);
   // Import 1.3: Duplicates filter includes NEEDS_REVIEW with possible/exact.
   assert.match(preview, /duplicateClass === "NEEDS_REVIEW"/);
   assert.match(preview, /DuplicateEvidencePanel/);
   assert.match(preview, /onDownloadDuplicateReport/);
   assert.match(preview, /Download duplicate report/);
-  assert.match(preview, /not auto-selected/);
+  assert.match(preview, /stay excluded/);
 });
 
 const evidencePanel = read(
@@ -138,6 +143,9 @@ pass("wizard select-all uses shared rowMatchesFilter", () => {
   const wizard = read(`${root}/_components/ImportWizard.tsx`);
   assert.match(wizard, /rowMatchesFilter/);
   assert.match(wizard, /filter\(\(row\) => rowMatchesFilter\(row, filter\)\)/);
+  assert.match(wizard, /isMemberImportRowEligible/);
+  assert.match(wizard, /clearIneligibleImportSelection/);
+  assert.match(wizard, /handlePreviewContinue/);
 });
 
 pass("wizard wires duplicate report download", () => {
@@ -152,6 +160,12 @@ pass("pipeline copies duplicateTransparency and passes rowNumber", () => {
   assert.match(pipeline, /rowNumber:\s*entry\.rowNumber/);
   // Write gate is enforced in execute/import-actions (not bundled into pipeline).
   assert.match(pipeline, /Production writes remain gated off/);
+  // Import 1.7: parent review must not deselect New candidates.
+  assert.match(pipeline, /defaultImportRowSelected/);
+  assert.doesNotMatch(
+    pipeline,
+    /parentPlan\.status !== ["']review["']/
+  );
 });
 
 pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
@@ -167,6 +181,8 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   assert.match(confirm, /summary\.wouldCreateMembers/);
   assert.match(confirm, /Would create members/);
   assert.match(confirm, /Parent review/);
+  assert.match(confirm, /member only/);
+  assert.match(confirm, /willCreateAuthUser=false/);
   assert.match(confirm, /Live import \(unavailable\)/);
   assert.match(confirm, /never starts\s+automatically/i);
   assert.match(confirm, /Run dry-run simulation/);

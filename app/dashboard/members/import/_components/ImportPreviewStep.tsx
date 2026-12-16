@@ -10,6 +10,7 @@ import {
   isDuplicateReviewRow,
 } from "@/app/dashboard/members/import/_components/DuplicateEvidencePanel";
 import { maskOib } from "@/app/dashboard/members/import/_lib/pipeline";
+import { isMemberImportRowEligible } from "@/app/dashboard/members/import/_lib/selection";
 import type {
   ImportPreviewSummary,
   ImportRow,
@@ -90,7 +91,10 @@ function parentHint(row: ImportRow): string | null {
   if (row.parentPlan.status === "deferred") {
     return raw ? `${raw} (deferred)` : "Parent deferred";
   }
-  return raw ? `${raw} (review)` : "Parent needs review";
+  // Parent review stays visible; selecting the row still imports the member only.
+  return raw
+    ? `${raw} (review — member only)`
+    : "Parent needs review — member only";
 }
 
 function rowDisplayName(row: ImportRow): string {
@@ -113,9 +117,16 @@ export function ImportPreviewStep({
 }: ImportPreviewStepProps) {
   const visible = rows.filter((row) => rowMatchesFilter(row, filter));
   const selectedCount = rows.filter((row) => row.selected).length;
+  const visibleSelectable = visible.filter((row) =>
+    isMemberImportRowEligible(row)
+  );
   const allVisibleSelected =
-    visible.length > 0 && visible.every((row) => row.selected);
+    visibleSelectable.length > 0 &&
+    visibleSelectable.every((row) => row.selected);
   const duplicateReviewCount = rows.filter(isDuplicateReviewRow).length;
+  const parentReviewSelected = rows.filter(
+    (row) => row.selected && row.parentPlan.status === "review"
+  ).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -126,8 +137,9 @@ export function ImportPreviewStep({
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
           Review validation, duplicates, and parent plans. OIB values are masked.
-          Select the rows you want included in the dry-run. Duplicate rows are
-          not auto-selected — expand match details before deciding.
+          Valid New candidates are selected by default for member-only dry-run,
+          including rows that still need parent review later. Duplicate and
+          invalid rows stay excluded — expand match details before deciding.
         </p>
       </div>
 
@@ -156,6 +168,18 @@ export function ImportPreviewStep({
         <ModuleAlert tone="warning">
           Some source fields (code, OIB, gender, address) cannot be persisted
           without a schema migration — kept for preview only.
+        </ModuleAlert>
+      ) : null}
+
+      {summary.parentReviewRows > 0 ? (
+        <ModuleAlert tone="warning">
+          {summary.parentReviewRows} row
+          {summary.parentReviewRows === 1 ? "" : "s"} marked Parent review.
+          Selecting them imports the <span className="font-semibold">member only</span>
+          {parentReviewSelected > 0
+            ? ` (${parentReviewSelected} currently selected)`
+            : ""}
+          . Parent records, Auth users, and invitations are not created.
         </ModuleAlert>
       ) : null}
 
@@ -204,10 +228,11 @@ export function ImportPreviewStep({
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
+                    disabled={visibleSelectable.length === 0}
                     onChange={(event) =>
                       onToggleAllVisible(event.target.checked)
                     }
-                    aria-label="Select all visible rows"
+                    aria-label="Select all visible eligible rows"
                   />
                   <span className="sr-only">Select</span>
                 </label>
@@ -249,16 +274,27 @@ export function ImportPreviewStep({
               visible.map((row) => {
                 const name = rowDisplayName(row);
                 const showEvidence = isDuplicateReviewRow(row);
+                const selectable = isMemberImportRowEligible(row);
                 return (
                   <tr key={row.rowNumber} className={ui.tr}>
                     <td className={ui.td}>
                       <input
                         type="checkbox"
                         checked={row.selected}
+                        disabled={!selectable}
                         onChange={(event) =>
                           onToggleRow(row.rowNumber, event.target.checked)
                         }
-                        aria-label={`Select row ${row.rowNumber}`}
+                        aria-label={
+                          selectable
+                            ? `Select row ${row.rowNumber}`
+                            : `Row ${row.rowNumber} is not eligible for member import`
+                        }
+                        title={
+                          selectable
+                            ? undefined
+                            : "Only New candidates without validation errors can be selected"
+                        }
                       />
                     </td>
                     <td className={ui.td}>{row.rowNumber}</td>

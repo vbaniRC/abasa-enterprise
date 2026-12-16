@@ -507,11 +507,19 @@ function rowEligibleForPersist(row: ImportRow): {
     };
   }
 
-  if (row.plannedAction !== "import_as_new") {
+  // Defence-in-depth: only NEW + import_as_new may enter the member payload.
+  // Parent plan status is ignored (member-only Import 1.7).
+  if (
+    row.duplicateClass !== "NEW" ||
+    row.plannedAction !== "import_as_new"
+  ) {
     return {
       eligible: false,
       status: "skipped",
-      detail: `Planned action ${row.plannedAction} is not persist-eligible.`,
+      detail:
+        row.duplicateClass !== "NEW"
+          ? `Duplicate class ${row.duplicateClass} is not persist-eligible.`
+          : `Planned action ${row.plannedAction} is not persist-eligible.`,
     };
   }
 
