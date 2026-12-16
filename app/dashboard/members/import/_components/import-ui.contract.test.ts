@@ -164,6 +164,13 @@ pass("manual resolution step is owner-controlled and masks contact fields", () =
   assert.match(review, /Apply safe recommendations/);
   assert.match(review, /isApplicableAutoSafePair/);
   assert.match(review, /manual required/i);
+  assert.match(review, /External codes differ/);
+  assert.match(
+    review,
+    /Only the chosen keeper's external code is retained/
+  );
+  assert.match(review, /not merged or/);
+  assert.match(review, /overwritten/);
   assert.doesNotMatch(review, /Apply manual recommendations/);
   assert.doesNotMatch(review, /\bage\b/i);
   assert.doesNotMatch(review, /clanovi|\.xlsx/i);

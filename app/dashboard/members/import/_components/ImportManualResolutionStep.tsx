@@ -8,7 +8,10 @@ import {
   ModuleInset,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
-import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
+import {
+  normalizeExternalCode,
+  type ExistingMemberCandidate,
+} from "@/app/dashboard/members/import/_lib/duplicates";
 import {
   applySafeDuplicateRecommendations,
   assessManualResolution,
@@ -535,7 +538,7 @@ function confidenceCopy(pair: WithinFilePair): string {
     return `AUTO-SAFE: keep row ${row} (${basis}). Not applied until you accept it.`;
   }
   if (pair.confidence === "owner_review") {
-    return "Owner review. Likely the same member, but a difference needs your decision. Not safe to apply in bulk.";
+    return "Owner review. Likely the same member, but a difference needs your decision. Choose the keeper explicitly. Not safe to apply in bulk.";
   }
   return "Manual required. Conflicting or insufficient identity. Choose a keeper, exclude both, or leave it for review.";
 }
@@ -566,6 +569,10 @@ function PairCard({
     { id: "needs_manual_review", label: "Needs manual review" },
   ];
   const recommended = pair.recommendation?.decision ?? null;
+  const leftCode = normalizeExternalCode(left.mapped.external_code);
+  const rightCode = normalizeExternalCode(right.mapped.external_code);
+  const externalCodesDiffer =
+    leftCode != null && rightCode != null && leftCode !== rightCode;
 
   return (
     <article className="rounded-3xl border border-panel bg-panel p-5 shadow-panel">
@@ -586,6 +593,15 @@ function PairCard({
         <PairSide row={left} />
         <PairSide row={right} />
       </div>
+      {externalCodesDiffer ? (
+        <div className="mt-4">
+          <ModuleAlert tone="warning">
+            <p>
+              {`External codes differ: row ${pair.leftRowNumber} is ${leftCode}, row ${pair.rightRowNumber} is ${rightCode}. Only the chosen keeper's external code is retained. The other code is not merged or overwritten.`}
+            </p>
+          </ModuleAlert>
+        </div>
+      ) : null}
       <div
         className="mt-4 flex flex-col gap-2"
         role="group"
