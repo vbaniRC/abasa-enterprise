@@ -262,6 +262,7 @@ pass("result shows simulated labeling and never IMPORTED when not persisted", ()
   assert.match(wizard, /onBackToResolution/);
   assert.match(wizard, /claimsForAcceptedOwnerReview/);
   assert.match(wizard, /revertBulkPairDecisions/);
+  assert.match(wizard, /retainUneditedBulkUndo/);
   assert.match(wizard, /bulkClaims/);
   assert.match(wizard, /canUndoBulk/);
   assert.match(wizard, /onUndoBulk/);

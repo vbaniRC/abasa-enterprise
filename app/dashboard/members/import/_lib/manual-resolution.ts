@@ -388,19 +388,52 @@ export function acceptedOwnerReviewRecommendations(
 export type OwnerReviewBulkClaim = "keep_left" | "keep_right";
 
 /**
- * Remove only the pair decisions this bulk acceptance wrote, and only while
- * they still match that acceptance. Later edits to other pairs, clusters,
- * row exclusions, and a changed decision on an accepted pair stay in place.
+ * Drop a bulk pair from the undo set once the owner changes its decision.
+ * Choosing the same keeper again afterwards is a new manual decision.
+ */
+export function retainUneditedBulkUndo(
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>> | null,
+  decisions: ManualResolutionDecisions
+): Record<string, OwnerReviewBulkClaim> | null {
+  if (applied == null) return null;
+  const kept: Record<string, OwnerReviewBulkClaim> = {};
+  for (const [id, decision] of Object.entries(applied)) {
+    if (decisions.pairs[id] === decision) kept[id] = decision;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+function pairRowNumbers(pairId: string): [number, number] | null {
+  const parts = pairId.split("-");
+  if (parts.length !== 2) return null;
+  const left = Number(parts[0]);
+  const right = Number(parts[1]);
+  if (!Number.isInteger(left) || !Number.isInteger(right)) return null;
+  return [left, right];
+}
+
+/**
+ * Remove only the pair decisions this bulk acceptance still owns. A later
+ * edit releases that pair. An inclusion mark on a reverted row is cleared so
+ * the unresolved pair is not rejected. Other row decisions stay.
  */
 export function revertBulkPairDecisions(
   decisions: ManualResolutionDecisions,
   applied: Readonly<Record<string, OwnerReviewBulkClaim>>
 ): ManualResolutionDecisions {
   const pairs = { ...decisions.pairs };
+  const rows = { ...decisions.rows };
   for (const [id, decision] of Object.entries(applied)) {
-    if (pairs[id] === decision) delete pairs[id];
+    if (pairs[id] !== decision) continue;
+    delete pairs[id];
+    const numbers = pairRowNumbers(id);
+    if (numbers == null) continue;
+    for (const rowNumber of numbers) {
+      const key = String(rowNumber);
+      if (rows[key]?.status === "include_as_member") delete rows[key];
+    }
   }
-  return { ...decisions, pairs };
+  return { ...decisions, pairs, rows };
 }
 
 /** Drop bulk claims for the pairs this undo reverts. Other claims stay. */

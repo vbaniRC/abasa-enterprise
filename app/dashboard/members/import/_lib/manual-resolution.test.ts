@@ -13,6 +13,7 @@ import {
   acceptedOwnerReviewRecommendations,
   claimsAfterBulkUndo,
   claimsForAcceptedOwnerReview,
+  retainUneditedBulkUndo,
   revertBulkPairDecisions,
   applyOwnerReviewProposals,
   applySafeDuplicateRecommendations,
@@ -2274,5 +2275,46 @@ describe("owner review bulk proposals", () => {
       ),
       { "8-9": "keep_left" }
     );
+  });
+
+  it("releases a bulk pair after the owner edits it and clears a leftover inclusion", () => {
+    const rows = [...codeDifferPair(11, 163), newAna(2, true)];
+    const applied = { "11-163": "keep_left" as const };
+    const accepted = decisions({
+      pairs: applied,
+      rows: {
+        "11": { status: "include_as_member", note: null },
+        "2": { status: "exclude_non_member", note: "staff" },
+      },
+    });
+    const stuck = {
+      ...accepted,
+      pairs: {},
+    };
+    assert.equal(assessManualResolution(rows, stuck, []).rejected, true);
+
+    const undone = revertBulkPairDecisions(accepted, applied);
+    const assessed = assessManualResolution(rows, undone, []);
+    assert.equal(undone.pairs["11-163"], undefined);
+    assert.equal(undone.rows["11"], undefined);
+    assert.equal(undone.rows["2"]?.note, "staff");
+    assert.equal(assessed.rejected, false);
+    assert.equal(assessed.confirmBlocked, true);
+
+    const edited = retainUneditedBulkUndo(
+      applied,
+      decisions({ pairs: { "11-163": "exclude_both" } })
+    );
+    assert.equal(edited, null);
+    const chosenAgain = decisions({
+      pairs: { "11-163": "keep_left" },
+      rows: { "11": { status: "include_as_member", note: null } },
+    });
+    const kept = revertBulkPairDecisions(
+      chosenAgain,
+      retainUneditedBulkUndo(edited, chosenAgain) ?? {}
+    );
+    assert.equal(kept.pairs["11-163"], "keep_left");
+    assert.equal(kept.rows["11"]?.status, "include_as_member");
   });
 });

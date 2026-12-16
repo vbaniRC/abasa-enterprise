@@ -32,6 +32,7 @@ import {
   claimsForAcceptedOwnerReview,
   assessManualResolution,
   emptyManualResolutionDecisions,
+  retainUneditedBulkUndo,
   revertBulkPairDecisions,
   type ManualResolutionDecisions,
   type OwnerReviewBulkClaim,
@@ -121,6 +122,7 @@ export function ImportWizard() {
       }
       return changed ? kept : current;
     });
+    setBulkUndo((current) => retainUneditedBulkUndo(current, next));
   }
 
   function handleBulkAccept(next: ManualResolutionDecisions) {
