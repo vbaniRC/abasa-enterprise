@@ -4,6 +4,17 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import {
+  decideParentMutation,
+  parentMutationMessage,
+  readParentManagementWritesEnabled,
+} from "@/app/dashboard/parents/_lib/parent-management-gate";
+import {
+  isFailure,
+  linkDuplicateDecision,
+  parseParentRelation,
+} from "@/app/dashboard/parents/_lib/parent-input";
+import { probeParentsClubSchemaLive } from "@/app/dashboard/parents/_lib/parent-schema";
 import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import type { MemberActionResult } from "@/app/dashboard/members/_lib/types";
 
@@ -160,8 +171,27 @@ export async function listMemberParents(
   };
 }
 
+async function rejectIfParentWritesClosed(
+  clubId: string | null
+): Promise<MemberActionResult | null> {
+  const decision = decideParentMutation({
+    authenticated: true,
+    authorised: true,
+    clubId,
+    writesEnabled: readParentManagementWritesEnabled(),
+    schemaReady: await probeParentsClubSchemaLive(),
+  });
+
+  if (isFailure(decision)) {
+    return { ok: false, message: parentMutationMessage(decision.block) };
+  }
+
+  return null;
+}
+
 /**
  * Unlink a parent from a club-scoped member after verifying membership.
+ * Removes the relationship only. The parent contact stays.
  */
 export async function unlinkMemberParent(
   memberId: number | string,
@@ -178,6 +208,12 @@ export async function unlinkMemberParent(
 
   if (!access.clubId) {
     return { ok: false, message: "Club not found." };
+  }
+
+  const closed = await rejectIfParentWritesClosed(access.clubId);
+
+  if (closed) {
+    return closed;
   }
 
   const supabase = getMembersAdminClient();
@@ -213,19 +249,21 @@ export async function unlinkMemberParent(
 
   revalidatePath(`/dashboard/members/${parsedMemberId.data}/parents`);
   revalidatePath(`/dashboard/members/${parsedMemberId.data}`);
+  revalidatePath("/dashboard/parents");
+  revalidatePath(`/dashboard/parents/${parsedParentId.data}`);
+  revalidatePath(`/dashboard/parents/${parsedParentId.data}/children`);
 
   return { ok: true, message: "Parent unlinked." };
 }
 
 /**
- * Link an existing parent to a club member only when that parent is already
- * linked to at least one member in the same club (join-scoped reuse).
- * Does not create parents or perform global parent search.
+ * Link an existing parent contact to a member in the manager's club.
+ * The parent must already have this club's club_id. Does not create parents.
  */
 export async function linkMemberParent(
   memberId: number | string,
   parentId: number | string,
-  relation = "parent"
+  relation: unknown = "parent"
 ): Promise<MemberActionResult> {
   const parsedMemberId = memberIdSchema.safeParse(memberId);
   const parsedParentId = parentIdSchema.safeParse(parentId);
@@ -234,10 +272,22 @@ export async function linkMemberParent(
     return { ok: false, message: "Invalid member or parent ID." };
   }
 
+  const parsedRelation = parseParentRelation(relation);
+
+  if (!parsedRelation) {
+    return { ok: false, message: "Choose Parent, Guardian, or Other contact." };
+  }
+
   const access = await requireClubManager();
 
   if (!access.clubId) {
     return { ok: false, message: "Club not found." };
+  }
+
+  const closed = await rejectIfParentWritesClosed(access.clubId);
+
+  if (closed) {
+    return closed;
   }
 
   const supabase = getMembersAdminClient();
@@ -255,57 +305,24 @@ export async function linkMemberParent(
     return { ok: false, message: "Member not found." };
   }
 
-  // Parent must already be linked to some member in this club (join tenancy).
-  const { data: parentLinks, error: parentLinksError } = await supabase
-    .from("members_parents")
-    .select("member_id")
-    .eq("parent_id", parsedParentId.data);
-
-  if (parentLinksError) {
-    console.error("[member-parents] parent links load failed", {
-      memberId: parsedMemberId.data,
-      parentId: parsedParentId.data,
-      clubId: access.clubId,
-      code: parentLinksError.code,
-    });
-    return { ok: false, message: "Unable to verify parent for this club." };
-  }
-
-  const linkedMemberIds = Array.from(
-    new Set((parentLinks ?? []).map((row) => row.member_id))
-  );
-
-  if (linkedMemberIds.length === 0) {
-    return {
-      ok: false,
-      message:
-        "Parent is not linked to any member in this club. Global parent search and create are blocked pending tenancy.",
-    };
-  }
-
-  const { data: clubMemberHit, error: clubMemberError } = await supabase
-    .from("members")
-    .select("id")
+  const { data: parent, error: parentError } = await supabase
+    .from("parents")
+    .select("id, club_id")
+    .eq("id", parsedParentId.data)
     .eq("club_id", access.clubId)
-    .in("id", linkedMemberIds)
-    .limit(1);
+    .maybeSingle();
 
-  if (clubMemberError) {
-    console.error("[member-parents] club parent check failed", {
+  if (parentError) {
+    console.error("[member-parents] parent lookup failed", {
       memberId: parsedMemberId.data,
       parentId: parsedParentId.data,
-      clubId: access.clubId,
-      code: clubMemberError.code,
+      code: parentError.code,
     });
     return { ok: false, message: "Unable to verify parent for this club." };
   }
 
-  if (!clubMemberHit || clubMemberHit.length === 0) {
-    return {
-      ok: false,
-      message:
-        "Parent is not linked to any member in this club. Global parent search and create are blocked pending tenancy.",
-    };
+  if (!parent || parent.club_id !== access.clubId) {
+    return { ok: false, message: "Parent not found." };
   }
 
   const { data: existing, error: existingError } = await supabase
@@ -319,20 +336,19 @@ export async function linkMemberParent(
     console.error("[member-parents] existing link check failed", {
       memberId: parsedMemberId.data,
       parentId: parsedParentId.data,
-      clubId: access.clubId,
       code: existingError.code,
     });
     return { ok: false, message: "Unable to verify existing link." };
   }
 
-  if (existing) {
-    return { ok: true, message: "Parent is already linked." };
+  if (linkDuplicateDecision(Boolean(existing)) === "already_linked") {
+    return { ok: true, message: "This parent is already linked to this member." };
   }
 
   const { error: insertError } = await supabase.from("members_parents").insert({
     member_id: parsedMemberId.data,
     parent_id: parsedParentId.data,
-    relation: relation.trim() || "parent",
+    relation: parsedRelation,
   });
 
   if (insertError) {
@@ -347,6 +363,9 @@ export async function linkMemberParent(
 
   revalidatePath(`/dashboard/members/${parsedMemberId.data}/parents`);
   revalidatePath(`/dashboard/members/${parsedMemberId.data}`);
+  revalidatePath("/dashboard/parents");
+  revalidatePath(`/dashboard/parents/${parsedParentId.data}`);
+  revalidatePath(`/dashboard/parents/${parsedParentId.data}/children`);
 
   return { ok: true, message: "Parent linked." };
 }

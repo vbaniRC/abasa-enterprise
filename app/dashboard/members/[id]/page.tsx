@@ -5,6 +5,7 @@ import {
   EnvelopeIcon,
   PencilSquareIcon,
   PhoneIcon,
+  UserGroupIcon,
 } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -75,10 +76,19 @@ export default async function MemberDetailPage({ params }: PageProps) {
       description="Review member profile details for the authenticated club."
       backHref="/dashboard/members"
       action={
-        <Link href={`/dashboard/members/${member.id}/edit`} className={ui.btnPrimary}>
-          <PencilSquareIcon className="h-5 w-5" />
-          Edit member
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href={`/dashboard/members/${member.id}/parents`}
+            className={ui.btnSecondary}
+          >
+            <UserGroupIcon className="h-5 w-5" />
+            Parents
+          </Link>
+          <Link href={`/dashboard/members/${member.id}/edit`} className={ui.btnPrimary}>
+            <PencilSquareIcon className="h-5 w-5" />
+            Edit member
+          </Link>
+        </div>
       }
     >
       <section className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
