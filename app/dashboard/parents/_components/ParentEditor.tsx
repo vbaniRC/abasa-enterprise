@@ -48,9 +48,13 @@ export function ParentEditor({
         lastName: form.lastName,
         email: form.email,
         phone: form.phone,
-      }).then((result) => {
-        setMessage(result.message);
-      });
+      })
+        .then((result) => {
+          setMessage(result.message);
+        })
+        .catch(() => {
+          setMessage("Could not save this parent. Refresh and try again.");
+        });
     });
   }
 

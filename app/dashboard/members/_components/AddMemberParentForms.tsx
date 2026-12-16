@@ -58,24 +58,36 @@ export function AddMemberParentForms({
     const term = query;
     setIsSearching(true);
 
-    void searchClubParents(term).then((result) => {
-      if (generation !== searchGeneration.current) {
-        return;
-      }
+    void searchClubParents(term)
+      .then((result) => {
+        if (generation !== searchGeneration.current) {
+          return;
+        }
 
-      setIsSearching(false);
+        if (isFailure(result)) {
+          setResults([]);
+          setMessage(result.message);
+          return;
+        }
 
-      if (isFailure(result)) {
+        setResults(result.parents);
+        setMessage(
+          result.parents.length === 0 ? "No matching parents in this club." : null
+        );
+      })
+      .catch(() => {
+        if (generation !== searchGeneration.current) {
+          return;
+        }
+
         setResults([]);
-        setMessage(result.message);
-        return;
-      }
-
-      setResults(result.parents);
-      setMessage(
-        result.parents.length === 0 ? "No matching parents in this club." : null
-      );
-    });
+        setMessage("Parent search failed. Refresh and try again.");
+      })
+      .finally(() => {
+        if (generation === searchGeneration.current) {
+          setIsSearching(false);
+        }
+      });
   }
 
   function link(parentId: number) {
@@ -85,14 +97,20 @@ export function AddMemberParentForms({
 
     setIsLinking(true);
 
-    void linkMemberParent(memberId, parentId, relation).then((result) => {
-      setIsLinking(false);
-      setMessage(result.message);
+    void linkMemberParent(memberId, parentId, relation)
+      .then((result) => {
+        setMessage(result.message);
 
-      if (result.ok) {
-        router.refresh();
-      }
-    });
+        if (result.ok) {
+          router.refresh();
+        }
+      })
+      .catch(() => {
+        setMessage("Could not link this parent. Refresh and try again.");
+      })
+      .finally(() => {
+        setIsLinking(false);
+      });
   }
 
   return (

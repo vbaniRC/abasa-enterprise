@@ -57,18 +57,22 @@ export function MemberParentsPanel({
     }
 
     startTransition(() => {
-      void unlinkMemberParent(memberId, parentId).then((result) => {
-        if (!result.ok) {
-          setMessage(result.message);
-          return;
-        }
+      void unlinkMemberParent(memberId, parentId)
+        .then((result) => {
+          if (!result.ok) {
+            setMessage(result.message);
+            return;
+          }
 
-        setParents((current) =>
-          current.filter((parent) => parent.parentId !== parentId)
-        );
-        setMessage(result.message);
-        router.refresh();
-      });
+          setParents((current) =>
+            current.filter((parent) => parent.parentId !== parentId)
+          );
+          setMessage(result.message);
+          router.refresh();
+        })
+        .catch(() => {
+          setMessage("Could not remove this parent link. Refresh and try again.");
+        });
     });
   }
 
