@@ -1,5 +1,8 @@
 -- =============================================================================
 -- DRAFT ONLY — Members Import 1.4 parent tenancy (Option A: parents.club_id)
+-- Superseded as the prepared migration by:
+--   supabase/migrations/20261216220000_parents_club_id_v1.sql
+-- This file stays commented and is not an apply path.
 -- =============================================================================
 -- Location: docs/migrations/ (NOT under supabase/migrations/).
 -- CI / supabase CLI do NOT auto-apply this file.

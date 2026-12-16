@@ -679,6 +679,7 @@ export type Database = {
       }
       parents: {
         Row: {
+          club_id: string
           created_at: string | null
           email: string | null
           first_name: string
@@ -687,6 +688,7 @@ export type Database = {
           phone: string | null
         }
         Insert: {
+          club_id: string
           created_at?: string | null
           email?: string | null
           first_name: string
@@ -695,6 +697,7 @@ export type Database = {
           phone?: string | null
         }
         Update: {
+          club_id?: string
           created_at?: string | null
           email?: string | null
           first_name?: string
@@ -702,7 +705,15 @@ export type Database = {
           last_name?: string
           phone?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "parents_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "club"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       payments: {
         Row: {

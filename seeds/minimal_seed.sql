@@ -110,8 +110,15 @@ insert into public.members (
   '2014-01-15'
 ) on conflict (id) do nothing;
 
-insert into public.parents (id, first_name, last_name, email, phone) values
-  (1001, 'Demo', 'Parent', 'parent@example.com', '+38510000004')
+insert into public.parents (id, club_id, first_name, last_name, email, phone) values
+  (
+    1001,
+    '00000000-0000-4000-8000-000000000001',
+    'Demo',
+    'Parent',
+    'parent@example.com',
+    '+38510000004'
+  )
 on conflict (id) do nothing;
 
 insert into public.members_parents (member_id, parent_id, relation) values
