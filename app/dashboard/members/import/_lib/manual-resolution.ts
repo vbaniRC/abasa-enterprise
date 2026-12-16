@@ -9,6 +9,9 @@
  * - AUTO-SAFE is a recommendation only. It is not applied until the owner
  *   accepts it. Confirm stays blocked until every pair has keep-left,
  *   keep-right, or exclude-both.
+ * - A populated external-code disagreement does not veto strong independent
+ *   identity. That pair is owner review. Only the chosen keeper's code is
+ *   retained; the other code is not merged or overwritten.
  * - Role labels (coach, staff, administrator, former member, other) are
  *   stored only when the owner sends them. Never infer a role from a date
  *   of birth, name, email, parent text, or any other personal field.
@@ -373,6 +376,11 @@ type ComparedField = {
  * Member-persistence and review fields. Family-contact email is not a source
  * column; shared-email disposition is applied later and is not compared here.
  * Parent text is review metadata only — it never creates a parent or Auth user.
+ *
+ * External code stays a source identifier. It is excluded from the identity
+ * and material vetoes: a populated disagreement is owner review when name and
+ * date of birth, or a checksum-valid OIB, already agree. A blank code is not
+ * a conflict and can still make one row more complete.
  */
 function comparedMemberFields(
   left: MappedImportValues,
@@ -380,8 +388,8 @@ function comparedMemberFields(
 ): ComparedField[] {
   return [
     {
-      material: true,
-      identity: true,
+      material: false,
+      identity: false,
       compared: compareValues(
         normalizeExternalCode(left.external_code),
         normalizeExternalCode(right.external_code)
@@ -434,6 +442,8 @@ function comparedMemberFields(
  * or the member fields are equivalent, and no populated value conflicts.
  * A blank never beats a populated value. Parent-text differences are review
  * metadata, not a silent merge and not a parent write.
+ * Differing populated external codes are a conflict, so they take the owner
+ * review branch and never receive an AUTO-SAFE recommendation.
  */
 export function classifyDuplicatePairResolution(
   left: MappedImportValues,
@@ -719,6 +729,21 @@ function isKeeperImportable(
   if (hasExistingMemberMatch(classification)) return false;
   if (serverIssues.some((issue) => issue.severity === "error")) return false;
   return Boolean(blankToNull(mapped.first_name) && blankToNull(mapped.last_name));
+}
+
+function externalCodeCollidesWithExistingMember(
+  mapped: MappedImportValues,
+  existingMembers: readonly ExistingMemberCandidate[]
+): boolean {
+  const code = normalizeExternalCode(mapped.external_code);
+  if (code == null) return false;
+  return existingMembers.some(
+    (member) => normalizeExternalCode(member.external_code) === code
+  );
+}
+
+function externalCodeCollisionReason(rowNumber: number): string {
+  return `Row ${rowNumber} external code already belongs to an existing club member. That code is not overwritten.`;
 }
 
 type ClassifiedRow = {
@@ -1026,6 +1051,18 @@ export function assessManualResolution(
       continue;
     }
 
+    if (
+      externalCodeCollidesWithExistingMember(keeper.row.mapped, existingMembers)
+    ) {
+      rejectionReasons.push(externalCodeCollisionReason(keeper.row.rowNumber));
+      considerClaim(keeper.row, false);
+      outcomes.push(
+        { rowNumber: keeper.row.rowNumber, outcome: "excluded_confirmed" },
+        { rowNumber: loser.row.rowNumber, outcome: "excluded_duplicate" }
+      );
+      continue;
+    }
+
     const allowed = isKeeperImportable(
       keeper.classification,
       keeper.issues,
@@ -1111,6 +1148,15 @@ export function assessManualResolution(
         for (const rowNumber of cluster.rowNumbers) {
           outcomes.push({ rowNumber, outcome: "excluded_duplicate" });
         }
+        continue;
+      }
+      if (
+        externalCodeCollidesWithExistingMember(keeper.row.mapped, existingMembers)
+      ) {
+        rejectionReasons.push(externalCodeCollisionReason(keeperNumber));
+        considerClaim(keeper.row, false);
+        outcomes.push({ rowNumber: keeperNumber, outcome: "excluded_confirmed" });
+        excludeRest();
         continue;
       }
       const allowed = isKeeperImportable(
