@@ -4,6 +4,7 @@ import { ModuleAlert } from "@/app/dashboard/_components/ModuleShell";
 import { MembersShell } from "@/app/dashboard/members/_components/member-ui";
 import { MemberParentsPanel } from "@/app/dashboard/members/_components/MemberParentsPanel";
 import { listMemberParents } from "@/app/dashboard/members/_lib/member-parents-actions";
+import { getParentManagementStatus } from "@/app/dashboard/parents/_lib/parent-management-actions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -17,7 +18,10 @@ function isMissingMemberResult(message: string) {
 }
 
 export default async function MemberParentsPage({ params }: PageProps) {
-  const result = await listMemberParents(params.id);
+  const [result, status] = await Promise.all([
+    listMemberParents(params.id),
+    getParentManagementStatus(),
+  ]);
 
   if (result.ok === false) {
     const { message } = result;
@@ -28,7 +32,7 @@ export default async function MemberParentsPage({ params }: PageProps) {
 
     return (
       <MembersShell
-        title="Member parents"
+        title="Parents"
         description="Linked parent contacts for this member."
         backHref="/dashboard/members"
       >
@@ -40,10 +44,20 @@ export default async function MemberParentsPage({ params }: PageProps) {
   const memberName = `${result.member.firstName} ${result.member.lastName}`;
 
   return (
-    <MemberParentsPanel
-      memberId={result.member.id}
-      memberName={memberName}
-      initialParents={result.parents}
-    />
+    <MembersShell
+      title="Parents"
+      description={`Parent contacts for ${memberName}.`}
+      backHref={`/dashboard/members/${result.member.id}`}
+    >
+      <MemberParentsPanel
+        key={result.parents.map((parent) => parent.parentId).join("-")}
+        memberId={result.member.id}
+        memberName={memberName}
+        initialParents={result.parents}
+        canWrite={status.canWrite}
+        canSearch={status.canSearch}
+        canCreate={false}
+      />
+    </MembersShell>
   );
 }

@@ -1,5 +1,9 @@
 # Members & Parents Security Hardening Phase 1 — Parent access blockers (Agent 2)
 
+Manual parent management now has a separate fail-closed gate, `PARENT_MANAGEMENT_WRITES_ENABLED`. Missing or invalid values stay disabled. Directory and search queries require a fresh check that `parents.club_id` exists; otherwise they return the prepared unavailable state and do not run an unscoped query. Create-and-link is not executed: the transactional function is only a draft in `docs/migrations/parents-create-and-link-v1-draft.sql`. The notes below are the Phase 1 record.
+
+
+
 ## Production surface (assumed)
 
 - RLS enabled on `public.parents`, `public.members_parents`, and `public.members`
@@ -21,8 +25,8 @@
 Server module: `app/dashboard/members/_lib/member-parents-actions.ts`
 
 1. `listMemberParents` — `requireClubManager`, verify `members.club_id == access.clubId` via service role, then `members_parents` ⨝ `parents` for that `member_id` only
-2. `unlinkMemberParent` — same member club check, then delete the link row
-3. `linkMemberParent` — same member club check, and parent must already be linked to **some member in the same club** (join tenancy). No create. No global search.
+2. `unlinkMemberParent` — same member club check, then delete the link row only. The parent write gate and a fresh `parents.club_id` check run first.
+3. `linkMemberParent` — same member club check, then the parent row must have `club_id` equal to the session club. No create. No global search. The write gate and schema check run first.
 
 UI: `app/dashboard/members/[id]/parents/page.tsx` loads via the list action; unlink uses the server action. Add/search/create UI is replaced with an explicit unavailable message.
 

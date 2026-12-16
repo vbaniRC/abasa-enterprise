@@ -47,10 +47,15 @@ pass("member-parents actions require club manager + club-scoped member check", (
   assert.match(actions, /export async function linkMemberParent/);
 });
 
-pass("linkMemberParent refuses parents not already join-linked to the club", () => {
-  assert.match(actions, /not linked to any member in this club/);
+pass("link and unlink stay behind the parent write gate", () => {
+  assert.match(actions, /decideParentMutation/);
+  assert.match(actions, /probeParentsClubSchemaLive/);
+  assert.match(actions, /Parent not found/);
+  assert.match(actions, /\.eq\("club_id", access\.clubId\)/);
   assert.doesNotMatch(actions, /\.from\("parents"\)\s*\.insert/);
+  assert.doesNotMatch(actions, /\.from\("parents"\)\s*\.delete/);
   assert.doesNotMatch(actions, /ilike/);
+  assert.doesNotMatch(actions, /auth\.admin\.createUser/);
 });
 
 pass("member parents page no longer uses browser supabaseClient", () => {
@@ -58,7 +63,13 @@ pass("member parents page no longer uses browser supabaseClient", () => {
   assert.doesNotMatch(memberParentsPanel, /supabaseClient/);
   assert.match(memberParentsPage, /listMemberParents/);
   assert.match(memberParentsPanel, /unlinkMemberParent/);
-  assert.match(memberParentsPanel, /temporarily unavailable/i);
+  assert.match(memberParentsPanel, /PARENT_MANAGEMENT_PREPARED_MESSAGE/);
+  assert.match(memberParentsPage, /canCreate=\{false\}/);
+  assert.match(
+    read("app/dashboard/members/[id]/page.tsx"),
+    /\/dashboard\/members\/\$\{member\.id\}\/parents/
+  );
+  assert.doesNotMatch(memberParentsPanel, /localStorage/);
 });
 
 pass("member parents page distinguishes missing member from load failures", () => {
@@ -77,7 +88,8 @@ pass("parents directory/edit/children pages do not query parents client-side", (
     assert.doesNotMatch(source, /supabaseClient/);
     assert.doesNotMatch(source, /\.from\(["']parents["']\)/);
     assert.doesNotMatch(source, /\.from\(["']members_parents["']\)/);
-    assert.match(source, /unavailable/i);
+    assert.match(source, /PARENT_MANAGEMENT_PREPARED_MESSAGE/);
+    assert.doesNotMatch(source, /localStorage/);
   }
 });
 
