@@ -7,6 +7,7 @@ import {
   coachInsertKeys,
   coachInsertRow,
   coachSearchOrFilter,
+  coachSearchTerm,
   coachesVisibleToClub,
   coachUpdateKeys,
   coachUpdateRow,
@@ -280,7 +281,15 @@ pass("cross-club coach access rejected", () => {
   );
   assert.equal(visible.length, 1);
   assert.equal(visible[0]?.clubId, CLUB);
-  assert.equal(coachSearchOrFilter('a,b'), null);
+  assert.equal(coachSearchOrFilter("a,b"), null);
+});
+
+pass("repeated search query uses the first string", () => {
+  assert.equal(coachSearchTerm(["Ana", "Ivo"]), "Ana");
+  assert.equal(coachSearchTerm([1, "Ana"]), "Ana");
+  assert.equal(coachSearchTerm(undefined), "");
+  assert.match(coachSearchOrFilter(["Ana"]) ?? "", /Ana/);
+  assert.equal(coachSearchOrFilter(["a,b"]), null);
 });
 
 pass("edit does not modify club_id or profile_id", () => {

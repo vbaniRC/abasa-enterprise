@@ -3,17 +3,17 @@ import Link from "next/link";
 import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 import { listCoachContacts } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { COACH_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/coaches/_lib/coach-management-gate";
-import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
+import { coachSearchTerm, isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 type PageProps = {
-  searchParams?: { q?: string };
+  searchParams?: { q?: string | string[] };
 };
 
 export default async function CoachesPage({ searchParams }: PageProps) {
-  const query = searchParams?.q ?? "";
+  const query = coachSearchTerm(searchParams?.q);
   const directory = await listCoachContacts(query);
 
   return (

@@ -7,6 +7,7 @@ import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import {
   coachInsertRow,
   coachSearchOrFilter,
+  coachSearchTerm,
   coachesVisibleToClub,
   coachUpdateRow,
   isFailure,
@@ -78,7 +79,7 @@ export async function readCoachDirectoryState() {
   };
 }
 
-export async function listCoachContacts(search: string): Promise<
+export async function listCoachContacts(search: unknown): Promise<
   | { ok: true; coaches: CoachDirectoryRow[]; canWrite: boolean }
   | { ok: false; message: string; canWrite: false }
 > {
@@ -119,9 +120,10 @@ export async function listCoachContacts(search: string): Promise<
     .order("last_name", { ascending: true })
     .limit(200);
 
-  const filter = coachSearchOrFilter(search);
+  const term = coachSearchTerm(search);
+  const filter = coachSearchOrFilter(term);
 
-  if (search.trim() && !filter) {
+  if (term.trim() && !filter) {
     return { ok: true, coaches: [], canWrite };
   }
 

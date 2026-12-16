@@ -242,8 +242,24 @@ export function coachUpdateKeys() {
   return [...UPDATE_KEYS];
 }
 
-export function coachSearchOrFilter(raw: string): string | null {
-  const term = raw.trim().slice(0, 80);
+export function coachSearchTerm(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === "string") {
+        return item;
+      }
+    }
+  }
+
+  return "";
+}
+
+export function coachSearchOrFilter(raw: unknown): string | null {
+  const term = coachSearchTerm(raw).trim().slice(0, 80);
 
   if (!term || UNSAFE_SEARCH.test(term) || /[\u0000-\u001F]/.test(term)) {
     return null;
