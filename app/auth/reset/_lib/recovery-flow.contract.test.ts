@@ -60,6 +60,54 @@ pass("server sets httpOnly signed grant bound to session_id", () => {
   assert.doesNotMatch(recoveryServer, /refresh_token|refreshTokenFingerprint/);
 });
 
+pass("branded recovery: server verifyOtp type=recovery + grant", () => {
+  assert.match(recoveryServer, /export async function consumeRecoveryTokenHash/);
+  assert.match(recoveryServer, /verifyOtp\(\{/);
+  assert.match(recoveryServer, /token_hash:\s*tokenHash/);
+  assert.match(recoveryServer, /type:\s*RECOVERY_VERIFY_OTP_TYPE/);
+  assert.match(recoveryServer, /RECOVERY_VERIFY_OTP_TYPE/);
+  // Grant mint after successful verify — same cookie path as PKCE.
+  const start = recoveryServer.indexOf(
+    "export async function consumeRecoveryTokenHash"
+  );
+  assert.ok(start >= 0);
+  const nextExport = recoveryServer.indexOf("\nexport ", start + 1);
+  const fn = recoveryServer.slice(
+    start,
+    nextExport === -1 ? undefined : nextExport
+  );
+  assert.match(fn, /createRecoveryGrant/);
+  assert.match(fn, /setRecoveryAuthCookie/);
+  assert.doesNotMatch(fn, /SERVICE_ROLE|service_role/);
+});
+
+pass("branded recovery bootstrap prefers token_hash and strips secrets", () => {
+  const bootstrap = readFileSync(
+    resolve("app/auth/reset/_lib/reset-bootstrap.ts"),
+    "utf8"
+  );
+  assert.match(bootstrap, /parseRecoverySearchParams/);
+  assert.match(bootstrap, /consumeRecoveryTokenHashOnce/);
+  assert.match(bootstrap, /stripSensitiveRecoverySearch/);
+  assert.match(bootstrap, /token_hash:/);
+  // Legacy PKCE path retained.
+  assert.match(bootstrap, /consumeAuthCode/);
+  assert.match(bootstrap, /pkce_code/);
+});
+
+pass("signup verify remains recovery-free", () => {
+  const verifySignup = readFileSync(
+    resolve("app/auth/verify/_lib/verify-signup.ts"),
+    "utf8"
+  );
+  assert.match(
+    verifySignup,
+    /SIGNUP_VERIFY_OTP_TYPES\s*=\s*\["email",\s*"signup"\]/
+  );
+  assert.doesNotMatch(verifySignup, /"recovery"/);
+  assert.match(verifySignup, /SIGNUP_VERIFY_SUCCESS_PATH\s*=\s*"\/dashboard"/);
+});
+
 pass("ordinary login clears recovery authorization", () => {
   assert.match(login, /clearPasswordRecoveryAuthorization/);
 });
@@ -252,6 +300,13 @@ pass("reset bootstrap uses single-flight helper", () => {
     "utf8"
   );
   assert.match(bootstrap, /inFlight/);
+  const once = readFileSync(
+    resolve("app/auth/reset/_lib/consume-recovery-token-once.ts"),
+    "utf8"
+  );
+  assert.match(once, /consumeRecoveryTokenHashOnce/);
+  assert.match(once, /inFlight/);
+  assert.match(once, /Completed verifications are not cached/);
 });
 
 pass("callback uses single-flight code exchange", () => {

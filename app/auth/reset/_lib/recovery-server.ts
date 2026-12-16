@@ -23,6 +23,10 @@ import {
   resolveRecoverySigningSecret,
   verifyRecoveryGrant,
 } from "@/app/auth/reset/_lib/recovery-grant";
+import {
+  RECOVERY_VERIFY_OTP_TYPE,
+  mapRecoveryVerifyOtpError,
+} from "@/app/auth/reset/_lib/recovery-token";
 
 function getRequiredEnv(name: string) {
   const value = process.env[name];
@@ -268,6 +272,79 @@ export async function consumeAuthCode(
 
   clearRecoveryAuthCookie();
   return { ok: true, type: "session", userId: identity.userId };
+}
+
+export type ConsumeRecoveryTokenHashResult =
+  | { ok: true; type: "recovery"; userId: string }
+  | { ok: false; message: string };
+
+/**
+ * Server-side branded recovery verification.
+ *
+ * Calls verifyOtp with a hard-coded type=recovery (never trusts client type
+ * beyond the bootstrap allowlist). On success, mints the same httpOnly HMAC
+ * recovery grant used by the PKCE path so password update stays gated.
+ *
+ * Client verifyOtp does not expose redirectType; recovery proof is the
+ * server-requested OTP type + verified session_id binding.
+ */
+export async function consumeRecoveryTokenHash(
+  tokenHash: string
+): Promise<ConsumeRecoveryTokenHashResult> {
+  if (!tokenHash || typeof tokenHash !== "string") {
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  const signingSecret = getRecoverySigningSecretOrNull();
+  if (!signingSecret) {
+    return {
+      ok: false,
+      message:
+        "Password recovery is temporarily unavailable. Contact support.",
+    };
+  }
+
+  const supabase = createAuthServerClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    token_hash: tokenHash,
+    type: RECOVERY_VERIFY_OTP_TYPE,
+  });
+
+  if (error || !data?.session || !data?.user) {
+    clearRecoveryAuthCookie();
+    return {
+      ok: false,
+      message: mapRecoveryVerifyOtpError(error?.message),
+    };
+  }
+
+  const identity = await getVerifiedUserAndSessionId(supabase);
+  if (identity.ok === false) {
+    await endRecoverySessionWithContainment(supabase);
+    return { ok: false, message: identity.message };
+  }
+
+  if (identity.userId !== data.user.id) {
+    await endRecoverySessionWithContainment(supabase);
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  const grant = createRecoveryGrant({
+    userId: identity.userId,
+    sessionId: identity.sessionId,
+    secret: signingSecret,
+    ttlSeconds: RECOVERY_AUTH_MAX_AGE_SECONDS,
+  });
+  setRecoveryAuthCookie(grant);
+  return { ok: true, type: "recovery", userId: identity.userId };
 }
 
 export type RecoveryStatusResult =
