@@ -24,6 +24,10 @@ import {
   suggestColumnMapping,
   summarizePreview,
 } from "@/app/dashboard/members/import/_lib/pipeline";
+import {
+  clearIneligibleImportSelection,
+  isMemberImportRowEligible,
+} from "@/app/dashboard/members/import/_lib/selection";
 import type {
   ColumnMapping,
   ImportExecutionResult,
@@ -147,9 +151,14 @@ export function ImportWizard() {
 
   function toggleRow(rowNumber: number, selected: boolean) {
     setRows((current) =>
-      current.map((row) =>
-        row.rowNumber === rowNumber ? { ...row, selected } : row
-      )
+      current.map((row) => {
+        if (row.rowNumber !== rowNumber) return row;
+        // Ineligible rows cannot be selected (duplicates / invalid / errors).
+        if (selected && !isMemberImportRowEligible(row)) {
+          return { ...row, selected: false };
+        }
+        return { ...row, selected };
+      })
     );
   }
 
@@ -160,10 +169,20 @@ export function ImportWizard() {
           .filter((row) => rowMatchesFilter(row, filter))
           .map((row) => row.rowNumber)
       );
-      return current.map((row) =>
-        visibleNumbers.has(row.rowNumber) ? { ...row, selected } : row
-      );
+      return current.map((row) => {
+        if (!visibleNumbers.has(row.rowNumber)) return row;
+        if (!isMemberImportRowEligible(row)) {
+          return { ...row, selected: false };
+        }
+        return { ...row, selected };
+      });
     });
+  }
+
+  function handlePreviewContinue() {
+    // Defence-in-depth before Confirm: drop any ineligible selection flags.
+    setRows((current) => clearIneligibleImportSelection(current));
+    setStep("confirm");
   }
 
   async function handleConfirm() {
@@ -172,7 +191,13 @@ export function ImportWizard() {
     try {
       // Explicit user action only — server dry-run with preflight recheck.
       // Never persists while IMPORT_PRODUCTION_WRITES_ENABLED is false.
-      const selected = rows.filter((row) => row.selected);
+      const sanitized = clearIneligibleImportSelection(rows);
+      if (sanitized !== rows) {
+        setRows(sanitized);
+      }
+      const selected = sanitized.filter(
+        (row) => row.selected && isMemberImportRowEligible(row)
+      );
       const response = await runMemberImportDryRun(JSON.stringify(selected));
       if (response.ok !== true) {
         setError(response.message);
@@ -269,7 +294,7 @@ export function ImportWizard() {
           onFilterChange={setFilter}
           onToggleRow={toggleRow}
           onToggleAllVisible={toggleAllVisible}
-          onContinue={() => setStep("confirm")}
+          onContinue={handlePreviewContinue}
           onBack={() => setStep("mapping")}
           onDownloadDuplicateReport={() => {
             void (async () => {

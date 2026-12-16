@@ -77,6 +77,45 @@ describe("persist-members gate + payload shape", () => {
     assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
   });
 
+  it("rejects manipulated EXACT_MATCH / POSSIBLE_DUPLICATE even when selected", () => {
+    const result = persistImportMembersBatch({
+      clubId: CLUB_ID,
+      mode: "dry_run",
+      rows: [
+        makeRow({
+          rowNumber: 1,
+          duplicateClass: "EXACT_MATCH",
+          plannedAction: "import_as_new",
+          selected: true,
+        }),
+        makeRow({
+          rowNumber: 2,
+          duplicateClass: "POSSIBLE_DUPLICATE",
+          plannedAction: "import_as_new",
+          selected: true,
+        }),
+        makeRow({
+          rowNumber: 3,
+          duplicateClass: "NEW",
+          plannedAction: "import_as_new",
+          selected: true,
+          parentPlan: {
+            raw: "A i B",
+            status: "review",
+            note: "Parent review; willCreateAuthUser=false; never sends invitations.",
+            willCreateAuthUser: false,
+          },
+        }),
+      ],
+    });
+    assert.equal(result.persisted, false);
+    assert.equal(result.outcomes[0]?.payload, null);
+    assert.equal(result.outcomes[1]?.payload, null);
+    assert.ok(result.outcomes[2]?.payload);
+    assert.match(result.outcomes[0]?.detail ?? "", /EXACT_MATCH/);
+    assert.match(result.outcomes[1]?.detail ?? "", /POSSIBLE_DUPLICATE/);
+  });
+
   it("blankIdentityToNull maps blank identity to null", () => {
     assert.equal(blankIdentityToNull(""), null);
     assert.equal(blankIdentityToNull("   "), null);

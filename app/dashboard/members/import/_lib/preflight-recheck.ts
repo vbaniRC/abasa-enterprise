@@ -121,12 +121,17 @@ function runRecheck(
     const classification = classifications[index]!;
     const cls = classification.class;
     const planned = classification.plannedAction;
-    const eligible = cls === "NEW" && planned === "import_as_new";
+    const hasError = row.issues.some((issue) => issue.severity === "error");
+    // Parent plan status is intentionally ignored (member-only Import 1.7).
+    const eligible =
+      cls === "NEW" && planned === "import_as_new" && !hasError;
 
     if (!eligible) {
       blockedRows.push({
         rowNumber: row.rowNumber,
-        reason: reasonForBlockedClass(cls, planned),
+        reason: hasError
+          ? "Blocked: validation errors."
+          : reasonForBlockedClass(cls, planned),
       });
       return;
     }

@@ -24,6 +24,10 @@ import {
   isAllowedImportMime,
 } from "./parse";
 import {
+  defaultImportRowSelected,
+  isMemberImportRowEligible,
+} from "./selection";
+import {
   SCHEMA_UNSUPPORTED_FIELDS,
   type ColumnMapping,
   type ImportPreviewSummary,
@@ -175,12 +179,14 @@ export function buildImportRows(
 
   return withParents.map((entry, index) => {
     const classification = classifications[index]!;
-    const hasError = entry.issues.some((i) => i.severity === "error");
     const plannedAction = classification.plannedAction;
-    const selected =
-      plannedAction === "import_as_new" &&
-      !hasError &&
-      entry.parentPlan.status !== "review";
+    // Import 1.7: parent review does not deselect valid New candidates.
+    // Member-only selection — parents remain deferred / review-only.
+    const selected = defaultImportRowSelected({
+      duplicateClass: classification.class,
+      plannedAction,
+      issues: entry.issues,
+    });
 
     return {
       rowNumber: entry.rowNumber,
@@ -246,12 +252,12 @@ export function classifyImportRows(
       ...entry.issues,
       ...emailDispositionIssues(assignment),
     ];
-    const hasError = issues.some((i) => i.severity === "error");
     const plannedAction = classification.plannedAction;
-    const selected =
-      plannedAction === "import_as_new" &&
-      !hasError &&
-      entry.parentPlan.status !== "review";
+    const selected = defaultImportRowSelected({
+      duplicateClass: classification.class,
+      plannedAction,
+      issues,
+    });
 
     return {
       rowNumber: entry.rowNumber,
@@ -269,6 +275,9 @@ export function classifyImportRows(
     };
   });
 }
+
+/** Re-export selection helpers for UI / contract tests. */
+export { defaultImportRowSelected, isMemberImportRowEligible };
 
 export function summarizePreview(rows: ImportRow[]): ImportPreviewSummary {
   let validRows = 0;
