@@ -273,7 +273,11 @@ export async function createCoachContact(
   };
 
   if (saved.club_id !== access.clubId || saved.profile_id != null) {
-    await admin.from("coaches").delete().eq("id", saved.id).eq("club_id", access.clubId);
+    await admin
+      .from("coaches")
+      .delete()
+      .eq("id", saved.id)
+      .eq("club_id", saved.club_id);
     return { ok: false, message: "Could not save this coach." };
   }
 
