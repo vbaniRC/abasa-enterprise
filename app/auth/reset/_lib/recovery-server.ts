@@ -23,6 +23,10 @@ import {
   resolveRecoverySigningSecret,
   verifyRecoveryGrant,
 } from "@/app/auth/reset/_lib/recovery-grant";
+import {
+  RECOVERY_VERIFY_OTP_TYPE,
+  mapRecoveryVerifyOtpError,
+} from "@/app/auth/reset/_lib/recovery-token";
 
 function getRequiredEnv(name: string) {
   const value = process.env[name];
@@ -268,6 +272,102 @@ export async function consumeAuthCode(
 
   clearRecoveryAuthCookie();
   return { ok: true, type: "session", userId: identity.userId };
+}
+
+export type ConsumeRecoveryTokenHashResult =
+  | { ok: true; type: "recovery"; userId: string }
+  | { ok: false; message: string };
+
+/**
+ * Server-side branded recovery verification.
+ *
+ * Calls verifyOtp with a hard-coded type=recovery (never trusts client type
+ * beyond the bootstrap allowlist). On success, mints the same httpOnly HMAC
+ * recovery grant used by the PKCE path so password update stays gated.
+ *
+ * Client verifyOtp does not expose redirectType; recovery proof is the
+ * server-requested OTP type + verified session_id binding.
+ */
+/**
+ * On branded-verify failure before a grant is minted:
+ * - If a recovery grant was already present, end that recovery session with
+ *   full containment (do not leave an ungated recovery login).
+ * - If no prior grant, leave cookies alone. Clearing `abasa_pw_recovery` here
+ *   can race with a concurrent successful verify that just minted the grant;
+ *   ordinary logins must also stay intact.
+ */
+async function containExistingRecoveryGrant(
+  supabase: ReturnType<typeof createAuthServerClient>,
+  hadRecoveryGrant: boolean
+): Promise<void> {
+  if (!hadRecoveryGrant) {
+    return;
+  }
+  await endRecoverySessionWithContainment(supabase);
+}
+
+export async function consumeRecoveryTokenHash(
+  tokenHash: string
+): Promise<ConsumeRecoveryTokenHashResult> {
+  if (!tokenHash || typeof tokenHash !== "string") {
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  const supabase = createAuthServerClient();
+  const hadRecoveryGrant = Boolean(readRecoveryAuthCookie());
+  const signingSecret = getRecoverySigningSecretOrNull();
+  if (!signingSecret) {
+    // Mirror getPasswordRecoveryStatus: only tear down when a grant was present.
+    await containExistingRecoveryGrant(supabase, hadRecoveryGrant);
+    return {
+      ok: false,
+      message:
+        "Password recovery is temporarily unavailable. Contact support.",
+    };
+  }
+
+  const { data, error } = await supabase.auth.verifyOtp({
+    token_hash: tokenHash,
+    type: RECOVERY_VERIFY_OTP_TYPE,
+  });
+
+  if (error || !data?.session || !data?.user) {
+    // Prior grant → contain. No prior grant → do not touch cookies (avoids
+    // wiping a concurrently minted grant and avoids signing out ordinary logins).
+    await containExistingRecoveryGrant(supabase, hadRecoveryGrant);
+    return {
+      ok: false,
+      message: mapRecoveryVerifyOtpError(error?.message),
+    };
+  }
+
+  const identity = await getVerifiedUserAndSessionId(supabase);
+  if (identity.ok === false) {
+    await endRecoverySessionWithContainment(supabase);
+    return { ok: false, message: identity.message };
+  }
+
+  if (identity.userId !== data.user.id) {
+    await endRecoverySessionWithContainment(supabase);
+    return {
+      ok: false,
+      message:
+        "This password recovery link is invalid or has expired. Request a new reset email from the login page.",
+    };
+  }
+
+  const grant = createRecoveryGrant({
+    userId: identity.userId,
+    sessionId: identity.sessionId,
+    secret: signingSecret,
+    ttlSeconds: RECOVERY_AUTH_MAX_AGE_SECONDS,
+  });
+  setRecoveryAuthCookie(grant);
+  return { ok: true, type: "recovery", userId: identity.userId };
 }
 
 export type RecoveryStatusResult =

@@ -4,7 +4,12 @@ import {
   getPasswordRecoveryStatus,
   rejectNonRecoverySession,
 } from "@/app/auth/reset/actions";
+import { consumeRecoveryTokenHashOnce } from "@/app/auth/reset/_lib/consume-recovery-token-once";
 import { evaluateRecoveryGate } from "@/app/auth/reset/_lib/password";
+import {
+  parseRecoverySearchParams,
+  stripSensitiveRecoverySearch,
+} from "@/app/auth/reset/_lib/recovery-token";
 
 export type ResetBootstrapResult = {
   status: "ready" | "invalid";
@@ -21,6 +26,7 @@ let inFlight: InFlight | null = null;
 function readUrlAuthParams() {
   const params = new URLSearchParams(window.location.search);
   return {
+    search: params.toString(),
     code: params.get("code"),
     error: params.get("error"),
     errorDescription: params.get("error_description"),
@@ -29,22 +35,31 @@ function readUrlAuthParams() {
 
 function clearRecoveryQueryParams() {
   const url = new URL(window.location.href);
-  url.searchParams.delete("code");
-  url.searchParams.delete("error");
-  url.searchParams.delete("error_description");
-  window.history.replaceState({}, document.title, url.pathname);
+  const stripped = stripSensitiveRecoverySearch(
+    url.pathname,
+    url.searchParams
+  );
+  window.history.replaceState({}, document.title, stripped);
 }
 
 /**
  * Single-flight bootstrap so React Strict Mode remounts share one in-flight
- * PKCE exchange. Completed results are not cached — later remounts re-check
- * server status (e.g. browser Back after a successful reset).
+ * PKCE exchange or branded token_hash verify. Completed results are not
+ * cached — later remounts re-check server status (e.g. browser Back after a
+ * successful reset).
  */
 export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
-  const { code, error, errorDescription } = readUrlAuthParams();
-  const key = code
-    ? `code:${code}`
-    : `status:${error ?? ""}:${errorDescription ?? ""}`;
+  const { search, code, error, errorDescription } = readUrlAuthParams();
+  const parsed = parseRecoverySearchParams(search);
+
+  const key =
+    parsed.kind === "token_hash"
+      ? `token_hash:${parsed.tokenHash}`
+      : parsed.kind === "pkce_code"
+        ? `code:${parsed.code}`
+        : parsed.kind === "auth_error"
+          ? `auth_error:${parsed.message}`
+          : `status:${error ?? ""}:${errorDescription ?? ""}`;
 
   if (inFlight && inFlight.key === key) {
     return inFlight.promise;
@@ -54,9 +69,27 @@ export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
     try {
       let exchangeErrorMessage: string | null = null;
       let serverRecoveryAuthorized = false;
+      let pendingExchange = false;
 
-      if (code) {
-        const result = await consumeAuthCode(code);
+      if (parsed.kind === "auth_error") {
+        clearRecoveryQueryParams();
+        exchangeErrorMessage = parsed.message;
+      } else if (parsed.kind === "token_hash") {
+        pendingExchange = true;
+        const result = await consumeRecoveryTokenHashOnce(parsed.tokenHash);
+        clearRecoveryQueryParams();
+
+        if (result.ok === false) {
+          exchangeErrorMessage = result.message;
+        } else {
+          serverRecoveryAuthorized = true;
+        }
+        pendingExchange = false;
+      } else if (parsed.kind === "pkce_code" || code) {
+        const exchangeCode =
+          parsed.kind === "pkce_code" ? parsed.code : (code as string);
+        pendingExchange = true;
+        const result = await consumeAuthCode(exchangeCode);
         clearRecoveryQueryParams();
 
         if (result.ok === false) {
@@ -68,6 +101,7 @@ export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
           exchangeErrorMessage =
             "This link is not a valid password recovery link.";
         }
+        pendingExchange = false;
       } else {
         const statusResult = await getPasswordRecoveryStatus();
         serverRecoveryAuthorized = statusResult.authorized;
@@ -77,10 +111,10 @@ export function bootstrapResetPasswordPage(): Promise<ResetBootstrapResult> {
       }
 
       const gate = evaluateRecoveryGate({
-        urlError: error,
-        urlErrorDescription: errorDescription,
-        hasRecoveryCode:
-          Boolean(code) && !exchangeErrorMessage && !serverRecoveryAuthorized,
+        urlError: parsed.kind === "auth_error" ? null : error,
+        urlErrorDescription:
+          parsed.kind === "auth_error" ? null : errorDescription,
+        hasRecoveryCode: pendingExchange && !serverRecoveryAuthorized,
         serverRecoveryAuthorized,
         exchangeErrorMessage: serverRecoveryAuthorized
           ? null

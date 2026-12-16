@@ -4,6 +4,7 @@ import {
   cancelPasswordRecovery as cancelPasswordRecoveryImpl,
   clearRecoveryAuthCookie,
   consumeAuthCode as consumeAuthCodeImpl,
+  consumeRecoveryTokenHash as consumeRecoveryTokenHashImpl,
   getPasswordRecoveryStatus as getPasswordRecoveryStatusImpl,
   rejectNonRecoverySession as rejectNonRecoverySessionImpl,
   updatePasswordWithRecovery as updatePasswordWithRecoveryImpl,
@@ -11,6 +12,10 @@ import {
 
 export async function consumeAuthCode(code: string) {
   return consumeAuthCodeImpl(code);
+}
+
+export async function consumeRecoveryTokenHash(tokenHash: string) {
+  return consumeRecoveryTokenHashImpl(tokenHash);
 }
 
 export async function getPasswordRecoveryStatus() {
