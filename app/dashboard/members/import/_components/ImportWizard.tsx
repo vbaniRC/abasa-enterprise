@@ -28,9 +28,14 @@ import {
 import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_lib/duplicates";
 import {
   acceptedAutoSafeRecommendations,
+  claimsAfterBulkUndo,
+  claimsForAcceptedOwnerReview,
   assessManualResolution,
   emptyManualResolutionDecisions,
+  retainUneditedBulkUndo,
+  revertBulkPairDecisions,
   type ManualResolutionDecisions,
+  type OwnerReviewBulkClaim,
 } from "@/app/dashboard/members/import/_lib/manual-resolution";
 import {
   clearIneligibleImportSelection,
@@ -87,6 +92,13 @@ export function ImportWizard() {
   const [decisions, setDecisions] = useState<ManualResolutionDecisions>(
     emptyManualResolutionDecisions
   );
+  const [bulkClaims, setBulkClaims] = useState<
+    Record<string, OwnerReviewBulkClaim>
+  >({});
+  const [bulkUndo, setBulkUndo] = useState<Record<
+    string,
+    OwnerReviewBulkClaim
+  > | null>(null);
   const [filter, setFilter] = useState<PreviewFilter>("all");
   const [result, setResult] = useState<ImportExecutionResult | null>(null);
   /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
@@ -98,6 +110,42 @@ export function ImportWizard() {
     [rows, decisions, existingMembers]
   );
   const stepIndex = STEP_ORDER.indexOf(step);
+
+  function updateDecisions(next: ManualResolutionDecisions) {
+    setDecisions(next);
+    setBulkClaims((current) => {
+      const kept: Record<string, OwnerReviewBulkClaim> = {};
+      let changed = false;
+      for (const [id, decision] of Object.entries(current)) {
+        if (next.pairs[id] === decision) kept[id] = decision;
+        else changed = true;
+      }
+      return changed ? kept : current;
+    });
+    setBulkUndo((current) => retainUneditedBulkUndo(current, next));
+  }
+
+  function handleBulkAccept(next: ManualResolutionDecisions) {
+    const applied: Record<string, OwnerReviewBulkClaim> = {};
+    for (const [id, decision] of Object.entries(next.pairs)) {
+      if (decisions.pairs[id] != null) continue;
+      if (decision === "keep_left" || decision === "keep_right") {
+        applied[id] = decision;
+      }
+    }
+    if (Object.keys(applied).length === 0) return;
+    setBulkUndo(applied);
+    setBulkClaims((current) => ({ ...current, ...applied }));
+    setDecisions(next);
+  }
+
+  function handleUndoBulk() {
+    if (!bulkUndo) return;
+    const applied = bulkUndo;
+    setDecisions((current) => revertBulkPairDecisions(current, applied));
+    setBulkClaims((current) => claimsAfterBulkUndo(current, applied));
+    setBulkUndo(null);
+  }
 
   async function handleFileSelected(file: File) {
     loadGenerationRef.current += 1;
@@ -118,6 +166,8 @@ export function ImportWizard() {
       setRows([]);
       setExistingMembers([]);
       setDecisions(emptyManualResolutionDecisions());
+      setBulkClaims({});
+      setBulkUndo(null);
       setResult(null);
       setFilter("all");
       setStep("mapping");
@@ -151,6 +201,8 @@ export function ImportWizard() {
       }
       setRows(built);
       setDecisions(emptyManualResolutionDecisions());
+      setBulkClaims({});
+      setBulkUndo(null);
       setFilter("all");
       setStep("preview");
     } catch (err) {
@@ -225,10 +277,10 @@ export function ImportWizard() {
           version: 1,
           rows: sanitized,
           decisions,
-          recommendations: acceptedAutoSafeRecommendations(
-            resolution.pairs,
-            decisions
-          ),
+          recommendations: {
+            ...acceptedAutoSafeRecommendations(resolution.pairs, decisions),
+            ...claimsForAcceptedOwnerReview(bulkClaims, decisions),
+          },
         })
       );
       if (response.ok !== true) {
@@ -262,6 +314,8 @@ export function ImportWizard() {
     setRows([]);
     setExistingMembers([]);
     setDecisions(emptyManualResolutionDecisions());
+    setBulkClaims({});
+    setBulkUndo(null);
     setFilter("all");
     setResult(null);
   }
@@ -352,7 +406,10 @@ export function ImportWizard() {
           rows={rows}
           decisions={decisions}
           existingMembers={existingMembers}
-          onDecisionsChange={setDecisions}
+          canUndoBulk={bulkUndo != null}
+          onDecisionsChange={updateDecisions}
+          onBulkAccept={handleBulkAccept}
+          onUndoBulk={handleUndoBulk}
           onContinue={() => setStep("confirm")}
           onBack={() => setStep("preview")}
         />

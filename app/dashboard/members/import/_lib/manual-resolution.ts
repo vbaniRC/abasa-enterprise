@@ -12,6 +12,9 @@
  * - A populated external-code disagreement does not veto strong independent
  *   identity. That pair is owner review. Only the chosen keeper's code is
  *   retained; the other code is not merged or overwritten.
+ * - An owner-review proposal is optional and is not applied on load. Bulk
+ *   acceptance is a separate owner action from Apply safe recommendations,
+ *   and the server recomputes eligibility before any payload is assembled.
  * - Role labels (coach, staff, administrator, former member, other) are
  *   stored only when the owner sends them. Never infer a role from a date
  *   of birth, name, email, parent text, or any other personal field.
@@ -95,19 +98,43 @@ export type PairRecommendation = {
 
 /**
  * AUTO-SAFE may be applied in bulk only after the owner accepts it.
- * Owner review and manual required never have a bulk action.
+ * Owner review may carry a separate proposal. Manual required never does.
  */
 export type DuplicateResolutionConfidence =
   | "auto_safe"
   | "owner_review"
   | "manual_required";
 
-/** Client claim. The server recomputes this and rejects a mismatch. */
-export type SubmittedPairRecommendation = {
+/**
+ * Proposed keeper for an owner-review pair. It is not a decision.
+ * External codes are included so the owner can see which code would be dropped.
+ */
+export type OwnerReviewProposal = {
   decision: "keep_left" | "keep_right";
-  basis: "more_complete" | "equivalent";
-  confidence: "auto_safe";
+  basis: "more_complete";
+  keeperRowNumber: number;
+  excludedRowNumber: number;
+  leftExternalCode: string | null;
+  rightExternalCode: string | null;
+  externalCodesDiffer: true;
+  identitySummary: string;
+  completenessSummary: string;
+  differences: string[];
+  reason: string;
 };
+
+/** Client claim. The server recomputes this and rejects a mismatch. */
+export type SubmittedPairRecommendation =
+  | {
+      decision: "keep_left" | "keep_right";
+      basis: "more_complete" | "equivalent";
+      confidence: "auto_safe";
+    }
+  | {
+      decision: "keep_left" | "keep_right";
+      basis: "more_complete";
+      confidence: "owner_review";
+    };
 
 export type PairResolution = {
   confidence: DuplicateResolutionConfidence;
@@ -127,6 +154,11 @@ export type WithinFilePair = {
    * this null. The UI must not apply it without an explicit owner action.
    */
   recommendation: PairRecommendation | null;
+  /**
+   * Set only for an undecided-eligible owner-review superset. Null when the
+   * evidence is insufficient. Never applied by Apply safe recommendations.
+   */
+  ownerReviewProposal: OwnerReviewProposal | null;
 };
 
 export type WithinFileCluster = {
@@ -310,6 +342,136 @@ export function acceptedAutoSafeRecommendations(
   return recommendations;
 }
 
+/**
+ * Fill only the owner-review proposals the owner included after opening the
+ * review list. Existing decisions, manual-required pairs, and pairs without
+ * a current proposal are left unchanged.
+ */
+export function applyOwnerReviewProposals(
+  rows: readonly ImportRow[],
+  decisions: ManualResolutionDecisions,
+  existingMembers: readonly ExistingMemberCandidate[] = [],
+  acceptedPairIds: readonly string[] = []
+): ManualResolutionDecisions {
+  const accepted = new Set(acceptedPairIds);
+  const assessed = assessManualResolution(rows, decisions, existingMembers);
+  let next = decisions;
+  for (const pair of assessed.pairs) {
+    if (!accepted.has(pair.id)) continue;
+    const proposal = pair.ownerReviewProposal;
+    if (pair.confidence !== "owner_review" || proposal == null) continue;
+    if (decisions.pairs[pair.id] != null) continue;
+    next = withPairDecision(next, pair, proposal.decision);
+  }
+  return next;
+}
+
+/** Claims for owner-review keepers the owner already accepted. */
+export function acceptedOwnerReviewRecommendations(
+  pairs: readonly WithinFilePair[],
+  decisions: ManualResolutionDecisions
+): Record<string, SubmittedPairRecommendation> {
+  const recommendations: Record<string, SubmittedPairRecommendation> = {};
+  for (const pair of pairs) {
+    const proposal = pair.ownerReviewProposal;
+    if (pair.confidence !== "owner_review" || proposal == null) continue;
+    if (decisions.pairs[pair.id] !== proposal.decision) continue;
+    recommendations[pair.id] = {
+      decision: proposal.decision,
+      basis: "more_complete",
+      confidence: "owner_review",
+    };
+  }
+  return recommendations;
+}
+
+export type OwnerReviewBulkClaim = "keep_left" | "keep_right";
+
+/**
+ * Drop a bulk pair from the undo set once the owner changes its decision.
+ * Choosing the same keeper again afterwards is a new manual decision.
+ */
+export function retainUneditedBulkUndo(
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>> | null,
+  decisions: ManualResolutionDecisions
+): Record<string, OwnerReviewBulkClaim> | null {
+  if (applied == null) return null;
+  const kept: Record<string, OwnerReviewBulkClaim> = {};
+  for (const [id, decision] of Object.entries(applied)) {
+    if (decisions.pairs[id] === decision) kept[id] = decision;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+function pairRowNumbers(pairId: string): [number, number] | null {
+  const parts = pairId.split("-");
+  if (parts.length !== 2) return null;
+  const left = Number(parts[0]);
+  const right = Number(parts[1]);
+  if (!Number.isInteger(left) || !Number.isInteger(right)) return null;
+  return [left, right];
+}
+
+/**
+ * Remove only the pair decisions this bulk acceptance still owns. A later
+ * edit releases that pair. An inclusion mark on a reverted row is cleared so
+ * the unresolved pair is not rejected. Other row decisions stay.
+ */
+export function revertBulkPairDecisions(
+  decisions: ManualResolutionDecisions,
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>>
+): ManualResolutionDecisions {
+  const pairs = { ...decisions.pairs };
+  const rows = { ...decisions.rows };
+  for (const [id, decision] of Object.entries(applied)) {
+    if (pairs[id] !== decision) continue;
+    delete pairs[id];
+    const numbers = pairRowNumbers(id);
+    if (numbers == null) continue;
+    for (const rowNumber of numbers) {
+      const key = String(rowNumber);
+      if (rows[key]?.status === "include_as_member") delete rows[key];
+    }
+  }
+  return { ...decisions, pairs, rows };
+}
+
+/** Drop bulk claims for the pairs this undo reverts. Other claims stay. */
+export function claimsAfterBulkUndo(
+  claims: Readonly<Record<string, OwnerReviewBulkClaim>>,
+  applied: Readonly<Record<string, OwnerReviewBulkClaim>>
+): Record<string, OwnerReviewBulkClaim> {
+  const kept: Record<string, OwnerReviewBulkClaim> = {};
+  for (const [id, decision] of Object.entries(claims)) {
+    if (applied[id] === decision) continue;
+    kept[id] = decision;
+  }
+  return kept;
+}
+
+/**
+ * Claims remembered from an explicit bulk acceptance in this wizard session.
+ * They are submitted even when a later roster or input change removes the
+ * proposal, so the server can reject the stale decision. A later manual
+ * correction that changes the pair decision drops that claim.
+ */
+export function claimsForAcceptedOwnerReview(
+  accepted: Readonly<Record<string, OwnerReviewBulkClaim>>,
+  decisions: ManualResolutionDecisions
+): Record<string, SubmittedPairRecommendation> {
+  const recommendations: Record<string, SubmittedPairRecommendation> = {};
+  for (const [id, decision] of Object.entries(accepted)) {
+    if (decision !== "keep_left" && decision !== "keep_right") continue;
+    if (decisions.pairs[id] !== decision) continue;
+    recommendations[id] = {
+      decision,
+      basis: "more_complete",
+      confidence: "owner_review",
+    };
+  }
+  return recommendations;
+}
+
 type Compared = "both_empty" | "left_only" | "right_only" | "equal" | "conflict";
 
 function blankToNull(value: string | null | undefined): string | null {
@@ -335,6 +497,19 @@ function nameKey(row: MappedImportValues): string | null {
   const last = fold(row.last_name);
   if (!first && !last) return null;
   return `${last ?? ""}|${first ?? ""}`;
+}
+
+function fullNameKey(row: MappedImportValues): string | null {
+  const first = fold(row.first_name);
+  const last = fold(row.last_name);
+  if (!first || !last) return null;
+  return `${last}|${first}`;
+}
+
+function canonicalDob(value: string | null | undefined): string | null {
+  const normalized = normalizeDob(value);
+  if (normalized == null || !/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return null;
+  return normalized;
 }
 
 function oibKey(raw: string | null | undefined): string | null {
@@ -645,6 +820,7 @@ export function discoverWithinFileGroups(
       ),
       confidence,
       recommendation,
+      ownerReviewProposal: null,
     });
   };
 
@@ -746,6 +922,154 @@ function externalCodeCollisionReason(rowNumber: number): string {
   return `Row ${rowNumber} external code already belongs to an existing club member. That code is not overwritten.`;
 }
 
+function oibProposalCompared(
+  left: MappedImportValues,
+  right: MappedImportValues
+): Compared {
+  const leftText = blankToNull(left.oib);
+  const rightText = blankToNull(right.oib);
+  if (leftText != null && validOib(left.oib) == null) return "conflict";
+  if (rightText != null && validOib(right.oib) == null) return "conflict";
+  return compareValues(validOib(left.oib), validOib(right.oib));
+}
+
+function ownerReviewFieldComparisons(
+  left: MappedImportValues,
+  right: MappedImportValues
+): Array<{ label: string; compared: Compared }> {
+  return [
+    {
+      label: "Member name",
+      compared: compareValues(fullNameKey(left), fullNameKey(right)),
+    },
+    {
+      label: "Parent text",
+      compared: compareValues(fold(left.parent_names_raw), fold(right.parent_names_raw)),
+    },
+    {
+      label: "Date of birth",
+      compared: compareValues(
+        canonicalDob(left.date_of_birth),
+        canonicalDob(right.date_of_birth)
+      ),
+    },
+    {
+      label: "Gender",
+      compared: compareValues(fold(left.gender), fold(right.gender)),
+    },
+    { label: "OIB", compared: oibProposalCompared(left, right) },
+    {
+      label: "Phone",
+      compared: compareValues(phoneKey(left.phone), phoneKey(right.phone)),
+    },
+    {
+      label: "Address",
+      compared: compareValues(fold(left.address), fold(right.address)),
+    },
+    {
+      label: "Email",
+      compared: compareValues(normalizeEmail(left.email), normalizeEmail(right.email)),
+    },
+  ];
+}
+
+function rowBlocksOwnerReviewProposal(
+  entry: ClassifiedRow,
+  existingMembers: readonly ExistingMemberCandidate[]
+): boolean {
+  if (entry.classification.class !== "POSSIBLE_DUPLICATE") return true;
+  if (hasExistingMemberMatch(entry.classification)) return true;
+  if (entry.issues.some((issue) => issue.severity === "error")) return true;
+  if (externalCodeCollidesWithExistingMember(entry.row.mapped, existingMembers)) {
+    return true;
+  }
+  return !blankToNull(entry.row.mapped.first_name) || !blankToNull(entry.row.mapped.last_name);
+}
+
+/**
+ * Owner-review keeper proposal. Requires a full name, a real date of birth,
+ * no populated conflict except the two external codes, and a strict superset
+ * on every other member field. The excluded code is named and is not merged.
+ */
+function buildOwnerReviewProposal(
+  pair: Pick<WithinFilePair, "leftRowNumber" | "rightRowNumber">,
+  left: ClassifiedRow,
+  right: ClassifiedRow,
+  existingMembers: readonly ExistingMemberCandidate[]
+): OwnerReviewProposal | null {
+  if (
+    rowBlocksOwnerReviewProposal(left, existingMembers) ||
+    rowBlocksOwnerReviewProposal(right, existingMembers)
+  ) {
+    return null;
+  }
+  const leftMapped = left.row.mapped;
+  const rightMapped = right.row.mapped;
+  const leftName = fullNameKey(leftMapped);
+  const rightName = fullNameKey(rightMapped);
+  if (leftName == null || leftName !== rightName) return null;
+  const leftDob = canonicalDob(leftMapped.date_of_birth);
+  const rightDob = canonicalDob(rightMapped.date_of_birth);
+  if (leftDob == null || leftDob !== rightDob) return null;
+
+  const leftCode = normalizeExternalCode(leftMapped.external_code);
+  const rightCode = normalizeExternalCode(rightMapped.external_code);
+  if (leftCode == null || rightCode == null || leftCode === rightCode) return null;
+
+  const fields = ownerReviewFieldComparisons(leftMapped, rightMapped);
+  if (fields.some((field) => field.compared === "conflict")) return null;
+  const leftOnly = fields.filter((field) => field.compared === "left_only");
+  const rightOnly = fields.filter((field) => field.compared === "right_only");
+  if (leftOnly.length > 0 && rightOnly.length > 0) return null;
+  if (leftOnly.length === 0 && rightOnly.length === 0) return null;
+
+  const decision = leftOnly.length > 0 ? "keep_left" : "keep_right";
+  const keeperRowNumber =
+    decision === "keep_left" ? pair.leftRowNumber : pair.rightRowNumber;
+  const excludedRowNumber =
+    decision === "keep_left" ? pair.rightRowNumber : pair.leftRowNumber;
+  const extras = decision === "keep_left" ? leftOnly : rightOnly;
+  const extraLabels = extras.map((field) => field.label).join(", ");
+  return {
+    decision,
+    basis: "more_complete",
+    keeperRowNumber,
+    excludedRowNumber,
+    leftExternalCode: leftCode,
+    rightExternalCode: rightCode,
+    externalCodesDiffer: true,
+    identitySummary:
+      "Same normalized full name and date of birth. Populated OIB, gender, and email do not conflict.",
+    completenessSummary: `Keeper row ${keeperRowNumber} also has ${extraLabels}.`,
+    differences: [
+      `External codes differ: row ${pair.leftRowNumber} is ${leftCode}, row ${pair.rightRowNumber} is ${rightCode}. Only the keeper code is retained.`,
+    ],
+    reason:
+      "The keeper row includes every populated member field from the other row. The excluded external code is shown here and is not imported or merged.",
+  };
+}
+
+function attachOwnerReviewProposals(
+  pairs: readonly WithinFilePair[],
+  classByNumber: ReadonlyMap<number, ClassifiedRow>,
+  existingMembers: readonly ExistingMemberCandidate[]
+): WithinFilePair[] {
+  return pairs.map((pair) => {
+    if (pair.confidence !== "owner_review") {
+      return { ...pair, ownerReviewProposal: null };
+    }
+    const left = classByNumber.get(pair.leftRowNumber);
+    const right = classByNumber.get(pair.rightRowNumber);
+    return {
+      ...pair,
+      ownerReviewProposal:
+        left && right
+          ? buildOwnerReviewProposal(pair, left, right, existingMembers)
+          : null,
+    };
+  });
+}
+
 type ClassifiedRow = {
   row: ImportRow;
   classification: DuplicateClassification;
@@ -771,9 +1095,6 @@ function classifySubmittedRows(
     issues: inputs[index]!.issues ?? [],
   }));
 }
-
-// DuplicateClassification has no issuesWouldBlock. I referenced it by mistake.
-// I'll fix keeperAllowed before finishing — remove that property.
 
 function publicMessageFor(
   rejected: boolean,
@@ -921,11 +1242,20 @@ export function assessManualResolution(
   const issuesByRow = new Map(
     classified.map((entry) => [entry.row.rowNumber, entry.issues] as const)
   );
-  const { pairs, clusters } = discoverWithinFileGroups(
+  const classByNumber = new Map(
+    classified.map((entry) => [entry.row.rowNumber, entry])
+  );
+  const discovered = discoverWithinFileGroups(
     rows,
     classified.map((entry) => entry.classification),
     issuesByRow
   );
+  const pairs = attachOwnerReviewProposals(
+    discovered.pairs,
+    classByNumber,
+    existingMembers
+  );
+  const clusters = discovered.clusters;
   const pairIds = new Set(pairs.map((pair) => pair.id));
   const clusterIds = new Set(clusters.map((cluster) => cluster.id));
 
@@ -946,29 +1276,32 @@ export function assessManualResolution(
 
   for (const [id, claim] of Object.entries(recommendations)) {
     const pair = pairs.find((item) => item.id === id);
-    const server = pair?.recommendation;
-    const claimShape =
+    const decisionMatches = decisions.pairs[id] === claim?.decision;
+    const autoSafeMatch =
       claim?.confidence === "auto_safe" &&
-      (claim.decision === "keep_left" || claim.decision === "keep_right") &&
-      (claim.basis === "more_complete" || claim.basis === "equivalent");
-    const matchesServer =
-      claimShape &&
+      (claim.basis === "more_complete" || claim.basis === "equivalent") &&
       pair != null &&
       pair.confidence === "auto_safe" &&
-      server != null &&
-      server.decision === claim.decision &&
-      server.basis === claim.basis &&
-      decisions.pairs[id] === claim.decision;
-    if (!matchesServer) {
+      pair.recommendation != null &&
+      pair.recommendation.decision === claim.decision &&
+      pair.recommendation.basis === claim.basis &&
+      decisionMatches;
+    const ownerReviewMatch =
+      claim?.confidence === "owner_review" &&
+      claim.basis === "more_complete" &&
+      pair != null &&
+      pair.confidence === "owner_review" &&
+      pair.ownerReviewProposal != null &&
+      pair.ownerReviewProposal.decision === claim.decision &&
+      pair.ownerReviewProposal.basis === "more_complete" &&
+      decisionMatches;
+    if (!autoSafeMatch && !ownerReviewMatch) {
       rejectionReasons.push(
         "Rejected manipulated import state: duplicate recommendation does not match server evidence."
       );
     }
   }
 
-  const classByNumber = new Map(
-    classified.map((entry) => [entry.row.rowNumber, entry])
-  );
   const inGroup = new Set<number>();
 
   const considerClaim = (row: ImportRow, allowed: boolean) => {
@@ -1479,8 +1812,16 @@ function parseSubmittedRecommendation(
   value: unknown
 ): SubmittedPairRecommendation | null {
   if (!isRecord(value)) return null;
-  if (value.confidence !== "auto_safe") return null;
   if (value.decision !== "keep_left" && value.decision !== "keep_right") return null;
+  if (value.confidence === "owner_review") {
+    if (value.basis !== "more_complete") return null;
+    return {
+      decision: value.decision,
+      basis: "more_complete",
+      confidence: "owner_review",
+    };
+  }
+  if (value.confidence !== "auto_safe") return null;
   if (value.basis !== "more_complete" && value.basis !== "equivalent") return null;
   return {
     decision: value.decision,
