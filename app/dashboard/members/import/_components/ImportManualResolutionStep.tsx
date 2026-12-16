@@ -12,6 +12,7 @@ import type { ExistingMemberCandidate } from "@/app/dashboard/members/import/_li
 import {
   applySafeDuplicateRecommendations,
   assessManualResolution,
+  isApplicableAutoSafePair,
   withPairDecision,
   type ManualResolutionDecisions,
   type NonMemberNote,
@@ -136,7 +137,9 @@ export function ImportManualResolutionStep({
       decision !== "exclude_both"
     );
   };
-  const unresolvedAutoSafe = autoSafePairs.filter(stillOpen).length;
+  const unresolvedAutoSafe = autoSafePairs.filter((pair) =>
+    isApplicableAutoSafePair(pair, decisions)
+  ).length;
   const ownerReviewRemaining = assessment.pairs.filter(
     (pair) => pair.confidence === "owner_review" && stillOpen(pair)
   ).length;

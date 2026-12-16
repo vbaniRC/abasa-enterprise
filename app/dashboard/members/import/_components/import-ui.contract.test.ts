@@ -162,6 +162,7 @@ pass("manual resolution step is owner-controlled and masks contact fields", () =
   assert.match(review, /maskEmail/);
   assert.match(review, /review notes only/);
   assert.match(review, /Apply safe recommendations/);
+  assert.match(review, /isApplicableAutoSafePair/);
   assert.match(review, /manual required/i);
   assert.doesNotMatch(review, /Apply manual recommendations/);
   assert.doesNotMatch(review, /\bage\b/i);

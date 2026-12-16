@@ -12,6 +12,7 @@ import {
   acceptedAutoSafeRecommendations,
   applySafeDuplicateRecommendations,
   assessManualResolution,
+  isApplicableAutoSafePair,
   classifyDuplicatePairResolution,
   emptyManualResolutionDecisions,
   parseManualResolutionEnvelope,
@@ -1365,6 +1366,18 @@ describe("auto-safe duplicate recommendations", () => {
       []
     );
     assert.equal(alreadyExcluded.pairs["10-11"], "exclude_both");
+
+    const deferred = decisions({ pairs: { "10-11": "needs_manual_review" } });
+    const deferredRows = duplicatePair(10, 11);
+    const leftDeferred = applySafeDuplicateRecommendations(deferredRows, deferred, []);
+    assert.equal(leftDeferred.pairs["10-11"], "needs_manual_review");
+    const deferredAssessment = assessManualResolution(deferredRows, deferred, []);
+    assert.equal(
+      deferredAssessment.pairs.filter((pair) =>
+        isApplicableAutoSafePair(pair, deferred)
+      ).length,
+      0
+    );
 
     const blocked = assessManualResolution(rows, applied, []);
     assert.equal(blocked.confirmBlocked, true);

@@ -259,6 +259,21 @@ export function withPairDecision(
  * Pairs the owner already decided, owner-review pairs, and manual-required
  * pairs are left unchanged. Confirm stays blocked while any pair is open.
  */
+/**
+ * True only when Apply safe recommendations would fill this pair.
+ * Any existing decision, including needs_manual_review, is left alone.
+ */
+export function isApplicableAutoSafePair(
+  pair: WithinFilePair,
+  decisions: ManualResolutionDecisions
+): boolean {
+  return (
+    pair.confidence === "auto_safe" &&
+    pair.recommendation != null &&
+    decisions.pairs[pair.id] == null
+  );
+}
+
 export function applySafeDuplicateRecommendations(
   rows: readonly ImportRow[],
   decisions: ManualResolutionDecisions,
@@ -267,8 +282,8 @@ export function applySafeDuplicateRecommendations(
   const assessed = assessManualResolution(rows, decisions, existingMembers);
   let next = decisions;
   for (const pair of assessed.pairs) {
-    if (pair.confidence !== "auto_safe" || pair.recommendation == null) continue;
-    if (next.pairs[pair.id] != null) continue;
+    if (!isApplicableAutoSafePair(pair, next)) continue;
+    if (pair.recommendation == null) continue;
     next = withPairDecision(next, pair, pair.recommendation.decision);
   }
   return next;
