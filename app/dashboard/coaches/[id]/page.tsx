@@ -1,201 +1,48 @@
-"use client";
+import Link from "next/link";
 
-import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@/utils/supabase/client";
-import { useRouter } from "next/navigation";
-import {
-  ModuleAlert,
-  ModuleCard,
-  ModuleShell,
-  ui,
-} from "@/app/dashboard/_components/ModuleShell";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { CoachContactForm } from "@/app/dashboard/coaches/_components/CoachContactForm";
+import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-actions";
+import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
-export default function EditCoachPage({ params }) {
-  const router = useRouter();
-  const { id } = params;
-  const supabase = useMemo(() => createClient(), []);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const [form, setForm] = useState(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+type PageProps = {
+  params: { id: string };
+};
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadCoach() {
-      setLoadError(null);
-      const { data, error } = await supabase
-        .from("coaches")
-        .select("*")
-        .eq("id", id)
-        .single();
-
-      if (cancelled) {
-        return;
-      }
-
-      if (error || !data) {
-        setForm(null);
-        setLoadError("Unable to load this coach.");
-        return;
-      }
-
-      setForm(data);
-    }
-
-    void loadCoach();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, supabase]);
-
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
-
-  const handleSave = async (e) => {
-    e.preventDefault();
-
-    const payload = {
-      ...form,
-      cijena_po_satu: form.cijena_po_satu
-        ? Number(form.cijena_po_satu)
-        : null,
-    };
-
-    await supabase
-      .from("coaches")
-      .update(payload as never)
-      .eq("id", id);
-
-    router.push("/coaches");
-  };
-
-  const handleDelete = async () => {
-    await supabase.from("coaches").delete().eq("id", id);
-    router.push("/coaches");
-  };
-
-  if (loadError) {
-    return (
-      <ModuleShell
-        eyebrow="Coaches"
-        title="Edit Coach"
-        description="Update coach profile and billing details."
-        backHref="/dashboard/coaches"
-      >
-        <ModuleCard>
-          <ModuleAlert tone="danger">{loadError}</ModuleAlert>
-        </ModuleCard>
-      </ModuleShell>
-    );
-  }
-
-  if (!form) {
-    return (
-      <ModuleShell
-        eyebrow="Coaches"
-        title="Edit Coach"
-        description="Update coach profile and billing details."
-        backHref="/dashboard/coaches"
-      >
-        <ModuleCard>
-          <p className="text-content-muted">Loading...</p>
-        </ModuleCard>
-      </ModuleShell>
-    );
-  }
+export default async function CoachDetailPage({ params }: PageProps) {
+  const result = await getCoachContact(params.id);
 
   return (
     <ModuleShell
       eyebrow="Coaches"
-      title="Edit Coach"
-      description="Update coach profile and billing details."
-      backHref="/dashboard/coaches"
+      title={
+        isFailure(result)
+          ? "Coach"
+          : `${result.coach.firstName} ${result.coach.lastName}`
+      }
+      description="Edit the contact details for this club. Login access is separate."
     >
-      <ModuleCard className="max-w-xl">
-        <form onSubmit={handleSave} className="space-y-5">
-          <div>
-            <label className={ui.label}>First Name</label>
-            <input
-              name="first_name"
-              className={ui.input}
-              value={form.first_name}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Last Name</label>
-            <input
-              name="last_name"
-              className={ui.input}
-              value={form.last_name}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Email</label>
-            <input
-              name="email"
-              className={ui.input}
-              value={form.email}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Phone</label>
-            <input
-              name="phone"
-              className={ui.input}
-              value={form.phone}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>OIB</label>
-            <input
-              name="oib"
-              className={ui.input}
-              value={form.oib}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>IBAN</label>
-            <input
-              name="iban"
-              className={ui.input}
-              value={form.iban}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div>
-            <label className={ui.label}>Hourly Rate</label>
-            <input
-              name="cijena_po_satu"
-              type="number"
-              step="0.01"
-              className={ui.input}
-              value={form.cijena_po_satu}
-              onChange={handleChange}
-            />
-          </div>
-
-          <button type="submit" className={ui.btnPrimary}>
-            Save Changes
-          </button>
-        </form>
-
-        <button onClick={handleDelete} className={`mt-6 ${ui.btnDanger}`}>
-          Delete Coach
-        </button>
-      </ModuleCard>
+      <div className="mb-4">
+        <Link href="/dashboard/coaches" className={ui.btnSecondary}>
+          Back to coaches
+        </Link>
+      </div>
+      {isFailure(result) ? (
+        <ModuleCard title="Coach">
+          <p className="text-danger">{result.message}</p>
+        </ModuleCard>
+      ) : (
+        <ModuleCard title="Edit coach">
+          <CoachContactForm
+            mode="edit"
+            canWrite={result.canWrite}
+            coach={result.coach}
+          />
+        </ModuleCard>
+      )}
     </ModuleShell>
   );
 }

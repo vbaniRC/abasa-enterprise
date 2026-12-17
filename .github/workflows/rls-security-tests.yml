@@ -13,6 +13,8 @@ name: RLS security tests
       - "app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts"
       - "app/dashboard/members/_lib/parents-club-isolation.contract.test.ts"
       - "app/dashboard/parents/_lib/parent-management-security.contract.test.ts"
+      - "app/dashboard/coaches/**"
+      - "docs/security/coach-auth-paths-assessment.md"
       - "scripts/ci-rls-security-run.sh"
       - "scripts/rls-grant-club-hardening-isolated-check.mjs"
       - "docs/rls-grant-club-hardening-v1.md"
@@ -82,6 +84,9 @@ jobs:
           npx --yes tsx app/dashboard/_lib/members-parents-rls-zero-policy-contract.test.ts
           npx --yes tsx app/dashboard/members/_lib/parents-club-isolation.contract.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parent-management-security.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-management.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-management-security.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/coaches-list-client.test.ts
 
       - name: Quarantine repo migrations for controlled baseline
         run: |

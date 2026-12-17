@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const listPage = readFileSync(
-  resolve("app/dashboard/coaches/page.tsx"),
-  "utf8"
-);
+const listPage = readFileSync(resolve("app/dashboard/coaches/page.tsx"), "utf8");
 const detailPage = readFileSync(
   resolve("app/dashboard/coaches/[id]/page.tsx"),
   "utf8"
@@ -14,8 +11,9 @@ const schedulePage = readFileSync(
   resolve("app/dashboard/coaches/[id]/schedule/page.tsx"),
   "utf8"
 );
-const gate = readFileSync(
-  resolve("app/dashboard/coaches/layout.tsx"),
+const gate = readFileSync(resolve("app/dashboard/coaches/layout.tsx"), "utf8");
+const actions = readFileSync(
+  resolve("app/dashboard/coaches/_lib/coach-management-actions.ts"),
   "utf8"
 );
 
@@ -24,37 +22,34 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("coaches list uses cookie-aware browser client", () => {
-  assert.match(listPage, /from \"@\/utils\/supabase\/client\"/);
-  assert.doesNotMatch(listPage, /from \"@\/lib\/supabaseClient\"/);
-  assert.doesNotMatch(listPage, /SERVICE_ROLE|service_role|createClient<Database>\(\s*process\.env\.NEXT_PUBLIC_SUPABASE_URL/);
-});
-
-pass("related coach pages use cookie-aware browser client", () => {
-  for (const source of [detailPage, schedulePage]) {
-    assert.match(source, /from \"@\/utils\/supabase\/client\"/);
+pass("coach directory and editor do not use a browser client", () => {
+  for (const source of [listPage, detailPage]) {
+    assert.doesNotMatch(source, /from \"@\/utils\/supabase\/client\"/);
     assert.doesNotMatch(source, /from \"@\/lib\/supabaseClient\"/);
+    assert.doesNotMatch(source, /SERVICE_ROLE|service_role/);
   }
 });
 
-pass("list query omits oib and iban", () => {
+pass("schedule page keeps its existing browser read", () => {
+  assert.match(schedulePage, /from \"@\/utils\/supabase\/client\"/);
+  assert.doesNotMatch(schedulePage, /from \"@\/lib\/supabaseClient\"/);
+});
+
+pass("directory select omits payroll columns", () => {
   assert.match(
-    listPage,
-    /id, first_name, last_name, email, phone, active, cijena_po_satu, created_at, club_id/
+    actions,
+    /id, club_id, first_name, last_name, email, phone, active/
   );
+  assert.doesNotMatch(actions, /\boib\b/);
+  assert.doesNotMatch(actions, /\biban\b/);
   assert.doesNotMatch(listPage, /\boib\b/);
   assert.doesNotMatch(listPage, /\biban\b/);
 });
 
-pass("query errors are not shown as empty lists", () => {
-  assert.match(listPage, /Unable to load coaches/);
-  assert.match(listPage, /loadError/);
-  assert.match(listPage, /Loading coaches/);
-  // Empty copy only when not loading and no error.
-  assert.match(
-    listPage,
-    /!loading && !loadError && filtered\.length === 0/
-  );
+pass("query errors are not shown as an empty directory", () => {
+  assert.match(actions, /Could not load coaches/);
+  assert.match(listPage, /isFailure\(directory\)/);
+  assert.match(listPage, /No coaches in this club/);
 });
 
 pass("manager route gate remains on coaches segment", () => {
