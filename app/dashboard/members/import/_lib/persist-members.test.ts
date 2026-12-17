@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { createImportRunId } from "./idempotency";
-import { IMPORT_CLIENT_FAILURE_MESSAGE } from "./import-error-text";
+import {
+  IMPORT_CLIENT_FAILURE_MESSAGE,
+  sanitizeImportClientMessage,
+} from "./import-error-text";
 import {
   IMPORT_MEMBERS_BATCH_MAX_ROWS,
   applyUniqueConstraintFailure,
@@ -596,6 +599,17 @@ describe("1.6 RPC arg builder + gated invoke", () => {
     });
     assert.equal(safe.code, "fingerprint_mismatch");
     assert.match(safe.message, /fingerprint/i);
+
+    assert.equal(
+      sanitizeImportClientMessage("new row violates row-level security policy"),
+      IMPORT_CLIENT_FAILURE_MESSAGE
+    );
+    assert.equal(
+      sanitizeImportClientMessage(
+        "Client fingerprint does not match server recompute from p_rows."
+      ),
+      "Client fingerprint does not match server recompute from p_rows."
+    );
   });
 });
 

@@ -7,7 +7,7 @@
  */
 
 const UNSAFE_DATABASE_TEXT =
-  /duplicate key|invalid input syntax|violates[[:space:]]|sqlerrm|syntax error|relation "|constraint "|column "/i;
+  /duplicate key|invalid input syntax|violates\s|sqlerrm|syntax error|relation "|constraint "|column "/i;
 
 export const IMPORT_CLIENT_FAILURE_MESSAGE =
   "The import could not be completed. No members were inserted.";
