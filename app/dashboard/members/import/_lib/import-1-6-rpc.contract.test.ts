@@ -245,6 +245,27 @@ describe("Import 1.6 app gate + live path wiring", () => {
     assert.match(actions, /NOT getMembersAdminClient|not service_role|NOT.*service_role/i);
   });
 
+  it("SQLERRM hardening is a separate file and does not rewrite Migration B", () => {
+    const draft = read(sqlPath);
+    const hardening = read(
+      "docs/migrations/members-import-1-7-sqlerrm-hardening.sql"
+    );
+    assert.match(draft, /'detail', SQLERRM/);
+    assert.doesNotMatch(hardening, /'detail', SQLERRM/);
+    assert.match(hardening, /unique_violation/);
+    assert.match(hardening, /invalid_input/);
+    assert.match(hardening, /import_failed/);
+    assert.match(hardening, /private\.member_import_client_result/);
+    assert.doesNotMatch(
+      hardening,
+      /grant execute on function public\.import_members_batch/i
+    );
+    assert.doesNotMatch(hardening, /alter table/i);
+    assert.match(hardening, /security definer/i);
+    assert.match(hardening, /set search_path = ''/);
+    assert.match(hardening, /DO NOT APPLY AUTOMATICALLY/i);
+  });
+
   it("idempotency documents server recompute helpers", () => {
     const idemp = read(`${root}/_lib/idempotency.ts`);
     assert.match(idemp, /recomputeImportBatchFingerprint/);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
+import { sanitizeImportClientMessage } from "@/app/dashboard/members/import/_lib/import-error-text";
 import type { ImportExecutionResult } from "@/app/dashboard/members/import/_lib/types";
 
 type RowStatus = ImportExecutionResult["rowResults"][number]["status"];
@@ -102,7 +103,9 @@ export function ImportResultStep({
         </ModuleChip>
       </div>
 
-      <p className="text-sm leading-6 text-content-muted">{result.message}</p>
+      <p className="text-sm leading-6 text-content-muted">
+        {sanitizeImportClientMessage(result.message)}
+      </p>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         {onDownloadExecutionReport ? (
@@ -138,7 +141,9 @@ export function ImportResultStep({
                 <td className={ui.td}>
                   {executionStatusLabel(row.status, result.persisted)}
                 </td>
-                <td className={ui.td}>{row.detail ?? "—"}</td>
+                <td className={ui.td}>
+                  {sanitizeImportClientMessage(row.detail ?? "") || "—"}
+                </td>
               </tr>
             ))}
           </tbody>

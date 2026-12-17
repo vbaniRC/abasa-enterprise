@@ -48,22 +48,33 @@ if [[ "${DB_URL}" != *://* ]]; then
 fi
 
 DRAFT_SQL="${ROOT}/docs/migrations/members-import-1-6-bulk-rpc-draft.sql"
+HARDENING_SQL="${ROOT}/docs/migrations/members-import-1-7-sqlerrm-hardening.sql"
 if [[ ! -f "${DRAFT_SQL}" ]]; then
   echo "FAIL: missing production draft SQL at ${DRAFT_SQL}"
+  exit 1
+fi
+if [[ ! -f "${HARDENING_SQL}" ]]; then
+  echo "FAIL: missing SQLERRM hardening SQL at ${HARDENING_SQL}"
   exit 1
 fi
 
 echo "Applying synthetic schema..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/00_synthetic_schema.sql"
 
-echo "Applying production draft RPC SQL (docs/migrations — CI-only apply)..."
+echo "Applying production draft RPC SQL (docs/migrations — disposable DB only)..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${DRAFT_SQL}"
+
+echo "Applying SQLERRM hardening (docs/migrations — disposable DB only)..."
+psql_cmd -v ON_ERROR_STOP=1 -f "${HARDENING_SQL}"
 
 echo "Applying CI harness marker..."
 psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/01_import_rpc_harness.sql"
 
 echo "Running scenarios..."
-psql_cmd -v ON_ERROR_STOP=1 -f "${CI_DIR}/02_scenarios.sql"
+# One session so scenario 03 can reuse pg_temp helpers from 02.
+psql_cmd -v ON_ERROR_STOP=1 \
+  -f "${CI_DIR}/02_scenarios.sql" \
+  -f "${CI_DIR}/03_sqlerrm_hardening.sql"
 
 psql_cmd -v ON_ERROR_STOP=1 -At -F $'\t' -c \
   "select scenario, status, title, coalesce(detail,''), coalesce(elapsed_ms::text,'')
