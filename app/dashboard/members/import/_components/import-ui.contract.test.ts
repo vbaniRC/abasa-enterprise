@@ -256,6 +256,8 @@ pass("result shows simulated labeling and never IMPORTED when not persisted", ()
   assert.match(result, /result\.needsReview/);
   assert.match(result, /onDownloadExecutionReport/);
   assert.match(result, /Download execution report/);
+  assert.match(result, /sanitizeImportClientMessage\(result\.message\)/);
+  assert.match(result, /sanitizeImportClientMessage\(row\.detail/);
   assert.match(result, /never labeled as actually imported/i);
   assert.match(result, /Back to members/);
   assert.match(result, /Back to manual resolution/);

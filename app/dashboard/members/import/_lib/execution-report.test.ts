@@ -223,4 +223,31 @@ describe("buildExecutionReport — privacy + formula sanitize", () => {
     const nameCell = detail.getRow(2).getCell(2).value;
     assert.equal(nameCell, "'=CMD() Hack");
   });
+
+  it("does not export raw database diagnostics", async () => {
+    const secret = "hidden.person@example.test";
+    const result = dryRunResult({
+      message:
+        `duplicate key value violates unique constraint "members_email_key" Key (email)=(${secret})`,
+      rowResults: [
+        {
+          rowNumber: 1,
+          status: "failed",
+          detail: `invalid input syntax for type date: "2012-13-40" ${secret}`,
+        },
+      ],
+    });
+    const bytes = await buildExecutionReport(result, [
+      baseRow({ rowNumber: 1 }),
+    ]);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Buffer.from(bytes) as never);
+    const summary = workbook.getWorksheet("Summary");
+    assert.ok(summary);
+    const dump = JSON.stringify(summary.getSheetValues());
+    assert.doesNotMatch(dump, /members_email_key/);
+    assert.doesNotMatch(dump, /hidden\.person@example\.test/);
+    assert.doesNotMatch(dump, /duplicate key/);
+    assert.match(dump, /could not be completed/i);
+  });
 });

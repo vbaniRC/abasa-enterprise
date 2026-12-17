@@ -9,11 +9,16 @@ production backups, never real GK AURA data.
 |------|---------|
 | `00_synthetic_schema.sql` | Minimal members/club/profiles + `members_email_key` + `family_contact_email` + authz stubs + `extensions.digest` |
 | `01_import_rpc_harness.sql` | Marker only — production draft is applied by the CI script |
-| `02_scenarios.sql` | Scenarios 1–23 against the production draft (DB gate, fingerprint, stale pending, …) |
+| `02_scenarios.sql` | Scenarios 1–24 against the draft plus the SQLERRM hardening (DB gate, fingerprint, stale pending, …) |
+| `03_sqlerrm_hardening.sql` | Scenarios 25–34 for redacted errors, rollback, and replay |
 
-Production draft applied by CI (not copied into `supabase/migrations/`):
+Production draft applied on the disposable database only (not copied into `supabase/migrations/`):
 
 `docs/migrations/members-import-1-6-bulk-rpc-draft.sql`
+
+SQLERRM hardening applied immediately after the draft, still only on that disposable database:
+
+`docs/migrations/members-import-1-7-sqlerrm-hardening.sql`
 
 App-layer gate contracts:
 

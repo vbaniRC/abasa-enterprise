@@ -7,6 +7,10 @@ import { describe, it } from "node:test";
 
 import { createImportRunId } from "./idempotency";
 import {
+  IMPORT_CLIENT_FAILURE_MESSAGE,
+  sanitizeImportClientMessage,
+} from "./import-error-text";
+import {
   IMPORT_MEMBERS_BATCH_MAX_ROWS,
   applyUniqueConstraintFailure,
   blankIdentityToNull,
@@ -548,6 +552,64 @@ describe("1.6 RPC arg builder + gated invoke", () => {
     assert.equal(ok.ok, true);
     assert.equal(ok.persisted, true);
     assert.equal(ok.code, "completed");
+  });
+
+  it("drops SQLERRM and PostgREST diagnostics from the client result", () => {
+    const leaked = interpretImportMembersBatchRpcResult({
+      data: {
+        ok: false,
+        code: "unique_violation",
+        message:
+          'duplicate key value violates unique constraint "members_email_key"',
+        detail: "Key (email)=(hidden@example.test) already exists.",
+        error_code: "23505",
+        run_id: "550e8400-e29b-41d4-a716-446655440000",
+        imported_count: 0,
+      },
+      error: null,
+    });
+    assert.equal(leaked.code, "unique_violation");
+    assert.equal(leaked.message, IMPORT_CLIENT_FAILURE_MESSAGE);
+    assert.equal(leaked.persisted, false);
+    const raw = JSON.stringify(leaked.rpcResult);
+    assert.doesNotMatch(raw, /hidden@example\.test/);
+    assert.doesNotMatch(raw, /members_email_key/);
+    assert.doesNotMatch(raw, /"detail"/);
+    assert.doesNotMatch(raw, /error_code/);
+
+    const transport = interpretImportMembersBatchRpcResult({
+      data: null,
+      error: {
+        code: "22P02",
+        message: 'invalid input syntax for type integer: "not-a-row"',
+      },
+    });
+    assert.equal(transport.code, "import_failed");
+    assert.equal(transport.message, IMPORT_CLIENT_FAILURE_MESSAGE);
+    assert.doesNotMatch(transport.message, /not-a-row/);
+
+    const safe = interpretImportMembersBatchRpcResult({
+      data: {
+        ok: false,
+        code: "fingerprint_mismatch",
+        message: "Client fingerprint does not match server recompute from p_rows.",
+        run_id: "550e8400-e29b-41d4-a716-446655440000",
+      },
+      error: null,
+    });
+    assert.equal(safe.code, "fingerprint_mismatch");
+    assert.match(safe.message, /fingerprint/i);
+
+    assert.equal(
+      sanitizeImportClientMessage("new row violates row-level security policy"),
+      IMPORT_CLIENT_FAILURE_MESSAGE
+    );
+    assert.equal(
+      sanitizeImportClientMessage(
+        "Client fingerprint does not match server recompute from p_rows."
+      ),
+      "Client fingerprint does not match server recompute from p_rows."
+    );
   });
 });
 

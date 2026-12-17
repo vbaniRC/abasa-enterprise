@@ -42,6 +42,11 @@ import {
   type ImportRunId,
 } from "./idempotency";
 import {
+  IMPORT_CLIENT_FAILURE_MESSAGE,
+  sanitizeImportClientMessage,
+  stripUnsafeImportRpcFields,
+} from "./import-error-text";
+import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionMode,
   type ImportMemberPersistPayload,
@@ -320,17 +325,22 @@ export function interpretImportMembersBatchRpcResult(params: {
   error?: { message: string; code?: string } | null;
 }): ImportMembersBatchLiveResult {
   if (params.error) {
+    // PostgREST message can be a raw database error. Log the code only.
+    console.info("[members-import] rpc transport error", {
+      code: params.error.code ?? null,
+    });
     return {
       ok: false,
       persisted: false,
-      code: params.error.code ?? "rpc_error",
-      message: params.error.message,
+      code: "import_failed",
+      message: IMPORT_CLIENT_FAILURE_MESSAGE,
     };
   }
 
+  const safeData = stripUnsafeImportRpcFields(params.data);
   const body =
-    params.data != null && typeof params.data === "object"
-      ? (params.data as { ok?: unknown; code?: unknown; message?: unknown })
+    safeData != null && typeof safeData === "object"
+      ? (safeData as { ok?: unknown; code?: unknown; message?: unknown })
       : null;
   const ok = body?.ok === true;
   const rpcCode =
@@ -339,19 +349,19 @@ export function interpretImportMembersBatchRpcResult(params: {
       : null;
   const rpcMessage =
     typeof body?.message === "string" && body.message.trim().length > 0
-      ? body.message.trim()
+      ? sanitizeImportClientMessage(body.message)
       : null;
 
   return {
     ok,
     persisted: ok,
-    code: rpcCode ?? (ok ? "completed" : "failed"),
+    code: rpcCode ?? (ok ? "completed" : "import_failed"),
     message:
       rpcMessage ??
       (ok
         ? "Atomic import_members_batch completed."
-        : "Atomic import_members_batch failed; no members inserted."),
-    rpcResult: params.data,
+        : IMPORT_CLIENT_FAILURE_MESSAGE),
+    rpcResult: safeData,
   };
 }
 
@@ -670,7 +680,8 @@ export function applyUniqueConstraintFailure(
       ...outcome,
       persisted: false,
       status: "failed",
-      detail: error.message ?? "Insert failed.",
+      detail:
+        sanitizeImportClientMessage(error.message ?? "") || "Insert failed.",
       // Keep payload (including email) intact for diagnostics.
     };
   }

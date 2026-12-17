@@ -9,6 +9,7 @@
 import ExcelJS from "exceljs";
 
 import { sanitizeReportCell } from "./duplicate-report";
+import { sanitizeImportClientMessage } from "./import-error-text";
 import type { ImportExecutionResult, ImportRow } from "./types";
 
 export type ExecutionReportSummary = {
@@ -133,7 +134,7 @@ export function buildExecutionReport(
     ["Needs review", summary.needsReview],
     ["DRY-RUN / Simulated rows", summary.dryRunRows],
     ["Total row results", summary.totalRowResults],
-    ["Message", result.message],
+    ["Message", sanitizeImportClientMessage(result.message)],
   ];
 
   for (const [field, value] of summaryRows) {

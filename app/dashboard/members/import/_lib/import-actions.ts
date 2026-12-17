@@ -13,6 +13,7 @@ import {
   executeMemberImport,
   executeMemberImportLiveRpc,
 } from "./execute";
+import { sanitizeImportClientMessage } from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
   persistImportMembersBatch,
@@ -540,14 +541,14 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: live.code,
-      message: live.message,
+      message: sanitizeImportClientMessage(live.message),
     };
   }
 
   return {
     ok: true,
     persisted: true,
-    message: live.message,
+    message: sanitizeImportClientMessage(live.message),
     runId: resolvedRunId,
   };
 }
