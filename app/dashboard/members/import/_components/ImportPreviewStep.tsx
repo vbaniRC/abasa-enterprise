@@ -126,6 +126,9 @@ export function ImportPreviewStep({
     visibleSelectable.length > 0 &&
     visibleSelectable.every((row) => row.selected);
   const duplicateReviewCount = rows.filter(isDuplicateReviewRow).length;
+  const eligibleRowCount = rows.filter((row) =>
+    isMemberImportRowEligible(row)
+  ).length;
   const parentReviewSelected = rows.filter(
     (row) => row.selected && row.parentPlan.status === "review"
   ).length;
@@ -138,10 +141,9 @@ export function ImportPreviewStep({
           Preview &amp; select
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Review validation, duplicates, and parent plans. OIB values are masked.
-          Valid New candidates are selected by default for member-only dry-run,
-          including rows that still need parent review later. Duplicate and
-          invalid rows stay excluded — expand match details before deciding.
+          These are the rows from the uploaded file, using the columns you
+          confirmed. OIB values are masked. Valid New candidates are selected by default.
+          Duplicate and invalid rows stay excluded.
         </p>
       </div>
 
@@ -246,6 +248,9 @@ export function ImportPreviewStep({
                 Name
               </th>
               <th className={ui.th} scope="col">
+                Code
+              </th>
+              <th className={ui.th} scope="col">
                 DOB
               </th>
               <th className={ui.th} scope="col">
@@ -268,7 +273,7 @@ export function ImportPreviewStep({
           <tbody>
             {visible.length === 0 ? (
               <tr className={ui.tr}>
-                <td className={ui.td} colSpan={9}>
+                <td className={ui.td} colSpan={10}>
                   No rows match this filter.
                 </td>
               </tr>
@@ -301,12 +306,31 @@ export function ImportPreviewStep({
                     </td>
                     <td className={ui.td}>{row.rowNumber}</td>
                     <td className={ui.td}>{name || "—"}</td>
+                    <td className={ui.td}>{row.mapped.external_code ?? "—"}</td>
                     <td className={ui.td}>{row.mapped.date_of_birth ?? "—"}</td>
                     <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
                     <td className={ui.td}>{maskEmail(row.mapped.email)}</td>
                     <td className={`${ui.td} min-w-[10rem]`}>
                       <div className="flex flex-col gap-1">
                         <span>{statusLabel(row)}</span>
+                        {row.issues
+                          .filter(
+                            (issue) =>
+                              issue.severity === "error" ||
+                              issue.severity === "warning"
+                          )
+                          .map((issue) => (
+                            <p
+                              key={issue.code}
+                              className={
+                                issue.severity === "error"
+                                  ? "text-sm text-danger"
+                                  : "text-sm text-warning"
+                              }
+                            >
+                              {issue.message}
+                            </p>
+                          ))}
                         {showEvidence ? (
                           <DuplicateEvidencePanel
                             row={row}
@@ -324,6 +348,12 @@ export function ImportPreviewStep({
           </tbody>
         </table>
       </div>
+
+      {eligibleRowCount === 0 ? (
+        <p className="text-sm text-content-subtle">
+          Next stays off until at least one row is eligible.
+        </p>
+      ) : null}
 
       {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">

@@ -111,6 +111,10 @@ describe("import wizard modal", () => {
     );
     assert.doesNotMatch(source, /runMemberImportLive/);
     assert.match(source, /runMemberImportDryRun/);
+    assert.doesNotMatch(
+      source,
+      /Pipeline: parse → map → validate → duplicates → manual resolution → parents → preflight → dry-run/
+    );
   });
 
   it("parses a real roster, blocks Next until a name column is mapped, and preserves the file on Back", async () => {
@@ -185,6 +189,34 @@ describe("import wizard modal", () => {
     assert.equal(buttonByName("Next").disabled, false);
 
     await act(async () => {
+      buttonByName("Next").click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(document.body.textContent ?? "", /Kovač/);
+    assert.match(document.body.textContent ?? "", /Preview/);
+    assert.equal(
+      document.querySelector('[aria-label="Wizard progress"]')?.getAttribute("aria-valuenow"),
+      "3"
+    );
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    assert.match(document.body.textContent ?? "", /Map columns/);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(document.body.textContent ?? "", /Kovač/);
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    await act(async () => {
       buttonByName("Back").click();
     });
     assert.match(document.body.textContent ?? "", /roster\.csv/);
@@ -192,6 +224,101 @@ describe("import wizard modal", () => {
       document.querySelector('[aria-label="Wizard progress"]')?.getAttribute("aria-valuenow"),
       "1"
     );
+  });
+
+  it("shows mapped xlsx rows on the preview and flags invalid rows", async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    document.body.replaceChildren();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const xlsxRoot = createRoot(container);
+    await act(async () => {
+      xlsxRoot.render(createElement(ImportWizard));
+    });
+    const bytes = readFileSync(
+      "app/dashboard/members/import/_lib/__fixtures__/wizard-roster.xlsx"
+    );
+    const file = new File([bytes], "wizard-roster.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: { 0: file, length: 1, item: () => file },
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    assert.equal(buttonByName("Next").disabled, false);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    assert.match(document.body.textContent ?? "", /Map columns/);
+    assert.match(document.body.textContent ?? "", /Prezime/);
+    assert.doesNotMatch(document.body.textContent ?? "", /Pipeline:/);
+
+    const email = Array.from(document.querySelectorAll("label"))
+      .find((label) => label.textContent?.trim() === "Email")
+      ?.htmlFor;
+    const phone = Array.from(document.querySelectorAll("label"))
+      .find((label) => label.textContent?.trim() === "Phone")
+      ?.htmlFor;
+    assert.ok(email && phone);
+    const emailSelect = document.getElementById(email) as HTMLSelectElement;
+    const phoneSelect = document.getElementById(phone) as HTMLSelectElement;
+    const setValue = Object.getOwnPropertyDescriptor(
+      dom.window.HTMLSelectElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      setValue?.call(phoneSelect, "E-mail");
+      phoneSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.match(document.body.textContent ?? "", /matched more than once/);
+    assert.equal(buttonByName("Next").disabled, true);
+    await act(async () => {
+      setValue?.call(phoneSelect, "");
+      phoneSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(buttonByName("Next").disabled, false);
+    void emailSelect;
+
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const text = document.body.textContent ?? "";
+    assert.match(text, /Kovač/);
+    assert.match(text, /Ana/);
+    assert.match(text, /AK-1/);
+    assert.match(text, /Marko/);
+    assert.match(text, /AK-2/);
+    assert.match(text, /Last name is required to import as new/);
+    assert.match(text, /Email address is not valid/);
+    assert.equal(buttonByName("Next").disabled, false);
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    assert.match(document.body.textContent ?? "", /wizard-roster\.xlsx|Map columns/);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(document.body.textContent ?? "", /Kovač Ana|Kovač/);
+    await act(async () => {
+      xlsxRoot.unmount();
+    });
   });
 
   it("renders a dry-run result as simulated and not saved", async () => {

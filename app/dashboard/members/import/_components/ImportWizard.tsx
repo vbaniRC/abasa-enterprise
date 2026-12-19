@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 
-import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
+import { ModuleAlert } from "@/app/dashboard/_components/ModuleShell";
 import { ImportConfirmStep } from "@/app/dashboard/members/import/_components/ImportConfirmStep";
 import { ImportManualResolutionStep } from "@/app/dashboard/members/import/_components/ImportManualResolutionStep";
 import {
@@ -10,7 +10,10 @@ import {
   rowMatchesFilter,
   type PreviewFilter,
 } from "@/app/dashboard/members/import/_components/ImportPreviewStep";
-import { ImportMappingStep } from "@/app/dashboard/members/import/_components/ImportMappingStep";
+import {
+  columnMappingConflicts,
+  ImportMappingStep,
+} from "@/app/dashboard/members/import/_components/ImportMappingStep";
 import { ImportResultStep } from "@/app/dashboard/members/import/_components/ImportResultStep";
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
 import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/ImportWizardFrame";
@@ -74,6 +77,7 @@ const STEP_ORDER: WizardStep[] = [
 export function ImportWizard() {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
+  const [classifying, setClassifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ParsedImportSheet | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -146,6 +150,7 @@ export function ImportWizard() {
   async function handleFileSelected(file: File) {
     loadGenerationRef.current += 1;
     setBusy(true);
+    setClassifying(false);
     setError(null);
     try {
       const parsed = await parseImportFile(file);
@@ -180,7 +185,20 @@ export function ImportWizard() {
   async function handleMappingContinue() {
     if (!sheet) return;
     const generation = ++loadGenerationRef.current;
-    setBusy(true);
+    const sourceSheet = sheet;
+    const sourceMapping = mapping;
+    // Show the parsed workbook immediately. The club roster only refreshes
+    // duplicate classification; it must not be required to see these rows.
+    setRows(buildImportRows(sourceSheet, sourceMapping, existingMembers));
+    setDecisions(emptyManualResolutionDecisions());
+    setBulkClaims({});
+    setBulkUndo(null);
+    setFilter("all");
+    setDryRunAcknowledged(false);
+    setStep("preview");
+    // The roster lookup only refreshes duplicate classes. It must not lock
+    // Back, or a slow response hides the file the user already parsed.
+    setClassifying(true);
     setError(null);
     try {
       const loaded = await loadImportExistingMembers();
@@ -192,16 +210,10 @@ export function ImportWizard() {
         return;
       }
       setExistingMembers(loaded.members);
-      const built = buildImportRows(sheet, mapping, loaded.members);
       if (generation !== loadGenerationRef.current) {
         return;
       }
-      setRows(built);
-      setDecisions(emptyManualResolutionDecisions());
-      setBulkClaims({});
-      setBulkUndo(null);
-      setFilter("all");
-      setStep("preview");
+      setRows(buildImportRows(sourceSheet, sourceMapping, loaded.members));
     } catch (err) {
       if (generation !== loadGenerationRef.current) {
         return;
@@ -213,7 +225,7 @@ export function ImportWizard() {
       );
     } finally {
       if (generation === loadGenerationRef.current) {
-        setBusy(false);
+        setClassifying(false);
       }
     }
   }
@@ -305,6 +317,7 @@ export function ImportWizard() {
     loadGenerationRef.current += 1;
     setStep("upload");
     setBusy(false);
+    setClassifying(false);
     setError(null);
     setSheet(null);
     setFileName(null);
@@ -326,7 +339,9 @@ export function ImportWizard() {
   }
 
   const hasNameMapping = Boolean(mapping.last_name || mapping.first_name);
+  const mappingConflicts = columnMappingConflicts(mapping);
   const selectedCount = rows.filter((row) => row.selected).length;
+  const eligibleCount = rows.filter((row) => isMemberImportRowEligible(row)).length;
   const reviewReady = Boolean(
     resolution.admitPayload && resolution.counts.finalMemberCandidateCount > 0
   );
@@ -335,9 +350,14 @@ export function ImportWizard() {
     (step === "upload"
       ? Boolean(sheet)
       : step === "mapping"
-        ? Boolean(sheet && sheet.rowCount > 0 && hasNameMapping)
+        ? Boolean(
+            sheet &&
+              sheet.rowCount > 0 &&
+              hasNameMapping &&
+              mappingConflicts.size === 0
+          )
         : step === "preview"
-          ? selectedCount > 0
+          ? !classifying && eligibleCount > 0 && selectedCount > 0
           : step === "review"
             ? reviewReady
             : step === "confirm"
@@ -405,10 +425,6 @@ export function ImportWizard() {
       onConfirmClose={leaveWizard}
     >
     <div className="flex flex-col gap-6">
-      <p className={ui.kicker}>
-        Pipeline: parse → map → validate → duplicates → manual resolution → parents → preflight → dry-run
-      </p>
-
       {error && step !== "upload" ? (
         <ModuleAlert tone="danger">{error}</ModuleAlert>
       ) : null}
