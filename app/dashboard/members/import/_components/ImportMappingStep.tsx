@@ -19,6 +19,7 @@ type ImportMappingStepProps = {
   onContinue: () => void;
   onBack: () => void;
   busy?: boolean;
+  hideActions?: boolean;
 };
 
 export function ImportMappingStep({
@@ -28,6 +29,7 @@ export function ImportMappingStep({
   onContinue,
   onBack,
   busy = false,
+  hideActions = false,
 }: ImportMappingStepProps) {
   const formId = useId();
   const fields = importTargetFieldLabels().filter((item) => item.field !== "skip");
@@ -134,6 +136,7 @@ export function ImportMappingStep({
         </ModuleAlert>
       ) : null}
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <button
           type="button"
@@ -152,6 +155,7 @@ export function ImportMappingStep({
           {busy ? "Checking duplicates…" : "Continue to preview"}
         </button>
       </div>
+      )}
     </div>
   );
 }

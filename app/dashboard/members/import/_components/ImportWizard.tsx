@@ -13,6 +13,7 @@ import {
 import { ImportMappingStep } from "@/app/dashboard/members/import/_components/ImportMappingStep";
 import { ImportResultStep } from "@/app/dashboard/members/import/_components/ImportResultStep";
 import { ImportUploadStep } from "@/app/dashboard/members/import/_components/ImportUploadStep";
+import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/ImportWizardFrame";
 import {
   loadImportExistingMembers,
   runMemberImportDryRun,
@@ -70,20 +71,14 @@ const STEP_ORDER: WizardStep[] = [
   "result",
 ];
 
-const STEP_LABELS: Record<WizardStep, string> = {
-  upload: "Upload",
-  mapping: "Mapping",
-  preview: "Preview",
-  review: "Manual resolution",
-  confirm: "Confirm",
-  result: "Result",
-};
-
 export function ImportWizard() {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ParsedImportSheet | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [dryRunAcknowledged, setDryRunAcknowledged] = useState(false);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [existingMembers, setExistingMembers] = useState<
@@ -112,6 +107,7 @@ export function ImportWizard() {
   const stepIndex = STEP_ORDER.indexOf(step);
 
   function updateDecisions(next: ManualResolutionDecisions) {
+    setDryRunAcknowledged(false);
     setDecisions(next);
     setBulkClaims((current) => {
       const kept: Record<string, OwnerReviewBulkClaim> = {};
@@ -162,6 +158,7 @@ export function ImportWizard() {
         return;
       }
       setSheet(parsed);
+      setFileName(file.name);
       setMapping(suggestColumnMapping(parsed.headers));
       setRows([]);
       setExistingMembers([]);
@@ -169,8 +166,8 @@ export function ImportWizard() {
       setBulkClaims({});
       setBulkUndo(null);
       setResult(null);
+      setDryRunAcknowledged(false);
       setFilter("all");
-      setStep("mapping");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to parse the upload."
@@ -310,6 +307,7 @@ export function ImportWizard() {
     setBusy(false);
     setError(null);
     setSheet(null);
+    setFileName(null);
     setMapping({});
     setRows([]);
     setExistingMembers([]);
@@ -318,38 +316,98 @@ export function ImportWizard() {
     setBulkUndo(null);
     setFilter("all");
     setResult(null);
+    setDryRunAcknowledged(false);
+    setConfirmClose(false);
   }
 
+  function leaveWizard() {
+    handleStartOver();
+    window.location.assign("/dashboard/members");
+  }
+
+  const hasNameMapping = Boolean(mapping.last_name || mapping.first_name);
+  const selectedCount = rows.filter((row) => row.selected).length;
+  const reviewReady = Boolean(
+    resolution.admitPayload && resolution.counts.finalMemberCandidateCount > 0
+  );
+  const canNext =
+    !busy &&
+    (step === "upload"
+      ? Boolean(sheet)
+      : step === "mapping"
+        ? Boolean(sheet && sheet.rowCount > 0 && hasNameMapping)
+        : step === "preview"
+          ? selectedCount > 0
+          : step === "review"
+            ? reviewReady
+            : step === "confirm"
+              ? dryRunAcknowledged && reviewReady
+              : step === "result");
+
+  function goBack() {
+    if (busy || stepIndex <= 0) return;
+    if (step === "confirm") setDryRunAcknowledged(false);
+    setStep(STEP_ORDER[stepIndex - 1]);
+  }
+
+  function goNext() {
+    if (!canNext || busy) return;
+    if (step === "upload") {
+      setStep("mapping");
+      return;
+    }
+    if (step === "mapping") {
+      void handleMappingContinue();
+      return;
+    }
+    if (step === "preview") {
+      handlePreviewContinue();
+      return;
+    }
+    if (step === "review") {
+      setStep("confirm");
+      return;
+    }
+    if (step === "confirm") {
+      void handleConfirm();
+      return;
+    }
+    leaveWizard();
+  }
+
+  function requestClose() {
+    if (busy) return;
+    if (confirmClose) {
+      setConfirmClose(false);
+      return;
+    }
+    if (sheet || step !== "upload") {
+      setConfirmClose(true);
+      return;
+    }
+    leaveWizard();
+  }
+
+  const nextLabel =
+    step === "result" ? "Finish" : step === "confirm" ? "Run dry-run" : "Next";
+
   return (
+    <ImportWizardFrame
+      step={step}
+      busy={busy}
+      canNext={canNext}
+      nextLabel={nextLabel}
+      confirmClose={confirmClose}
+      onBack={goBack}
+      onCancel={requestClose}
+      onNext={goNext}
+      onStay={() => setConfirmClose(false)}
+      onConfirmClose={leaveWizard}
+    >
     <div className="flex flex-col gap-6">
-      <nav aria-label="Import steps">
-        <ol className="flex flex-wrap gap-2">
-          {STEP_ORDER.map((id, index) => {
-            const active = id === step;
-            const done = index < stepIndex;
-            return (
-              <li key={id}>
-                <span
-                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] ${
-                    active
-                      ? "border-accent/40 bg-accent/10 text-accent-strong"
-                      : done
-                        ? "border-success/25 bg-success/10 text-success"
-                        : "border-panel bg-panel-inset text-content-muted"
-                  }`}
-                >
-                  <span aria-hidden="true">{index + 1}</span>
-                  {STEP_LABELS[id]}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-        <p className={`${ui.kicker} mt-4`}>
-          Pipeline:           parse → map → validate → duplicates → manual resolution → parents
-          → preflight → dry-run
-        </p>
-      </nav>
+      <p className={ui.kicker}>
+        Pipeline: parse → map → validate → duplicates → manual resolution → parents → preflight → dry-run
+      </p>
 
       {error && step !== "upload" ? (
         <ModuleAlert tone="danger">{error}</ModuleAlert>
@@ -359,6 +417,7 @@ export function ImportWizard() {
         <ImportUploadStep
           busy={busy}
           error={error}
+          fileName={fileName}
           onFileSelected={handleFileSelected}
         />
       ) : null}
@@ -369,8 +428,9 @@ export function ImportWizard() {
           mapping={mapping}
           onChange={setMapping}
           onContinue={handleMappingContinue}
-          onBack={handleStartOver}
+          onBack={() => setStep("upload")}
           busy={busy}
+          hideActions
         />
       ) : null}
 
@@ -384,6 +444,7 @@ export function ImportWizard() {
           onToggleAllVisible={toggleAllVisible}
           onContinue={handlePreviewContinue}
           onBack={() => setStep("mapping")}
+          hideActions
           onDownloadDuplicateReport={() => {
             void (async () => {
               try {
@@ -412,10 +473,12 @@ export function ImportWizard() {
           onUndoBulk={handleUndoBulk}
           onContinue={() => setStep("confirm")}
           onBack={() => setStep("preview")}
+          hideActions
         />
       ) : null}
 
       {step === "confirm" ? (
+        <>
         <ImportConfirmStep
           selectedCount={
             resolution.admitPayload
@@ -438,7 +501,18 @@ export function ImportWizard() {
           busy={busy}
           onConfirm={handleConfirm}
           onBack={() => setStep("review")}
+          hideActions
         />
+        <label className="flex items-start gap-3 rounded-2xl border border-panel bg-panel px-4 py-3 text-sm text-content">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4"
+            checked={dryRunAcknowledged}
+            onChange={(event) => setDryRunAcknowledged(event.target.checked)}
+          />
+          <span>I have checked this summary and want to run the dry-run. Live import stays off.</span>
+        </label>
+        </>
       ) : null}
 
       {step === "result" && result ? (
@@ -446,6 +520,7 @@ export function ImportWizard() {
           result={result}
           onStartOver={handleStartOver}
           onBackToResolution={() => setStep("review")}
+          hideActions
           onDownloadExecutionReport={() => {
             void (async () => {
               try {
@@ -463,5 +538,6 @@ export function ImportWizard() {
         />
       ) : null}
     </div>
+    </ImportWizardFrame>
   );
 }

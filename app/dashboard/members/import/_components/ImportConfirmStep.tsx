@@ -23,6 +23,7 @@ type ImportConfirmStepProps = {
   busy?: boolean;
   onConfirm: () => void;
   onBack: () => void;
+  hideActions?: boolean;
 };
 
 export function ImportConfirmStep({
@@ -35,6 +36,7 @@ export function ImportConfirmStep({
   busy = false,
   onConfirm,
   onBack,
+  hideActions = false,
 }: ImportConfirmStepProps) {
   // Gate is a module constant (`false`). Read via Boolean so TypeScript does
   // not collapse the comparison while still blocking any client override path.
@@ -161,6 +163,21 @@ export function ImportConfirmStep({
         ) : null}
       </ModuleInset>
 
+      {hideActions ? (
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          disabled
+          aria-disabled="true"
+          title={
+            liveImportAvailable
+              ? undefined
+              : "Live import unavailable while production writes are gated"
+          }
+        >
+          Live import (unavailable)
+        </button>
+      ) : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <button
           type="button"
@@ -197,6 +214,7 @@ export function ImportConfirmStep({
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }

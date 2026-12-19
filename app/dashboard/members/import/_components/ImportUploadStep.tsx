@@ -8,17 +8,20 @@ import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
 type ImportUploadStepProps = {
   busy?: boolean;
   error?: string | null;
+  fileName?: string | null;
   onFileSelected: (file: File) => void;
 };
 
 export function ImportUploadStep({
   busy = false,
   error = null,
+  fileName: fileNameProp = null,
   onFileSelected,
 }: ImportUploadStepProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [localFileName, setFileName] = useState<string | null>(null);
+  const fileName = fileNameProp ?? localFileName;
 
   function handleChange(fileList: FileList | null) {
     const file = fileList?.[0];
@@ -42,7 +45,14 @@ export function ImportUploadStep({
         </p>
       </div>
 
-      <div className="rounded-3xl border border-dashed border-panel-strong bg-panel-inset p-8 text-center">
+      <div
+        className="rounded-3xl border border-dashed border-panel-strong bg-panel-inset p-8 text-center"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (!busy) handleChange(event.dataTransfer.files);
+        }}
+      >
         <DocumentArrowUpIcon
           className="mx-auto h-10 w-10 text-accent-strong"
           aria-hidden="true"

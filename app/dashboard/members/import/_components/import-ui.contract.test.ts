@@ -316,7 +316,7 @@ pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execu
 
 pass("members page exposes tiny Import Members CTA", () => {
   assert.match(membersPage, /href="\/dashboard\/members\/import"/);
-  assert.match(membersPage, /Import Members/);
+  assert.match(membersPage, /Import Excel/);
   assert.match(membersPage, /ui\.btnSecondary/);
 });
 

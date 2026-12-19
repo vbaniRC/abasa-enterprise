@@ -32,6 +32,7 @@ type ImportPreviewStepProps = {
    * stays hidden (no dynamic import of missing `duplicate-report` module).
    */
   onDownloadDuplicateReport?: () => void;
+  hideActions?: boolean;
 };
 
 const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
@@ -114,6 +115,7 @@ export function ImportPreviewStep({
   onContinue,
   onBack,
   onDownloadDuplicateReport,
+  hideActions = false,
 }: ImportPreviewStepProps) {
   const visible = rows.filter((row) => rowMatchesFilter(row, filter));
   const selectedCount = rows.filter((row) => row.selected).length;
@@ -323,6 +325,7 @@ export function ImportPreviewStep({
         </table>
       </div>
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <button type="button" className={ui.btnSecondary} onClick={onBack}>
           Back
@@ -336,6 +339,7 @@ export function ImportPreviewStep({
           Continue with {selectedCount} selected
         </button>
       </div>
+      )}
     </div>
   );
 }

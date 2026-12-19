@@ -1,0 +1,229 @@
+/**
+ * Wizard 2.0 modal gates over the real parser.
+ * Run: npx --yes tsx --test app/dashboard/members/import/_components/ImportWizard.modal.test.tsx
+ */
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import Module from "node:module";
+import { after, before, describe, it } from "node:test";
+import { JSDOM } from "jsdom";
+import React, { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react-dom/test-utils";
+
+const actionsStub = "/tmp/abasa-import-actions-stub.js";
+writeFileSync(
+  actionsStub,
+  `async function loadImportExistingMembers() {
+  return { ok: true, members: [] };
+}
+async function runMemberImportDryRun() {
+  return {
+    ok: false,
+    persisted: false,
+    message: "Dry-run is not invoked by the navigation test.",
+  };
+}
+module.exports = { loadImportExistingMembers, runMemberImportDryRun };
+`
+);
+
+const moduleLoader = Module as unknown as {
+  _resolveFilename: (
+    request: string,
+    parent: NodeModule | null,
+    isMain: boolean,
+    options?: object
+  ) => string;
+};
+const originalResolve = moduleLoader._resolveFilename;
+moduleLoader._resolveFilename = function resolve(request, parent, isMain, options) {
+  if (request === "server-only") return "/tmp/server-only-stub.js";
+  if (request.includes("import/_lib/import-actions")) return actionsStub;
+  return originalResolve.call(this, request, parent, isMain, options);
+};
+
+let ImportResultStep: typeof import("@/app/dashboard/members/import/_components/ImportResultStep").ImportResultStep;
+let ImportWizard: typeof import("@/app/dashboard/members/import/_components/ImportWizard").ImportWizard;
+let IMPORT_PRODUCTION_WRITES_ENABLED: boolean;
+
+globalThis.React = React;
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "http://localhost/",
+});
+
+for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "Event", "File"] as const) {
+  Object.defineProperty(globalThis, key, {
+    value: dom.window[key],
+    configurable: true,
+    writable: true,
+  });
+}
+
+Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+  value: true,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "self", {
+  value: dom.window,
+  configurable: true,
+  writable: true,
+});
+
+function buttonByName(name: string) {
+  const button = Array.from(document.querySelectorAll("button")).find(
+    (item) => item.textContent?.replace(/\s+/g, " ").trim() === name
+  );
+  assert.equal(button?.tagName, "BUTTON", `Missing button ${name}`);
+  return button as HTMLButtonElement;
+}
+
+describe("import wizard modal", () => {
+  let root: Root | null = null;
+
+  before(async () => {
+    ({ ImportResultStep } = await import(
+      "@/app/dashboard/members/import/_components/ImportResultStep"
+    ));
+    ({ ImportWizard } = await import(
+      "@/app/dashboard/members/import/_components/ImportWizard"
+    ));
+    ({ IMPORT_PRODUCTION_WRITES_ENABLED } = await import(
+      "@/app/dashboard/members/import/_lib/types"
+    ));
+  });
+
+  after(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+    }
+  });
+
+  it("keeps writes off and does not call the live import action", () => {
+    assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+    const source = readFileSync(
+      "app/dashboard/members/import/_components/ImportWizard.tsx",
+      "utf8"
+    );
+    assert.doesNotMatch(source, /runMemberImportLive/);
+    assert.match(source, /runMemberImportDryRun/);
+  });
+
+  it("parses a real roster, blocks Next until a name column is mapped, and preserves the file on Back", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(createElement(ImportWizard));
+    });
+
+    assert.equal(document.querySelector('[role="dialog"]')?.getAttribute("aria-modal"), "true");
+    assert.equal(buttonByName("Back").disabled, true);
+    assert.equal(buttonByName("Next").disabled, true);
+    assert.equal(
+      document.querySelector('[aria-label="Wizard progress"]')?.getAttribute("aria-valuenow"),
+      "1"
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const csv = "Prezime,Ime,Sifra\nKovač,Ana,AK-1\n";
+    const file = new File([csv], "roster.csv", { type: "text/csv" });
+    if (typeof file.arrayBuffer !== "function") {
+      Object.defineProperty(file, "arrayBuffer", {
+        value: async () => new TextEncoder().encode(csv).buffer,
+      });
+    }
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: { 0: file, length: 1, item: () => file },
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    assert.match(document.body.textContent ?? "", /roster\.csv/);
+    assert.equal(buttonByName("Next").disabled, false);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    assert.match(document.body.textContent ?? "", /Map columns/);
+    assert.equal(
+      document.querySelector('[aria-label="Wizard progress"]')?.getAttribute("aria-valuenow"),
+      "2"
+    );
+
+    const lastName = Array.from(document.querySelectorAll("label"))
+      .find((label) => label.textContent?.includes("Last name"))
+      ?.htmlFor;
+    const firstName = Array.from(document.querySelectorAll("label"))
+      .find((label) => label.textContent?.trim() === "First name")
+      ?.htmlFor;
+    assert.ok(lastName && firstName);
+    const lastSelect = document.getElementById(lastName) as HTMLSelectElement;
+    const firstSelect = document.getElementById(firstName) as HTMLSelectElement;
+    const setValue = Object.getOwnPropertyDescriptor(
+      dom.window.HTMLSelectElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      setValue?.call(lastSelect, "");
+      lastSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      setValue?.call(firstSelect, "");
+      firstSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.match(document.body.textContent ?? "", /Map at least a name column/);
+    assert.equal(buttonByName("Next").disabled, true);
+
+    await act(async () => {
+      setValue?.call(lastSelect, "Prezime");
+      lastSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(buttonByName("Next").disabled, false);
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    assert.match(document.body.textContent ?? "", /roster\.csv/);
+    assert.equal(
+      document.querySelector('[aria-label="Wizard progress"]')?.getAttribute("aria-valuenow"),
+      "1"
+    );
+  });
+
+  it("renders a dry-run result as simulated and not saved", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const resultRoot = createRoot(container);
+    await act(async () => {
+      resultRoot.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          result: {
+            mode: "dry_run",
+            imported: 2,
+            skipped: 1,
+            failed: 0,
+            needsReview: 1,
+            persisted: false,
+            message: "Dry-run complete.",
+            rowResults: [
+              { rowNumber: 2, status: "dry_run", detail: "Would create Ana Kovač" },
+            ],
+          },
+        })
+      );
+    });
+    assert.match(document.body.textContent ?? "", /persisted=false/);
+    assert.match(document.body.textContent ?? "", /Would import \(simulated\)/);
+    assert.match(document.body.textContent ?? "", /DRY-RUN \/ Simulated/);
+    assert.doesNotMatch(document.body.textContent ?? "", /Live import/);
+    await act(async () => {
+      resultRoot.unmount();
+    });
+  });
+});

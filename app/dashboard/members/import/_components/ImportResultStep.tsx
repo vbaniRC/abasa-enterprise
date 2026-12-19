@@ -17,6 +17,7 @@ type ImportResultStepProps = {
    * Agent 5 / download wiring: when omitted, the execution report control stays hidden.
    */
   onDownloadExecutionReport?: () => void;
+  hideActions?: boolean;
 };
 
 /**
@@ -50,6 +51,7 @@ export function ImportResultStep({
   onStartOver,
   onBackToResolution,
   onDownloadExecutionReport,
+  hideActions = false,
 }: ImportResultStepProps) {
   const simulated = result.persisted !== true;
 
@@ -150,6 +152,7 @@ export function ImportResultStep({
         </table>
       </div>
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row">
           {onBackToResolution ? (
@@ -169,6 +172,7 @@ export function ImportResultStep({
           Back to members
         </Link>
       </div>
+      )}
     </div>
   );
 }

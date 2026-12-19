@@ -1,11 +1,10 @@
-import { ArrowUpTrayIcon } from "@heroicons/react/24/outline";
-
-import { ModuleAlert } from "@/app/dashboard/_components/ModuleShell";
+import { ModuleAlert, ModuleChip } from "@/app/dashboard/_components/ModuleShell";
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
   MembersCard,
   MembersShell,
 } from "@/app/dashboard/members/_components/member-ui";
+import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 
 export const dynamic = "force-dynamic";
@@ -15,16 +14,23 @@ export default async function MembersImportPage() {
   // Manager gate consistent with the rest of the members module.
   // Import writes remain disabled (IMPORT_PRODUCTION_WRITES_ENABLED = false).
   await requireClubManager();
+  const directory = await getMembers({
+    page: 1,
+    search: "",
+    status: "all",
+    program: "",
+    group: "",
+  });
 
   return (
     <MembersShell
-      title="Import members"
-      description="Upload a club roster, map columns, resolve duplicates manually, and dry-run the import. Production writes stay disabled."
-      backHref="/dashboard/members"
+      title="Members"
+      description="The club directory stays behind the import wizard. Production writes stay disabled."
       action={
-        <div className="rounded-2xl border border-panel bg-panel-chip p-4 text-accent-strong">
-          <ArrowUpTrayIcon className="h-7 w-7" aria-hidden="true" />
-        </div>
+        <ModuleChip>
+          <p className="font-semibold text-heading">{directory.count} members</p>
+          <p className="mt-1">Dry-run only</p>
+        </ModuleChip>
       }
     >
       <ModuleAlert tone="warning">
@@ -32,11 +38,35 @@ export default async function MembersImportPage() {
       </ModuleAlert>
 
       <MembersCard
-        title="Import wizard"
-        description="Follow each step. Nothing is written to the members table until production writes are explicitly enabled in a later milestone."
+        title="Club members"
+        description="This directory is only the background for the wizard. The dry-run does not change it."
       >
-        <ImportWizard />
+        <div className="overflow-x-auto rounded-3xl border border-panel">
+          <table className="w-full min-w-[640px] text-left">
+            <thead className="bg-panel-soft text-xs uppercase tracking-[0.18em] text-content-subtle">
+              <tr>
+                <th className="px-5 py-4 font-semibold">Name</th>
+                <th className="px-5 py-4 font-semibold">Email</th>
+                <th className="px-5 py-4 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-panel">
+              {directory.members.map((member) => (
+                <tr key={member.id}>
+                  <td className="px-5 py-4 text-sm font-medium text-heading">
+                    {`${member.first_name} ${member.last_name}`.trim()}
+                  </td>
+                  <td className="px-5 py-4 text-sm text-content">
+                    {member.email ?? "—"}
+                  </td>
+                  <td className="px-5 py-4 text-sm text-content">{member.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </MembersCard>
+      <ImportWizard />
     </MembersShell>
   );
 }
