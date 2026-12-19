@@ -24,6 +24,7 @@ type ImportConfirmStepProps = {
   onConfirm: () => void;
   onBack: () => void;
   hideActions?: boolean;
+  clubName?: string | null;
 };
 
 export function ImportConfirmStep({
@@ -37,6 +38,7 @@ export function ImportConfirmStep({
   onConfirm,
   onBack,
   hideActions = false,
+  clubName = null,
 }: ImportConfirmStepProps) {
   // Gate is a module constant (`false`). Read via Boolean so TypeScript does
   // not collapse the comparison while still blocking any client override path.
@@ -52,6 +54,24 @@ export function ImportConfirmStep({
           automatically — you must confirm explicitly.
         </p>
       </div>
+
+      <ModuleInset>
+        <p className="text-sm leading-6 text-content">
+          Target club:{" "}
+          <span className="font-semibold text-heading">
+            {clubName?.trim() || "Club name is not available for this session."}
+          </span>
+        </p>
+        <p className="mt-2 text-sm leading-6 text-content-muted">
+          Members to import: {counts.finalMemberCandidateCount}. Members skipped:{" "}
+          {counts.excludedDuplicateRows + counts.excludedNonMemberRows}. Members
+          requiring attention: {counts.needsManualReview + counts.invalid}.
+        </p>
+        <p className="mt-2 text-sm leading-6 text-content-muted">
+          Live import stays off until the owner approves the write gate. This
+          control does not call the import RPC.
+        </p>
+      </ModuleInset>
 
       <ModuleAlert tone="warning">
         <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
@@ -201,6 +221,10 @@ export function ImportConfirmStep({
           >
             Live import (unavailable)
           </button>
+          <p className="text-sm leading-6 text-content-muted">
+            Live import stays off until the owner approves the write gate. This
+            control does not call the import RPC.
+          </p>
           <button
             type="button"
             className={ui.btnPrimary}

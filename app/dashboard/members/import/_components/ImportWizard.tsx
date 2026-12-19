@@ -76,6 +76,22 @@ const STEP_ORDER: WizardStep[] = [
 
 type RosterCheck = "idle" | "checking" | "ready" | "failed";
 
+export function interpretDryRunResponse(
+  response: unknown
+): "simulated" | "failed" | "refused" | "unknown" {
+  if (!response || typeof response !== "object") return "unknown";
+  const value = response as {
+    ok?: unknown;
+    result?: { persisted?: unknown };
+  };
+  if (value.ok === false) return "failed";
+  if (value.ok !== true) return "unknown";
+  if (!value.result || typeof value.result !== "object") return "unknown";
+  if (value.result.persisted === false) return "simulated";
+  if (value.result.persisted === true) return "refused";
+  return "unknown";
+}
+
 function rowNavigationBlock(row: ImportRow): string {
   const errors = row.issues
     .filter((issue) => issue.severity === "error")
@@ -93,7 +109,7 @@ function rowNavigationBlock(row: ImportRow): string {
   return "It is not eligible to import.";
 }
 
-export function ImportWizard() {
+export function ImportWizard({ clubName = null }: { clubName?: string | null }) {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
   const [rosterCheck, setRosterCheck] = useState<RosterCheck>("idle");
@@ -121,6 +137,7 @@ export function ImportWizard() {
   const [result, setResult] = useState<ImportExecutionResult | null>(null);
   /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
   const loadGenerationRef = useRef(0);
+  const confirmLockRef = useRef(false);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const resolution = useMemo(
@@ -282,10 +299,12 @@ export function ImportWizard() {
   }
 
   async function handleConfirm() {
+    if (confirmLockRef.current || busy) return;
     if (!resolution.admitPayload) {
       setError(resolution.publicMessage);
       return;
     }
+    confirmLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -307,13 +326,18 @@ export function ImportWizard() {
           },
         })
       );
-      if (response.ok !== true) {
-        setError(response.message);
+      const outcome = interpretDryRunResponse(response);
+      if (outcome === "failed") {
+        setError(
+          response.ok === false
+            ? response.message
+            : "Dry-run did not complete."
+        );
         return;
       }
-      if (response.result.persisted) {
+      if (outcome !== "simulated" || response.ok !== true) {
         setError(
-          "Unexpected persisted=true — refusing to show a live import result while writes are disabled."
+          "Refusing to show this result. The dry-run did not confirm persisted=false."
         );
         return;
       }
@@ -324,6 +348,7 @@ export function ImportWizard() {
         err instanceof Error ? err.message : "Dry-run execution failed."
       );
     } finally {
+      confirmLockRef.current = false;
       setBusy(false);
     }
   }
@@ -558,6 +583,7 @@ export function ImportWizard() {
           onConfirm={handleConfirm}
           onBack={() => setStep("review")}
           hideActions
+          clubName={clubName}
         />
         <label className="flex items-start gap-3 rounded-2xl border border-panel bg-panel px-4 py-3 text-sm text-content">
           <input

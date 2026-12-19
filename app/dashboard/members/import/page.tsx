@@ -4,6 +4,7 @@ import {
   MembersCard,
   MembersShell,
 } from "@/app/dashboard/members/_components/member-ui";
+import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 
@@ -14,6 +15,7 @@ export default async function MembersImportPage() {
   // Manager gate consistent with the rest of the members module.
   // Import writes remain disabled (IMPORT_PRODUCTION_WRITES_ENABLED = false).
   await requireClubManager();
+  const clubContext = await getClubContext();
   const directory = await getMembers({
     page: 1,
     search: "",
@@ -66,7 +68,7 @@ export default async function MembersImportPage() {
           </table>
         </div>
       </MembersCard>
-      <ImportWizard />
+      <ImportWizard clubName={clubContext.club?.name ?? null} />
     </MembersShell>
   );
 }

@@ -58,7 +58,7 @@ export function ImportResultStep({
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className={ui.kicker}>Step 5</p>
+        <p className={ui.kicker}>Step 6</p>
         <h3 className="mt-2 text-xl font-semibold text-heading">
           {simulated ? "Simulated dry-run result" : "Import result"}
         </h3>

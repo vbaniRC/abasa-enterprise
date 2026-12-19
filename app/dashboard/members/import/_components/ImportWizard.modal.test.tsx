@@ -45,6 +45,8 @@ moduleLoader._resolveFilename = function resolve(request, parent, isMain, option
 
 let ImportResultStep: typeof import("@/app/dashboard/members/import/_components/ImportResultStep").ImportResultStep;
 let ImportWizard: typeof import("@/app/dashboard/members/import/_components/ImportWizard").ImportWizard;
+let interpretDryRunResponse: typeof import("@/app/dashboard/members/import/_components/ImportWizard").interpretDryRunResponse;
+let ImportConfirmStep: typeof import("@/app/dashboard/members/import/_components/ImportConfirmStep").ImportConfirmStep;
 let IMPORT_PRODUCTION_WRITES_ENABLED: boolean;
 
 globalThis.React = React;
@@ -87,8 +89,11 @@ describe("import wizard modal", () => {
     ({ ImportResultStep } = await import(
       "@/app/dashboard/members/import/_components/ImportResultStep"
     ));
-    ({ ImportWizard } = await import(
+    ({ ImportWizard, interpretDryRunResponse } = await import(
       "@/app/dashboard/members/import/_components/ImportWizard"
+    ));
+    ({ ImportConfirmStep } = await import(
+      "@/app/dashboard/members/import/_components/ImportConfirmStep"
     ));
     ({ IMPORT_PRODUCTION_WRITES_ENABLED } = await import(
       "@/app/dashboard/members/import/_lib/types"
@@ -466,6 +471,83 @@ describe("import wizard modal", () => {
     assert.doesNotMatch(text, /Lončar/);
     await act(async () => {
       raceRoot.unmount();
+    });
+  });
+
+  it("classifies dry-run responses and shows the target club before any live call", async () => {
+    assert.equal(
+      interpretDryRunResponse({ ok: true, result: { persisted: false } }),
+      "simulated"
+    );
+    assert.equal(
+      interpretDryRunResponse({ ok: true, result: { persisted: true } }),
+      "refused"
+    );
+    assert.equal(
+      interpretDryRunResponse({ ok: false, message: "no" }),
+      "failed"
+    );
+    assert.equal(interpretDryRunResponse({ ok: true }), "unknown");
+    assert.equal(interpretDryRunResponse(null), "unknown");
+
+    document.body.replaceChildren();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const confirmRoot = createRoot(container);
+    const counts = {
+      includedNewCandidates: 2,
+      includedResolvedDuplicateKeepers: 0,
+      excludedDuplicateRows: 1,
+      excludedNonMemberRows: 0,
+      needsManualReview: 1,
+      invalid: 1,
+      finalMemberCandidateCount: 2,
+      excludedConfirmedMatches: 1,
+      excludedUnresolvedMatches: 0,
+    };
+    await act(async () => {
+      confirmRoot.render(
+        createElement(ImportConfirmStep, {
+          selectedCount: 2,
+          wouldCreateMembers: 2,
+          counts,
+          summary: {
+            totalRows: 4,
+            validRows: 2,
+            invalidRows: 1,
+            warningRows: 1,
+            possibleDuplicates: 1,
+            skippedRows: 2,
+            readyToImport: 2,
+            schemaUnsupportedFieldCount: 0,
+            newCandidates: 2,
+            exactMatches: 1,
+            needsReviewRows: 1,
+            parentReviewRows: 0,
+            wouldCreateMembers: 2,
+          },
+          clubName: "Fictional Athletic Club",
+          onConfirm: () => undefined,
+          onBack: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const text = document.body.textContent ?? "";
+    assert.match(text, /Target club: Fictional Athletic Club/);
+    assert.match(text, /Members to import: 2/);
+    assert.match(text, /Members skipped: 1/);
+    assert.match(text, /Members requiring attention: 2/);
+    assert.match(text, /Live import \(unavailable\)/);
+    assert.match(text, /does not call the import RPC/);
+    assert.equal(
+      Array.from(document.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Live import")
+      )?.hasAttribute("disabled"),
+      true
+    );
+    await act(async () => {
+      confirmRoot.unmount();
     });
   });
 
