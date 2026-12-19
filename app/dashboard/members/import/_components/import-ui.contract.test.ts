@@ -236,9 +236,11 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   assert.match(confirm, /ui\.btnPrimary/);
   // Live control must stay disabled — no client override path.
   assert.match(confirm, /disabled/);
-  assert.match(confirm, /liveImportAvailable/);
-  assert.match(confirm, /onLiveImport/);
-  assert.match(confirm, /disabled=\{!liveReady\}/);
+  assert.match(confirm, /testLiveWritesEnabled = false/);
+  assert.match(confirm, /!testLiveWritesEnabled/);
+  assert.match(confirm, /onTestLiveImport/);
+  assert.doesNotMatch(confirm, /onLiveImport/);
+  assert.doesNotMatch(confirm, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
   assert.match(confirm, /Live import \(unavailable\)/);
 });
 

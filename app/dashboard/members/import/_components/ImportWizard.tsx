@@ -20,7 +20,7 @@ import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/Im
 import {
   loadImportExistingMembers,
   runMemberImportDryRun,
-  runMemberImportLive,
+  runMemberImportTestLive,
 } from "@/app/dashboard/members/import/_lib/import-actions";
 import {
   createLiveRunId,
@@ -53,7 +53,6 @@ import {
   isMemberImportRowEligible,
 } from "@/app/dashboard/members/import/_lib/selection";
 import {
-  IMPORT_PRODUCTION_WRITES_ENABLED,
   type ColumnMapping,
   type ImportExecutionResult,
   type ImportRow,
@@ -117,7 +116,13 @@ function rowNavigationBlock(row: ImportRow): string {
   return "It is not eligible to import.";
 }
 
-export function ImportWizard({ clubName = null }: { clubName?: string | null }) {
+export function ImportWizard({
+  clubName = null,
+  testLiveWritesEnabled = false,
+}: {
+  clubName?: string | null;
+  testLiveWritesEnabled?: boolean;
+}) {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
   const [rosterCheck, setRosterCheck] = useState<RosterCheck>("idle");
@@ -126,7 +131,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
   const [fileName, setFileName] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [dryRunAcknowledged, setDryRunAcknowledged] = useState(false);
-  const [liveAcknowledged, setLiveAcknowledged] = useState(false);
+  const [testLiveConfirmation, setTestLiveConfirmation] = useState("");
   const [liveOutcome, setLiveOutcome] = useState<LiveImportPresentation | null>(
     null
   );
@@ -381,15 +386,25 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
   }
 
   async function handleLiveImport() {
+    if (!testLiveWritesEnabled) {
+      setError(
+        "TEST-ONLY live import is unavailable for this environment. The import action was not called."
+      );
+      return;
+    }
+    if (testLiveConfirmation.trim() !== "CONFIRM TEST LIVE IMPORT") {
+      setError("Type the confirmation before TEST-ONLY live import.");
+      return;
+    }
     const decision = decideLiveSubmit({
-      writesEnabled: IMPORT_PRODUCTION_WRITES_ENABLED,
+      writesEnabled: testLiveWritesEnabled,
       inFlight: confirmLockRef.current || busy,
       runId: liveRunIdRef.current,
       createRunId: createLiveRunId,
     });
     if (decision.action === "closed_gate") {
       setError(
-        "Live import is unavailable while production writes are gated. The import action was not called."
+        "TEST-ONLY live import is unavailable for this environment. The import action was not called."
       );
       return;
     }
@@ -405,16 +420,9 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
     try {
       const sanitized = clearIneligibleImportSelection(rows);
       if (sanitized !== rows) setRows(sanitized);
-      // The closed gate returns before this call. The server checks the same
-      // constant again and does not call the RPC while it is false.
-      if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
-        setError(
-          "Live import is unavailable while production writes are gated. The import action was not called."
-        );
-        return;
-      }
-      const response = await runMemberImportLive(
+      const response = await runMemberImportTestLive(
         importRequestJson(sanitized),
+        testLiveConfirmation.trim(),
         decision.runId
       );
       const presentation = interpretLiveImportResponse(
@@ -460,7 +468,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
     setResult(null);
     setLiveOutcome(null);
     setDryRunAcknowledged(false);
-    setLiveAcknowledged(false);
+    setTestLiveConfirmation("");
     liveRunIdRef.current = null;
     setConfirmClose(false);
   }
@@ -523,7 +531,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
     if (busy || stepIndex <= 0) return;
     if (step === "confirm") {
       setDryRunAcknowledged(false);
-      setLiveAcknowledged(false);
+      setTestLiveConfirmation("");
     }
     setStep(STEP_ORDER[stepIndex - 1]);
   }
@@ -688,10 +696,10 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
           onBack={() => setStep("review")}
           hideActions
           clubName={clubName}
-          writesEnabled={IMPORT_PRODUCTION_WRITES_ENABLED}
-          liveAcknowledged={liveAcknowledged}
-          onLiveAcknowledgedChange={setLiveAcknowledged}
-          onLiveImport={() => {
+          testLiveWritesEnabled={testLiveWritesEnabled}
+          testLiveConfirmation={testLiveConfirmation}
+          onTestLiveConfirmationChange={setTestLiveConfirmation}
+          onTestLiveImport={() => {
             void handleLiveImport();
           }}
         />

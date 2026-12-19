@@ -7,6 +7,10 @@ import {
 import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
+import {
+  isTestOnlyApplicationGateEnabled,
+  readTestLiveImportServerEnv,
+} from "@/app/dashboard/members/import/_lib/test-live-import";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -16,6 +20,9 @@ export default async function MembersImportPage() {
   // Import writes remain disabled (IMPORT_PRODUCTION_WRITES_ENABLED = false).
   await requireClubManager();
   const clubContext = await getClubContext();
+  const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
+    readTestLiveImportServerEnv(process.env)
+  );
   const directory = await getMembers({
     page: 1,
     search: "",
@@ -68,7 +75,10 @@ export default async function MembersImportPage() {
           </table>
         </div>
       </MembersCard>
-      <ImportWizard clubName={clubContext.club?.name ?? null} />
+      <ImportWizard
+        clubName={clubContext.club?.name ?? null}
+        testLiveWritesEnabled={testLiveWritesEnabled}
+      />
     </MembersShell>
   );
 }

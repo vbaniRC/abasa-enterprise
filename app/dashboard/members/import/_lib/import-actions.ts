@@ -16,9 +16,15 @@ import {
 import { sanitizeImportClientMessage } from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
+  buildImportMembersBatchRpcArgs,
+  IMPORT_MEMBERS_BATCH_MAX_ROWS,
+  IMPORT_MEMBERS_BATCH_RPC,
+  interpretImportMembersBatchRpcResult,
   persistImportMembersBatch,
   planImportMemberLiveRetryItems,
   type ImportMemberPersistPayloadWithContact,
+  type ImportMembersBatchLiveResult,
+  type ImportMembersBatchRpcClient,
 } from "./persist-members";
 import {
   parseManualResolutionEnvelope,
@@ -28,6 +34,14 @@ import {
   findDuplicateImportRowNumbers,
   prepareImportRowsForExecute,
 } from "./preflight-recheck";
+import {
+  blockTestLiveImportResult,
+  evaluateTestLiveImportRequest,
+  isAuxiliaryTestLiveImportContext,
+  isBlockedTestLiveImport,
+  isTestOnlyApplicationGateEnabled,
+  readTestLiveImportServerEnv,
+} from "./test-live-import";
 import {
   IMPORT_PRODUCTION_WRITES_ENABLED,
   type ImportExecutionResult,
@@ -563,4 +577,319 @@ export async function runMemberImportLive(
     message: sanitizeImportClientMessage(live.message),
     runId: resolvedRunId,
   };
+}
+
+/**
+ * Live RPC body. Not a server action. Callers must already have passed a gate.
+ * Uses the signed-in user session. The database gate remains inside the RPC.
+ */
+async function performMemberImportLive(
+  selectedRowsJson: string,
+  runId: string | null | undefined,
+  mode: "global" | "auxiliary_test"
+): Promise<RunMemberImportLiveResult> {
+  const access = await getDashboardAccess();
+
+  if (!access.canManageClub || !access.clubId) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "forbidden",
+      message: "You do not have permission to import members for this club.",
+    };
+  }
+
+  const clubId = access.clubId;
+  const isClientRetry =
+    typeof runId === "string" && isValidImportRunId(runId.trim());
+  const resolvedRunId: ImportRunId = isClientRetry
+    ? (runId!.trim() as ImportRunId)
+    : createImportRunId();
+
+  if (typeof selectedRowsJson !== "string") {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Invalid import payload.",
+    };
+  }
+
+  if (selectedRowsJson.length > MAX_SELECTED_ROWS_JSON_CHARS) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: "Import payload is too large.",
+    };
+  }
+
+  const envelope = parseManualResolutionEnvelope(selectedRowsJson);
+  if (envelope.ok === false) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message: envelope.message,
+    };
+  }
+
+  const duplicateRowNumbers = findDuplicateImportRowNumbers(envelope.rows);
+  if (duplicateRowNumbers.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "invalid_payload",
+      message:
+        "Import payload contains duplicate source row numbers; refuse live import.",
+    };
+  }
+
+  // Always run roster preflight — a client-supplied UUID alone must not bypass
+  // duplicate / validation checks. Idempotent replay is allowed only when every
+  // blocked row is an EXACT_MATCH (expected after a prior successful commit)
+  // and the caller supplied the prior runId.
+  const loaded = await loadImportExistingMembers();
+  if (loaded.ok === false) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_failed",
+      message: loaded.message,
+    };
+  }
+
+  const resolved = prepareResolvedMemberPayload({
+    rows: envelope.rows,
+    decisions: envelope.decisions,
+    existingMembers: loaded.members,
+    recommendations: envelope.recommendations,
+  });
+  if (!resolved.assessment.admitPayload) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "manual_resolution_rejected",
+      message: resolved.assessment.publicMessage,
+    };
+  }
+
+  const rows = resolved.rows;
+  const { preflight, rows: recheckedRows } = prepareImportRowsForExecute(
+    rows,
+    loaded.members,
+    { rosterComplete: true }
+  );
+
+  if (!preflight.ok) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const hardBlocks = preflight.blockedRows.filter((block) =>
+    isHardPreflightBlockReason(block.reason)
+  );
+  if (hardBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  const nonReplayableBlocks = preflight.blockedRows.filter(
+    (block) => !isPostImportCollisionBlockReason(block.reason)
+  );
+  if (nonReplayableBlocks.length > 0) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message: "Preflight blocked one or more rows; refusing live import.",
+    };
+  }
+
+  let items: Array<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+
+  if (preflight.blockedRows.length > 0) {
+    if (!isClientRetry) {
+      return {
+        ok: false,
+        persisted: false,
+        code: "preflight_blocked",
+        message: "Preflight blocked one or more rows; refusing live import.",
+      };
+    }
+    // Post-import collision classes (exact / soft duplicate / review / no
+    // update-existing) after a prior commit: rebuild the fingerprint payload
+    // set and let import_members_batch replay the stored result.
+    items = planImportMemberLiveRetryItems({ clubId, rows });
+  } else {
+    const plan = persistImportMembersBatch({
+      clubId,
+      rows: recheckedRows,
+      mode: "live",
+    });
+
+    items = plan.outcomes
+      .filter((o) => o.payload != null)
+      .map((o) => ({
+        rowNumber: o.rowNumber,
+        payload: o.payload!,
+      }));
+  }
+
+  // User session — NOT getMembersAdminClient() / service_role.
+  const sessionClient = createMembersAuthClient();
+  const rpcClient: ImportMembersBatchRpcClient = {
+    rpc: async (fn, args) => {
+      const result = await sessionClient.rpc(
+        fn as "import_members_batch",
+        args as never
+      );
+      return {
+        data: result.data,
+        error: result.error
+          ? { message: result.error.message, code: result.error.code }
+          : null,
+      };
+    },
+  };
+  const live =
+    mode === "auxiliary_test"
+      ? await invokeAuxiliaryTestMemberImportRpc({
+          clubId,
+          items,
+          runId: resolvedRunId,
+          rpcClient,
+        })
+      : await executeMemberImportLiveRpc({
+          clubId,
+          items,
+          runId: resolvedRunId,
+          rpcClient,
+        });
+
+  if (!live.ok || !live.persisted) {
+    return {
+      ok: false,
+      persisted: false,
+      code: live.code,
+      message: sanitizeImportClientMessage(live.message),
+    };
+  }
+
+  return {
+    ok: true,
+    persisted: true,
+    message: sanitizeImportClientMessage(live.message),
+    runId: resolvedRunId,
+  };
+}
+
+/**
+ * Auxiliary test live import. Dry-run is unchanged.
+ * Returns BLOCKED unless the deployment, owner, confirmation, and both write
+ * gates all pass. A blocked request is never reported as a dry-run success.
+ */
+function currentTestLiveImportEnv() {
+  return readTestLiveImportServerEnv(process.env);
+}
+
+/**
+ * Calls import_members_batch only after the auxiliary identity and opt-in
+ * are checked again. The global constant stays false. The database gate
+ * stays inside the RPC. This function is not a server action.
+ */
+async function invokeAuxiliaryTestMemberImportRpc(params: {
+  clubId: string;
+  items: Array<{
+    rowNumber: number;
+    payload: ImportMemberPersistPayloadWithContact;
+  }>;
+  runId: string;
+  rpcClient: ImportMembersBatchRpcClient;
+}): Promise<ImportMembersBatchLiveResult> {
+  if (!isTestOnlyApplicationGateEnabled(currentTestLiveImportEnv())) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      message:
+        "BLOCKED: the application import write gate is disabled. Live RPC was not called.",
+    };
+  }
+
+  if (params.items.length > IMPORT_MEMBERS_BATCH_MAX_ROWS) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "row_cap_exceeded",
+      message: `p_rows exceeds first-release cap of ${IMPORT_MEMBERS_BATCH_MAX_ROWS}.`,
+    };
+  }
+
+  const args = buildImportMembersBatchRpcArgs({
+    runId: params.runId,
+    clubId: params.clubId,
+    items: params.items,
+  });
+  const { data, error } = await params.rpcClient.rpc(
+    IMPORT_MEMBERS_BATCH_RPC,
+    args
+  );
+  return interpretImportMembersBatchRpcResult({ data, error });
+}
+
+export async function runMemberImportTestLive(
+  selectedRowsJson: string,
+  confirmation: string | null,
+  runId?: string | null
+): Promise<RunMemberImportLiveResult> {
+  const access = await getDashboardAccess();
+  const serverEnv = currentTestLiveImportEnv();
+  const testGateEnabled = isTestOnlyApplicationGateEnabled(serverEnv);
+  const decision = evaluateTestLiveImportRequest({
+    testEnvironment: isAuxiliaryTestLiveImportContext(serverEnv),
+    canManageClub: access.canManageClub,
+    isOwner: Boolean(access.profile?.is_owner),
+    role: access.role,
+    applicationWritesEnabled: testGateEnabled,
+    databaseWritesEnabled: testGateEnabled ? "enforced_by_rpc" : false,
+    confirmation,
+  });
+
+  if (isBlockedTestLiveImport(decision)) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: decision.message,
+    };
+  }
+
+  const live = await performMemberImportLive(
+    selectedRowsJson,
+    runId,
+    "auxiliary_test"
+  );
+  const finalized = blockTestLiveImportResult(live);
+  if (isBlockedTestLiveImport(finalized)) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: finalized.message,
+    };
+  }
+
+  return live;
 }

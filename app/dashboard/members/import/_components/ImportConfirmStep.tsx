@@ -26,13 +26,13 @@ type ImportConfirmStepProps = {
   hideActions?: boolean;
   clubName?: string | null;
   /**
-   * Defaults to the application write constant. The wizard passes that
-   * constant and never a client-controlled true.
+   * Server-computed auxiliary gate. The default is closed. A client cannot
+   * turn the production write constant on from here.
    */
-  writesEnabled?: boolean;
-  liveAcknowledged?: boolean;
-  onLiveAcknowledgedChange?: (value: boolean) => void;
-  onLiveImport?: () => void;
+  testLiveWritesEnabled?: boolean;
+  testLiveConfirmation?: string;
+  onTestLiveConfirmationChange?: (value: string) => void;
+  onTestLiveImport?: () => void;
 };
 
 export function ImportConfirmStep({
@@ -47,30 +47,26 @@ export function ImportConfirmStep({
   onBack,
   hideActions = false,
   clubName = null,
-  writesEnabled = Boolean(IMPORT_PRODUCTION_WRITES_ENABLED),
-  liveAcknowledged = false,
-  onLiveAcknowledgedChange,
-  onLiveImport,
+  testLiveWritesEnabled = false,
+  testLiveConfirmation = "",
+  onTestLiveConfirmationChange,
+  onTestLiveImport,
 }: ImportConfirmStepProps) {
-  // Gate is a module constant (`false`). Read via Boolean so TypeScript does
-  // not collapse the comparison while still blocking any client override path.
-  const liveImportAvailable = Boolean(writesEnabled);
-  const liveReady =
-    liveImportAvailable &&
-    liveAcknowledged &&
-    !busy &&
-    !confirmBlocked &&
-    selectedCount > 0;
+  // Production writes stay behind IMPORT_PRODUCTION_WRITES_ENABLED.
+  void IMPORT_PRODUCTION_WRITES_ENABLED;
+  const phraseAccepted = testLiveConfirmation.trim() === "CONFIRM TEST LIVE IMPORT";
+  const testLiveReady =
+    phraseAccepted && !busy && !confirmBlocked && selectedCount > 0;
 
   return (
     <div className="flex flex-col gap-5">
       <div>
         <p className={ui.kicker}>Step 5</p>
         <h3 className="mt-2 text-xl font-semibold text-heading">
-          {liveImportAvailable ? "Confirm import" : "Confirm dry-run"}
+          {testLiveWritesEnabled ? "Confirm import" : "Confirm dry-run"}
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          {liveImportAvailable
+          {testLiveWritesEnabled
             ? "Review the selection, then confirm the import. Import never starts automatically — you must confirm explicitly."
             : "Review the selection, then run a simulated dry-run. Import never starts automatically — you must confirm explicitly."}
         </p>
@@ -89,29 +85,34 @@ export function ImportConfirmStep({
           requiring attention: {counts.needsManualReview + counts.invalid}.
         </p>
         <p className="mt-2 text-sm leading-6 text-content-muted">
-          {liveImportAvailable
-            ? "Live import calls the existing server action after this confirmation. A repeated submission uses the same import run."
-            : "Live import stays off until the owner approves the write gate. This control does not call the import RPC."}
+          {testLiveWritesEnabled
+            ? "TEST-ONLY LIVE IMPORT uses the existing auxiliary action after you type the confirmation. A repeated submission uses the same import run."
+            : "TEST-ONLY live import is unavailable for this environment. This control does not call the import RPC."}
         </p>
-        {liveImportAvailable ? (
-          <label className="mt-3 flex items-start gap-3 text-sm text-content">
+        {testLiveWritesEnabled ? (
+          <label className="mt-3 block text-sm text-content">
+            <span className="font-semibold text-heading">TEST-ONLY LIVE IMPORT</span>
+            <span className="mt-1 block text-content-muted">
+              Type CONFIRM TEST LIVE IMPORT to confirm this one submission.
+            </span>
             <input
-              type="checkbox"
-              className="mt-1 h-4 w-4"
-              checked={liveAcknowledged}
+              className={`${ui.input} mt-2`}
+              value={testLiveConfirmation}
               onChange={(event) =>
-                onLiveAcknowledgedChange?.(event.target.checked)
+                onTestLiveConfirmationChange?.(event.target.value)
               }
+              autoComplete="off"
+              aria-label="Type CONFIRM TEST LIVE IMPORT"
             />
-            <span>I confirm this live import into the target club.</span>
           </label>
         ) : null}
       </ModuleInset>
 
-      {liveImportAvailable ? (
+      {testLiveWritesEnabled ? (
         <ModuleAlert tone="warning">
-          This sends the admitted rows to the existing live import action. It
-          still requires the server write gate and does not start automatically.
+          TEST-ONLY LIVE IMPORT sends the admitted rows to the existing auxiliary
+          action. It still requires the server checks and does not start
+          automatically.
         </ModuleAlert>
       ) : (
         <ModuleAlert tone="warning">
@@ -208,7 +209,7 @@ export function ImportConfirmStep({
           Would create members is the admitted member payload: pre-resolution
           New candidates that stay included, plus resolved duplicate keepers.
           Excluded non-members and losing duplicate rows are not in that count.{" "}
-          {liveImportAvailable
+          {testLiveWritesEnabled
             ? "Confirming sends those rows through the existing live import action. Update-existing remains unavailable."
             : "Confirming runs executeMemberImportDryRun only. No members, parents, Auth users, or invitations are created. Update-existing remains unavailable in this milestone."}
         </p>
@@ -229,19 +230,19 @@ export function ImportConfirmStep({
         <button
           type="button"
           className={ui.btnSecondary}
-          disabled={!liveReady}
-          aria-disabled={!liveReady}
+          disabled={!testLiveWritesEnabled || !testLiveReady}
+          aria-disabled={!testLiveWritesEnabled || !testLiveReady}
           title={
-            liveImportAvailable
-              ? "Submit this import once"
-              : "Live import unavailable while production writes are gated"
+            testLiveWritesEnabled
+              ? "Submit this TEST-ONLY import once"
+              : "TEST-ONLY live import is unavailable"
           }
-          onClick={liveReady ? onLiveImport : undefined}
+          onClick={testLiveWritesEnabled && testLiveReady ? onTestLiveImport : undefined}
         >
-          {liveImportAvailable
+          {testLiveWritesEnabled
             ? busy
               ? "Importing…"
-              : "Import members"
+              : "TEST-ONLY LIVE IMPORT"
             : "Live import (unavailable)"}
         </button>
       ) : (
@@ -258,23 +259,23 @@ export function ImportConfirmStep({
           <button
             type="button"
             className={ui.btnSecondary}
-            disabled={!liveReady}
-            aria-disabled={!liveReady}
+            disabled={!testLiveWritesEnabled || !testLiveReady}
+            aria-disabled={!testLiveWritesEnabled || !testLiveReady}
             title={
-              liveImportAvailable
-                ? "Submit this import once"
-                : "Live import unavailable while production writes are gated"
+              testLiveWritesEnabled
+                ? "Submit this TEST-ONLY import once"
+                : "TEST-ONLY live import is unavailable"
             }
-            onClick={liveReady ? onLiveImport : undefined}
+            onClick={testLiveWritesEnabled && testLiveReady ? onTestLiveImport : undefined}
           >
-            {liveImportAvailable
+            {testLiveWritesEnabled
               ? busy
                 ? "Importing…"
-                : "Import members"
+                : "TEST-ONLY LIVE IMPORT"
               : "Live import (unavailable)"}
           </button>
           <p className="text-sm leading-6 text-content-muted">
-            {liveImportAvailable
+            {testLiveWritesEnabled
               ? "One submission. A retry keeps the same import run."
               : "Live import stays off until the owner approves the write gate. This control does not call the import RPC."}
           </p>

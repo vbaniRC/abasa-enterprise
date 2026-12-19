@@ -124,26 +124,28 @@ export function interpretLiveImportResponse(
     };
   }
 
-  if (code === "forbidden") {
-    return {
-      kind: "rejected",
-      message: safeMessage(
-        rawMessage,
-        "You do not have permission to import members for this club."
-      ),
-      runId,
-    };
-  }
-
   if (
     code === "writes_disabled" ||
-    /IMPORT_PRODUCTION_WRITES_ENABLED=false/.test(rawMessage)
+    /IMPORT_PRODUCTION_WRITES_ENABLED=false|database import write gate/i.test(
+      rawMessage
+    )
   ) {
     return {
       kind: "closed_gate",
       message: safeMessage(
         rawMessage,
-        "Live import is unavailable while production writes are gated."
+        "Live import is unavailable while the write gate is closed."
+      ),
+      runId,
+    };
+  }
+
+  if (code === "forbidden" || /club owner authorization|do not have permission/i.test(rawMessage)) {
+    return {
+      kind: "rejected",
+      message: safeMessage(
+        rawMessage,
+        "You do not have permission to import members for this club."
       ),
       runId,
     };

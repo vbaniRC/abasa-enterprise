@@ -96,6 +96,53 @@ describe("live import wizard interpretation", () => {
     assert.deepEqual(decision, { action: "closed_gate" });
   });
 
+  it("classifies a blocked database gate without success", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: "BLOCKED: the database import write gate is disabled.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "closed_gate");
+    assert.notEqual(result.kind, "persisted");
+  });
+
+  it("classifies a blocked owner as rejected", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: "BLOCKED: club owner authorization is required.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "rejected");
+  });
+
+  it("classifies a blocked duplicate without success", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: "BLOCKED: exact match already exists for this member.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "duplicate");
+    assert.match(result.message, /not imported again/);
+  });
+
+  it("classifies another blocked response as a failure", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "blocked",
+      message: "BLOCKED: the request was refused.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "failed");
+    assert.notEqual(result.kind, "persisted");
+  });
+
   it("classifies an RPC failure without showing success", () => {
     const result = interpretLiveImportResponse({
       ok: false,

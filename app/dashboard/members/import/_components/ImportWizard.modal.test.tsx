@@ -24,15 +24,15 @@ async function runMemberImportDryRun() {
     message: "Dry-run is not invoked by the navigation test.",
   };
 }
-async function runMemberImportLive() {
+async function runMemberImportTestLive() {
   return {
     ok: false,
     persisted: false,
-    code: "writes_disabled",
-    message: "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+    code: "blocked",
+    message: "BLOCKED: the database import write gate is disabled.",
   };
 }
-module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportLive };
+module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportTestLive };
 `
 );
 
@@ -122,11 +122,13 @@ describe("import wizard modal", () => {
       "app/dashboard/members/import/_components/ImportWizard.tsx",
       "utf8"
     );
-    const call = source.indexOf("await runMemberImportLive(");
-    const gate = source.indexOf("if (!IMPORT_PRODUCTION_WRITES_ENABLED)");
+    const call = source.indexOf("await runMemberImportTestLive(");
+    const gate = source.indexOf("if (!testLiveWritesEnabled)");
     assert.ok(call > gate && gate !== -1);
-    assert.match(source, /writesEnabled=\{IMPORT_PRODUCTION_WRITES_ENABLED\}/);
-    assert.doesNotMatch(source, /writesEnabled=\{true\}/);
+    assert.match(source, /testLiveWritesEnabled = false/);
+    assert.doesNotMatch(source, /testLiveWritesEnabled=\{true\}/);
+    assert.doesNotMatch(source, /await runMemberImportLive\(/);
+    assert.doesNotMatch(source, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
     assert.match(source, /runMemberImportDryRun/);
     assert.doesNotMatch(
       source,
@@ -602,9 +604,9 @@ describe("import wizard modal", () => {
           wouldCreateMembers: 1,
           counts,
           summary,
-          writesEnabled: true,
-          liveAcknowledged: false,
-          onLiveImport: () => {
+          testLiveWritesEnabled: true,
+          testLiveConfirmation: "",
+          onTestLiveImport: () => {
             clicks += 1;
           },
           onConfirm: () => undefined,
@@ -614,7 +616,7 @@ describe("import wizard modal", () => {
       );
     });
     const liveButton = Array.from(document.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Import members")
+      (button) => button.textContent?.includes("TEST-ONLY LIVE IMPORT")
     );
     assert.equal(liveButton?.hasAttribute("disabled"), true);
     await act(async () => {
@@ -624,10 +626,10 @@ describe("import wizard modal", () => {
           wouldCreateMembers: 1,
           counts,
           summary,
-          writesEnabled: true,
-          liveAcknowledged: true,
+          testLiveWritesEnabled: true,
+          testLiveConfirmation: "CONFIRM TEST LIVE IMPORT",
           busy: false,
-          onLiveImport: () => {
+          onTestLiveImport: () => {
             clicks += 1;
           },
           onConfirm: () => undefined,
@@ -637,7 +639,7 @@ describe("import wizard modal", () => {
       );
     });
     const enabled = Array.from(document.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Import members")
+      (button) => button.textContent?.includes("TEST-ONLY LIVE IMPORT")
     );
     (enabled as HTMLButtonElement).click();
     assert.equal(clicks, 1);
