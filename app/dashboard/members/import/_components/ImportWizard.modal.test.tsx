@@ -115,6 +115,7 @@ describe("import wizard modal", () => {
       source,
       /Pipeline: parse → map → validate → duplicates → manual resolution → parents → preflight → dry-run/
     );
+    assert.doesNotMatch(source, /demo-data|import-prototype|SAMPLE_DIRECTORY/);
   });
 
   it("parses a real roster, blocks Next until a name column is mapped, and preserves the file on Back", async () => {
@@ -318,6 +319,153 @@ describe("import wizard modal", () => {
     assert.match(document.body.textContent ?? "", /Kovač Ana|Kovač/);
     await act(async () => {
       xlsxRoot.unmount();
+    });
+  });
+
+  it("replaces the preview with the latest Excel file and explains a blocked Next", async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    document.body.replaceChildren();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fileRoot = createRoot(container);
+    await act(async () => {
+      fileRoot.render(createElement(ImportWizard));
+    });
+
+    async function choose(name: string) {
+      const bytes = readFileSync(
+        `app/dashboard/members/import/_lib/__fixtures__/${name}`
+      );
+      const file = new File([bytes], name, {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: { 0: file, length: 1, item: () => file },
+      });
+      await act(async () => {
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+    }
+
+    async function openPreview() {
+      assert.equal(buttonByName("Next").disabled, false);
+      await act(async () => {
+        buttonByName("Next").click();
+      });
+      await act(async () => {
+        buttonByName("Next").click();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+    }
+
+    await choose("wizard-file-a.xlsx");
+    assert.match(document.body.textContent ?? "", /wizard-file-a\.xlsx/);
+    await openPreview();
+    let text = document.body.textContent ?? "";
+    assert.match(text, /wizard-file-a\.xlsx/);
+    assert.match(text, /Lončar/);
+    assert.match(text, /Iva/);
+    assert.doesNotMatch(text, /Grgić|Petar|Tina/);
+    assert.equal(buttonByName("Next").disabled, false);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    assert.match(document.body.textContent ?? "", /Manual resolution/);
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    assert.match(document.body.textContent ?? "", /Lončar/);
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    await choose("wizard-file-b.xlsx");
+    await openPreview();
+    text = document.body.textContent ?? "";
+    assert.match(text, /wizard-file-b\.xlsx/);
+    assert.match(text, /Grgić/);
+    assert.match(text, /Petar/);
+    assert.match(text, /Tina/);
+    assert.match(text, /Last name is required to import as new/);
+    assert.match(text, /Email address is not valid/);
+    assert.doesNotMatch(text, /Lončar|Iva/);
+    assert.equal(buttonByName("Next").disabled, false);
+
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    await act(async () => {
+      buttonByName("Back").click();
+    });
+    await choose("wizard-file-c.xlsx");
+    await openPreview();
+    text = document.body.textContent ?? "";
+    assert.match(text, /wizard-file-c\.xlsx/);
+    assert.match(text, /Tina/);
+    assert.match(text, /Next stays off because no row can be imported/);
+    assert.match(text, /Last name is required to import as new/);
+    assert.doesNotMatch(text, /Lončar|Grgić|Petar|Iva/);
+    assert.equal(buttonByName("Next").disabled, true);
+
+    await act(async () => {
+      fileRoot.unmount();
+    });
+  });
+
+  it("keeps an older parse from replacing a newer Excel file", async () => {
+    document.body.replaceChildren();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const raceRoot = createRoot(container);
+    await act(async () => {
+      raceRoot.render(createElement(ImportWizard));
+    });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = ["wizard-file-a.xlsx", "wizard-file-b.xlsx"].map((name) => {
+      const bytes = readFileSync(
+        `app/dashboard/members/import/_lib/__fixtures__/${name}`
+      );
+      return new File([bytes], name, {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+    });
+    await act(async () => {
+      for (const file of files) {
+        Object.defineProperty(input, "files", {
+          configurable: true,
+          value: { 0: file, length: 1, item: () => file },
+        });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    assert.match(document.body.textContent ?? "", /wizard-file-b\.xlsx/);
+    assert.doesNotMatch(document.body.textContent ?? "", /wizard-file-a\.xlsx/);
+    assert.equal(buttonByName("Next").disabled, false);
+    await act(async () => {
+      buttonByName("Next").click();
+    });
+    await act(async () => {
+      buttonByName("Next").click();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const text = document.body.textContent ?? "";
+    assert.match(text, /Grgić/);
+    assert.match(text, /Petar/);
+    assert.doesNotMatch(text, /Lončar/);
+    await act(async () => {
+      raceRoot.unmount();
     });
   });
 

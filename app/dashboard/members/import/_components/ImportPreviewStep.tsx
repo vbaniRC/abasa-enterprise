@@ -33,6 +33,8 @@ type ImportPreviewStepProps = {
    */
   onDownloadDuplicateReport?: () => void;
   hideActions?: boolean;
+  fileName?: string | null;
+  blockReason?: string | null;
 };
 
 const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
@@ -116,6 +118,8 @@ export function ImportPreviewStep({
   onBack,
   onDownloadDuplicateReport,
   hideActions = false,
+  fileName = null,
+  blockReason = null,
 }: ImportPreviewStepProps) {
   const visible = rows.filter((row) => rowMatchesFilter(row, filter));
   const selectedCount = rows.filter((row) => row.selected).length;
@@ -126,9 +130,6 @@ export function ImportPreviewStep({
     visibleSelectable.length > 0 &&
     visibleSelectable.every((row) => row.selected);
   const duplicateReviewCount = rows.filter(isDuplicateReviewRow).length;
-  const eligibleRowCount = rows.filter((row) =>
-    isMemberImportRowEligible(row)
-  ).length;
   const parentReviewSelected = rows.filter(
     (row) => row.selected && row.parentPlan.status === "review"
   ).length;
@@ -141,11 +142,17 @@ export function ImportPreviewStep({
           Preview &amp; select
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          These are the rows from the uploaded file, using the columns you
-          confirmed. OIB values are masked. Valid New candidates are selected by default.
-          Duplicate and invalid rows stay excluded.
+          These are the rows from{" "}
+          <span className="font-semibold text-heading">
+            {fileName || "the uploaded file"}
+          </span>
+          , using the columns you confirmed. OIB values are masked. Valid New candidates are selected by default. Duplicate and invalid rows stay excluded.
         </p>
       </div>
+
+      {blockReason ? (
+        <ModuleAlert tone="warning">{blockReason}</ModuleAlert>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ModuleChip>
@@ -348,12 +355,6 @@ export function ImportPreviewStep({
           </tbody>
         </table>
       </div>
-
-      {eligibleRowCount === 0 ? (
-        <p className="text-sm text-content-subtle">
-          Next stays off until at least one row is eligible.
-        </p>
-      ) : null}
 
       {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">

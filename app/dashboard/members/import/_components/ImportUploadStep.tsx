@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { DocumentArrowUpIcon } from "@heroicons/react/24/outline";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -20,13 +20,11 @@ export function ImportUploadStep({
 }: ImportUploadStepProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [localFileName, setFileName] = useState<string | null>(null);
-  const fileName = fileNameProp ?? localFileName;
+  const fileName = fileNameProp;
 
   function handleChange(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file) return;
-    setFileName(file.name);
     onFileSelected(file);
     // Allow re-selecting the same file after a failed parse.
     if (inputRef.current) {

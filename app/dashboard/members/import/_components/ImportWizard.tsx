@@ -74,10 +74,29 @@ const STEP_ORDER: WizardStep[] = [
   "result",
 ];
 
+type RosterCheck = "idle" | "checking" | "ready" | "failed";
+
+function rowNavigationBlock(row: ImportRow): string {
+  const errors = row.issues
+    .filter((issue) => issue.severity === "error")
+    .map((issue) => issue.message);
+  if (errors.length > 0) return errors.join(" ");
+  if (row.duplicateClass === "EXACT_MATCH") {
+    return "It matches an existing club member.";
+  }
+  if (
+    row.duplicateClass === "POSSIBLE_DUPLICATE" ||
+    row.duplicateClass === "NEEDS_REVIEW"
+  ) {
+    return "It needs a duplicate decision before it can be imported.";
+  }
+  return "It is not eligible to import.";
+}
+
 export function ImportWizard() {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
-  const [classifying, setClassifying] = useState(false);
+  const [rosterCheck, setRosterCheck] = useState<RosterCheck>("idle");
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ParsedImportSheet | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -148,85 +167,81 @@ export function ImportWizard() {
   }
 
   async function handleFileSelected(file: File) {
-    loadGenerationRef.current += 1;
+    const generation = ++loadGenerationRef.current;
     setBusy(true);
-    setClassifying(false);
+    setRosterCheck("idle");
     setError(null);
+    // Drop the previous file before parsing so Step 3 cannot keep its rows.
+    setFileName(file.name);
+    setSheet(null);
+    setMapping({});
+    setRows([]);
+    setExistingMembers([]);
+    setDecisions(emptyManualResolutionDecisions());
+    setBulkClaims({});
+    setBulkUndo(null);
+    setResult(null);
+    setDryRunAcknowledged(false);
+    setFilter("all");
+    setStep("upload");
     try {
       const parsed = await parseImportFile(file);
+      if (generation !== loadGenerationRef.current) return;
       if (parsed.rowCount === 0 && parsed.headers.length === 0) {
         setError(
           parsed.warnings[0] ??
             "Could not read any rows from that file. Try a CSV export."
         );
-        setBusy(false);
         return;
       }
       setSheet(parsed);
-      setFileName(file.name);
       setMapping(suggestColumnMapping(parsed.headers));
-      setRows([]);
-      setExistingMembers([]);
-      setDecisions(emptyManualResolutionDecisions());
-      setBulkClaims({});
-      setBulkUndo(null);
-      setResult(null);
-      setDryRunAcknowledged(false);
-      setFilter("all");
     } catch (err) {
+      if (generation !== loadGenerationRef.current) return;
       setError(
         err instanceof Error ? err.message : "Failed to parse the upload."
       );
     } finally {
-      setBusy(false);
+      if (generation === loadGenerationRef.current) setBusy(false);
     }
   }
 
   async function handleMappingContinue() {
-    if (!sheet) return;
+    if (!sheet || !fileName) return;
     const generation = ++loadGenerationRef.current;
     const sourceSheet = sheet;
     const sourceMapping = mapping;
-    // Show the parsed workbook immediately. The club roster only refreshes
-    // duplicate classification; it must not be required to see these rows.
-    setRows(buildImportRows(sourceSheet, sourceMapping, existingMembers));
+    // Paint this file's rows immediately. Do not reuse another file's roster.
+    setRows(buildImportRows(sourceSheet, sourceMapping, []));
+    setExistingMembers([]);
     setDecisions(emptyManualResolutionDecisions());
     setBulkClaims({});
     setBulkUndo(null);
     setFilter("all");
     setDryRunAcknowledged(false);
     setStep("preview");
-    // The roster lookup only refreshes duplicate classes. It must not lock
-    // Back, or a slow response hides the file the user already parsed.
-    setClassifying(true);
+    setRosterCheck("checking");
     setError(null);
     try {
       const loaded = await loadImportExistingMembers();
-      if (generation !== loadGenerationRef.current) {
-        return;
-      }
+      if (generation !== loadGenerationRef.current) return;
       if (loaded.ok !== true) {
+        setRosterCheck("failed");
         setError(loaded.message);
         return;
       }
       setExistingMembers(loaded.members);
-      if (generation !== loadGenerationRef.current) {
-        return;
-      }
+      if (generation !== loadGenerationRef.current) return;
       setRows(buildImportRows(sourceSheet, sourceMapping, loaded.members));
+      setRosterCheck("ready");
     } catch (err) {
-      if (generation !== loadGenerationRef.current) {
-        return;
-      }
+      if (generation !== loadGenerationRef.current) return;
+      setRosterCheck("failed");
       setError(
         err instanceof Error
           ? err.message
           : "Failed to load existing members for duplicate detection."
       );
-    } finally {
-      if (generation === loadGenerationRef.current) {
-        setClassifying(false);
-      }
     }
   }
 
@@ -317,7 +332,7 @@ export function ImportWizard() {
     loadGenerationRef.current += 1;
     setStep("upload");
     setBusy(false);
-    setClassifying(false);
+    setRosterCheck("idle");
     setError(null);
     setSheet(null);
     setFileName(null);
@@ -342,6 +357,29 @@ export function ImportWizard() {
   const mappingConflicts = columnMappingConflicts(mapping);
   const selectedCount = rows.filter((row) => row.selected).length;
   const eligibleCount = rows.filter((row) => isMemberImportRowEligible(row)).length;
+  const previewBlockReason =
+    rosterCheck === "checking"
+      ? "Checking this file against the club roster for duplicates."
+      : rosterCheck === "failed"
+        ? error ?? "Duplicate check did not finish, so Next stays off."
+        : rosterCheck !== "ready"
+          ? "Preview is not ready for this file yet."
+          : rows.length === 0
+            ? "This file has no rows to preview."
+            : eligibleCount === 0
+              ? `Next stays off because no row can be imported. ${rows
+                  .slice(0, 4)
+                  .map((row) => {
+                    const name =
+                      [row.mapped.last_name, row.mapped.first_name]
+                        .filter(Boolean)
+                        .join(" ") || `Row ${row.rowNumber}`;
+                    return `${name}: ${rowNavigationBlock(row)}`;
+                  })
+                  .join(" ")}`
+              : selectedCount === 0
+                ? "Select at least one eligible row to continue."
+                : null;
   const reviewReady = Boolean(
     resolution.admitPayload && resolution.counts.finalMemberCandidateCount > 0
   );
@@ -357,7 +395,7 @@ export function ImportWizard() {
               mappingConflicts.size === 0
           )
         : step === "preview"
-          ? !classifying && eligibleCount > 0 && selectedCount > 0
+          ? previewBlockReason === null
           : step === "review"
             ? reviewReady
             : step === "confirm"
@@ -461,6 +499,8 @@ export function ImportWizard() {
           onContinue={handlePreviewContinue}
           onBack={() => setStep("mapping")}
           hideActions
+          fileName={fileName}
+          blockReason={previewBlockReason}
           onDownloadDuplicateReport={() => {
             void (async () => {
               try {
