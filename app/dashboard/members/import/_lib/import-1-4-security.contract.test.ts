@@ -76,5 +76,10 @@ describe("Import 1.4 security contracts", () => {
     assert.match(wizard, /runMemberImportDryRun/);
     assert.match(wizard, /persisted/);
     assert.doesNotMatch(wizard, /executeMemberImportDryRun/);
+    const call = wizard.indexOf("await runMemberImportLive(");
+    const gate = wizard.indexOf("if (!IMPORT_PRODUCTION_WRITES_ENABLED)");
+    assert.ok(call > gate && gate !== -1);
+    assert.match(wizard, /writesEnabled=\{IMPORT_PRODUCTION_WRITES_ENABLED\}/);
+    assert.doesNotMatch(wizard, /writesEnabled=\{true\}/);
   });
 });

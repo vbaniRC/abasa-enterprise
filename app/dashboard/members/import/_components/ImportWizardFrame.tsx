@@ -40,6 +40,7 @@ export function ImportWizardFrame({
   onNext,
   onStay,
   onConfirmClose,
+  subtitle,
   children,
 }: {
   step: ImportWizardStepId;
@@ -52,6 +53,7 @@ export function ImportWizardFrame({
   onNext: () => void;
   onStay: () => void;
   onConfirmClose: () => void;
+  subtitle?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -166,7 +168,7 @@ export function ImportWizardFrame({
               Import Members
             </h2>
             <p id={subtitleId} className="mt-1 text-sm leading-6 text-content-muted">
-              {current.subtitle}
+              {subtitle ?? current.subtitle}
             </p>
           </div>
         </header>

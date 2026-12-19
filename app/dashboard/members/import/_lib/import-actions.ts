@@ -36,7 +36,7 @@ import {
 
 export type RunMemberImportLiveResult =
   | { ok: true; persisted: boolean; message: string; runId: string }
-  | { ok: false; persisted: false; message: string; code: string };
+  | { ok: false; persisted: false; message: string; code: string; runId?: string };
 
 export type RunMemberImportDryRunResult =
   | { ok: true; result: ImportExecutionResult }
@@ -361,6 +361,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "writes_disabled",
+      runId: resolvedRunId,
       message:
         "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
     };
@@ -372,6 +373,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "invalid_payload",
+      runId: resolvedRunId,
       message: "Invalid import payload.",
     };
   }
@@ -381,6 +383,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "invalid_payload",
+      runId: resolvedRunId,
       message: "Import payload is too large.",
     };
   }
@@ -391,6 +394,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "invalid_payload",
+      runId: resolvedRunId,
       message: envelope.message,
     };
   }
@@ -401,6 +405,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "invalid_payload",
+      runId: resolvedRunId,
       message:
         "Import payload contains duplicate source row numbers; refuse live import.",
     };
@@ -416,6 +421,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "preflight_failed",
+      runId: resolvedRunId,
       message: loaded.message,
     };
   }
@@ -431,6 +437,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "manual_resolution_rejected",
+      runId: resolvedRunId,
       message: resolved.assessment.publicMessage,
     };
   }
@@ -447,6 +454,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "preflight_blocked",
+      runId: resolvedRunId,
       message: "Preflight blocked one or more rows; refusing live import.",
     };
   }
@@ -459,6 +467,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "preflight_blocked",
+      runId: resolvedRunId,
       message: "Preflight blocked one or more rows; refusing live import.",
     };
   }
@@ -471,6 +480,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: "preflight_blocked",
+      runId: resolvedRunId,
       message: "Preflight blocked one or more rows; refusing live import.",
     };
   }
@@ -486,6 +496,7 @@ export async function runMemberImportLive(
         ok: false,
         persisted: false,
         code: "preflight_blocked",
+        runId: resolvedRunId,
         message: "Preflight blocked one or more rows; refusing live import.",
       };
     }
@@ -541,6 +552,7 @@ export async function runMemberImportLive(
       ok: false,
       persisted: false,
       code: live.code,
+      runId: resolvedRunId,
       message: sanitizeImportClientMessage(live.message),
     };
   }

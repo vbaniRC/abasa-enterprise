@@ -25,6 +25,14 @@ type ImportConfirmStepProps = {
   onBack: () => void;
   hideActions?: boolean;
   clubName?: string | null;
+  /**
+   * Defaults to the application write constant. The wizard passes that
+   * constant and never a client-controlled true.
+   */
+  writesEnabled?: boolean;
+  liveAcknowledged?: boolean;
+  onLiveAcknowledgedChange?: (value: boolean) => void;
+  onLiveImport?: () => void;
 };
 
 export function ImportConfirmStep({
@@ -39,19 +47,32 @@ export function ImportConfirmStep({
   onBack,
   hideActions = false,
   clubName = null,
+  writesEnabled = Boolean(IMPORT_PRODUCTION_WRITES_ENABLED),
+  liveAcknowledged = false,
+  onLiveAcknowledgedChange,
+  onLiveImport,
 }: ImportConfirmStepProps) {
   // Gate is a module constant (`false`). Read via Boolean so TypeScript does
   // not collapse the comparison while still blocking any client override path.
-  const liveImportAvailable = Boolean(IMPORT_PRODUCTION_WRITES_ENABLED);
+  const liveImportAvailable = Boolean(writesEnabled);
+  const liveReady =
+    liveImportAvailable &&
+    liveAcknowledged &&
+    !busy &&
+    !confirmBlocked &&
+    selectedCount > 0;
 
   return (
     <div className="flex flex-col gap-5">
       <div>
         <p className={ui.kicker}>Step 5</p>
-        <h3 className="mt-2 text-xl font-semibold text-heading">Confirm dry-run</h3>
+        <h3 className="mt-2 text-xl font-semibold text-heading">
+          {liveImportAvailable ? "Confirm import" : "Confirm dry-run"}
+        </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Review the selection, then run a simulated dry-run. Import never starts
-          automatically — you must confirm explicitly.
+          {liveImportAvailable
+            ? "Review the selection, then confirm the import. Import never starts automatically — you must confirm explicitly."
+            : "Review the selection, then run a simulated dry-run. Import never starts automatically — you must confirm explicitly."}
         </p>
       </div>
 
@@ -68,17 +89,38 @@ export function ImportConfirmStep({
           requiring attention: {counts.needsManualReview + counts.invalid}.
         </p>
         <p className="mt-2 text-sm leading-6 text-content-muted">
-          Live import stays off until the owner approves the write gate. This
-          control does not call the import RPC.
+          {liveImportAvailable
+            ? "Live import calls the existing server action after this confirmation. A repeated submission uses the same import run."
+            : "Live import stays off until the owner approves the write gate. This control does not call the import RPC."}
         </p>
+        {liveImportAvailable ? (
+          <label className="mt-3 flex items-start gap-3 text-sm text-content">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4"
+              checked={liveAcknowledged}
+              onChange={(event) =>
+                onLiveAcknowledgedChange?.(event.target.checked)
+              }
+            />
+            <span>I confirm this live import into the target club.</span>
+          </label>
+        ) : null}
       </ModuleInset>
 
-      <ModuleAlert tone="warning">
-        <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
-        {" — "}
-        Production writes are disabled. This confirms a simulated run only. Live
-        import is unavailable while writes remain gated.
-      </ModuleAlert>
+      {liveImportAvailable ? (
+        <ModuleAlert tone="warning">
+          This sends the admitted rows to the existing live import action. It
+          still requires the server write gate and does not start automatically.
+        </ModuleAlert>
+      ) : (
+        <ModuleAlert tone="warning">
+          <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
+          {" — "}
+          Production writes are disabled. This confirms a simulated run only. Live
+          import is unavailable while writes remain gated.
+        </ModuleAlert>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <ModuleChip>
@@ -165,10 +207,10 @@ export function ImportConfirmStep({
         <p className="text-sm leading-6 text-content-muted">
           Would create members is the admitted member payload: pre-resolution
           New candidates that stay included, plus resolved duplicate keepers.
-          Excluded non-members and losing duplicate rows are not in that count.
-          Confirming runs <span className="text-heading">executeMemberImportDryRun</span>{" "}
-          only. No members, parents, Auth users, or invitations are created.
-          Update-existing remains unavailable in this milestone.
+          Excluded non-members and losing duplicate rows are not in that count.{" "}
+          {liveImportAvailable
+            ? "Confirming sends those rows through the existing live import action. Update-existing remains unavailable."
+            : "Confirming runs executeMemberImportDryRun only. No members, parents, Auth users, or invitations are created. Update-existing remains unavailable in this milestone."}
         </p>
         {summary.parentReviewRows > 0 ? (
           <p className="mt-3 text-sm leading-6 text-content-muted">
@@ -187,15 +229,20 @@ export function ImportConfirmStep({
         <button
           type="button"
           className={ui.btnSecondary}
-          disabled
-          aria-disabled="true"
+          disabled={!liveReady}
+          aria-disabled={!liveReady}
           title={
             liveImportAvailable
-              ? undefined
+              ? "Submit this import once"
               : "Live import unavailable while production writes are gated"
           }
+          onClick={liveReady ? onLiveImport : undefined}
         >
-          Live import (unavailable)
+          {liveImportAvailable
+            ? busy
+              ? "Importing…"
+              : "Import members"
+            : "Live import (unavailable)"}
         </button>
       ) : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
@@ -211,19 +258,25 @@ export function ImportConfirmStep({
           <button
             type="button"
             className={ui.btnSecondary}
-            disabled
-            aria-disabled="true"
+            disabled={!liveReady}
+            aria-disabled={!liveReady}
             title={
               liveImportAvailable
-                ? undefined
+                ? "Submit this import once"
                 : "Live import unavailable while production writes are gated"
             }
+            onClick={liveReady ? onLiveImport : undefined}
           >
-            Live import (unavailable)
+            {liveImportAvailable
+              ? busy
+                ? "Importing…"
+                : "Import members"
+              : "Live import (unavailable)"}
           </button>
           <p className="text-sm leading-6 text-content-muted">
-            Live import stays off until the owner approves the write gate. This
-            control does not call the import RPC.
+            {liveImportAvailable
+              ? "One submission. A retry keeps the same import run."
+              : "Live import stays off until the owner approves the write gate. This control does not call the import RPC."}
           </p>
           <button
             type="button"

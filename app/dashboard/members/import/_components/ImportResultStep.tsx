@@ -4,12 +4,13 @@ import Link from "next/link";
 
 import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import { sanitizeImportClientMessage } from "@/app/dashboard/members/import/_lib/import-error-text";
+import type { LiveImportPresentation } from "@/app/dashboard/members/import/_lib/live-import-ui";
 import type { ImportExecutionResult } from "@/app/dashboard/members/import/_lib/types";
 
 type RowStatus = ImportExecutionResult["rowResults"][number]["status"];
 
 type ImportResultStepProps = {
-  result: ImportExecutionResult;
+  result: ImportExecutionResult | null;
   onStartOver: () => void;
   /** Returns to manual resolution without clearing wizard-session decisions. */
   onBackToResolution?: () => void;
@@ -18,6 +19,8 @@ type ImportResultStepProps = {
    */
   onDownloadExecutionReport?: () => void;
   hideActions?: boolean;
+  liveOutcome?: LiveImportPresentation | null;
+  onRetryLiveImport?: () => void;
 };
 
 /**
@@ -52,7 +55,50 @@ export function ImportResultStep({
   onBackToResolution,
   onDownloadExecutionReport,
   hideActions = false,
+  liveOutcome = null,
+  onRetryLiveImport,
 }: ImportResultStepProps) {
+  if (liveOutcome) {
+    const success = liveOutcome.kind === "persisted";
+    const label = {
+      persisted: "Successfully imported",
+      rejected: "Authorisation rejected",
+      closed_gate: "Live import unavailable",
+      duplicate: "Duplicate",
+      failed: "Failed",
+      unknown: "Unknown outcome",
+    }[liveOutcome.kind];
+    return (
+      <div className="flex flex-col gap-5">
+        <div>
+          <p className={ui.kicker}>Step 6</p>
+          <h3 className="mt-2 text-xl font-semibold text-heading">{label}</h3>
+        </div>
+        <ModuleAlert tone={success ? "success" : "danger"}>
+          {success
+            ? "The server confirmed persistence."
+            : "This is not a successful import."}{" "}
+          {liveOutcome.message}
+        </ModuleAlert>
+        {liveOutcome.runId ? (
+          <p className="text-sm leading-6 text-content-muted">
+            Import run {liveOutcome.runId}
+          </p>
+        ) : null}
+        {liveOutcome.kind === "unknown" && onRetryLiveImport ? (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onRetryLiveImport}
+          >
+            Check the same import again
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (!result) return null;
   const simulated = result.persisted !== true;
 
   return (

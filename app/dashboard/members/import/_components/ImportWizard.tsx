@@ -20,7 +20,14 @@ import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/Im
 import {
   loadImportExistingMembers,
   runMemberImportDryRun,
+  runMemberImportLive,
 } from "@/app/dashboard/members/import/_lib/import-actions";
+import {
+  createLiveRunId,
+  decideLiveSubmit,
+  interpretLiveImportResponse,
+  type LiveImportPresentation,
+} from "@/app/dashboard/members/import/_lib/live-import-ui";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
 import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
@@ -45,11 +52,12 @@ import {
   clearIneligibleImportSelection,
   isMemberImportRowEligible,
 } from "@/app/dashboard/members/import/_lib/selection";
-import type {
-  ColumnMapping,
-  ImportExecutionResult,
-  ImportRow,
-  ParsedImportSheet,
+import {
+  IMPORT_PRODUCTION_WRITES_ENABLED,
+  type ColumnMapping,
+  type ImportExecutionResult,
+  type ImportRow,
+  type ParsedImportSheet,
 } from "@/app/dashboard/members/import/_lib/types";
 
 /**
@@ -118,6 +126,10 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
   const [fileName, setFileName] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [dryRunAcknowledged, setDryRunAcknowledged] = useState(false);
+  const [liveAcknowledged, setLiveAcknowledged] = useState(false);
+  const [liveOutcome, setLiveOutcome] = useState<LiveImportPresentation | null>(
+    null
+  );
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [existingMembers, setExistingMembers] = useState<
@@ -138,6 +150,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
   /** Bumps on cancel/start-over so late roster responses cannot reopen preview. */
   const loadGenerationRef = useRef(0);
   const confirmLockRef = useRef(false);
+  const liveRunIdRef = useRef<string | null>(null);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const resolution = useMemo(
@@ -198,6 +211,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
     setBulkClaims({});
     setBulkUndo(null);
     setResult(null);
+    setLiveOutcome(null);
     setDryRunAcknowledged(false);
     setFilter("all");
     setStep("upload");
@@ -341,12 +355,87 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
         );
         return;
       }
+      setLiveOutcome(null);
       setResult(response.result);
       setStep("result");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Dry-run execution failed."
       );
+    } finally {
+      confirmLockRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function importRequestJson(sanitized: ImportRow[]) {
+    return JSON.stringify({
+      version: 1,
+      rows: sanitized,
+      decisions,
+      recommendations: {
+        ...acceptedAutoSafeRecommendations(resolution.pairs, decisions),
+        ...claimsForAcceptedOwnerReview(bulkClaims, decisions),
+      },
+    });
+  }
+
+  async function handleLiveImport() {
+    const decision = decideLiveSubmit({
+      writesEnabled: IMPORT_PRODUCTION_WRITES_ENABLED,
+      inFlight: confirmLockRef.current || busy,
+      runId: liveRunIdRef.current,
+      createRunId: createLiveRunId,
+    });
+    if (decision.action === "closed_gate") {
+      setError(
+        "Live import is unavailable while production writes are gated. The import action was not called."
+      );
+      return;
+    }
+    if (decision.action === "ignore") return;
+    if (!resolution.admitPayload) {
+      setError(resolution.publicMessage);
+      return;
+    }
+    liveRunIdRef.current = decision.runId;
+    confirmLockRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const sanitized = clearIneligibleImportSelection(rows);
+      if (sanitized !== rows) setRows(sanitized);
+      // The closed gate returns before this call. The server checks the same
+      // constant again and does not call the RPC while it is false.
+      if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+        setError(
+          "Live import is unavailable while production writes are gated. The import action was not called."
+        );
+        return;
+      }
+      const response = await runMemberImportLive(
+        importRequestJson(sanitized),
+        decision.runId
+      );
+      const presentation = interpretLiveImportResponse(
+        response,
+        decision.runId
+      );
+      setResult(null);
+      setLiveOutcome(presentation);
+      if (
+        presentation.kind === "closed_gate" ||
+        presentation.kind === "rejected"
+      ) {
+        setError(presentation.message);
+        return;
+      }
+      setStep("result");
+    } catch {
+      const presentation = interpretLiveImportResponse(null, decision.runId);
+      setResult(null);
+      setLiveOutcome(presentation);
+      setStep("result");
     } finally {
       confirmLockRef.current = false;
       setBusy(false);
@@ -369,7 +458,10 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
     setBulkUndo(null);
     setFilter("all");
     setResult(null);
+    setLiveOutcome(null);
     setDryRunAcknowledged(false);
+    setLiveAcknowledged(false);
+    liveRunIdRef.current = null;
     setConfirmClose(false);
   }
 
@@ -429,7 +521,10 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
 
   function goBack() {
     if (busy || stepIndex <= 0) return;
-    if (step === "confirm") setDryRunAcknowledged(false);
+    if (step === "confirm") {
+      setDryRunAcknowledged(false);
+      setLiveAcknowledged(false);
+    }
     setStep(STEP_ORDER[stepIndex - 1]);
   }
 
@@ -486,6 +581,15 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
       onNext={goNext}
       onStay={() => setConfirmClose(false)}
       onConfirmClose={leaveWizard}
+      subtitle={
+        step === "result"
+          ? liveOutcome?.kind === "persisted"
+            ? "The server confirmed this import was saved."
+            : liveOutcome
+              ? "This is not a successful import."
+              : undefined
+          : undefined
+      }
     >
     <div className="flex flex-col gap-6">
       {error && step !== "upload" ? (
@@ -584,6 +688,12 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
           onBack={() => setStep("review")}
           hideActions
           clubName={clubName}
+          writesEnabled={IMPORT_PRODUCTION_WRITES_ENABLED}
+          liveAcknowledged={liveAcknowledged}
+          onLiveAcknowledgedChange={setLiveAcknowledged}
+          onLiveImport={() => {
+            void handleLiveImport();
+          }}
         />
         <label className="flex items-start gap-3 rounded-2xl border border-panel bg-panel px-4 py-3 text-sm text-content">
           <input
@@ -597,9 +707,13 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
         </>
       ) : null}
 
-      {step === "result" && result ? (
+      {step === "result" && (result || liveOutcome) ? (
         <ImportResultStep
           result={result}
+          liveOutcome={liveOutcome}
+          onRetryLiveImport={() => {
+            void handleLiveImport();
+          }}
           onStartOver={handleStartOver}
           onBackToResolution={() => setStep("review")}
           hideActions
@@ -607,6 +721,7 @@ export function ImportWizard({ clubName = null }: { clubName?: string | null }) 
             void (async () => {
               try {
                 setError(null);
+                if (!result) return;
                 await downloadExecutionReport(result, rows);
               } catch (err) {
                 setError(

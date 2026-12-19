@@ -237,7 +237,9 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   // Live control must stay disabled — no client override path.
   assert.match(confirm, /disabled/);
   assert.match(confirm, /liveImportAvailable/);
-  assert.doesNotMatch(confirm, /onLiveImport/);
+  assert.match(confirm, /onLiveImport/);
+  assert.match(confirm, /disabled=\{!liveReady\}/);
+  assert.match(confirm, /Live import \(unavailable\)/);
 });
 
 pass("result shows simulated labeling and never IMPORTED when not persisted", () => {

@@ -24,7 +24,15 @@ async function runMemberImportDryRun() {
     message: "Dry-run is not invoked by the navigation test.",
   };
 }
-module.exports = { loadImportExistingMembers, runMemberImportDryRun };
+async function runMemberImportLive() {
+  return {
+    ok: false,
+    persisted: false,
+    code: "writes_disabled",
+    message: "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+  };
+}
+module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportLive };
 `
 );
 
@@ -114,7 +122,11 @@ describe("import wizard modal", () => {
       "app/dashboard/members/import/_components/ImportWizard.tsx",
       "utf8"
     );
-    assert.doesNotMatch(source, /runMemberImportLive/);
+    const call = source.indexOf("await runMemberImportLive(");
+    const gate = source.indexOf("if (!IMPORT_PRODUCTION_WRITES_ENABLED)");
+    assert.ok(call > gate && gate !== -1);
+    assert.match(source, /writesEnabled=\{IMPORT_PRODUCTION_WRITES_ENABLED\}/);
+    assert.doesNotMatch(source, /writesEnabled=\{true\}/);
     assert.match(source, /runMemberImportDryRun/);
     assert.doesNotMatch(
       source,
@@ -548,6 +560,122 @@ describe("import wizard modal", () => {
     );
     await act(async () => {
       confirmRoot.unmount();
+    });
+  });
+
+  it("keeps live import disabled until acknowledgement and renders each outcome", async () => {
+    document.body.replaceChildren();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const view = createRoot(container);
+    let clicks = 0;
+    const counts = {
+      includedNewCandidates: 1,
+      includedResolvedDuplicateKeepers: 0,
+      excludedDuplicateRows: 0,
+      excludedNonMemberRows: 0,
+      needsManualReview: 0,
+      invalid: 0,
+      finalMemberCandidateCount: 1,
+      excludedConfirmedMatches: 0,
+      excludedUnresolvedMatches: 0,
+    };
+    const summary = {
+      totalRows: 1,
+      validRows: 1,
+      invalidRows: 0,
+      warningRows: 0,
+      possibleDuplicates: 0,
+      skippedRows: 0,
+      readyToImport: 1,
+      schemaUnsupportedFieldCount: 0,
+      newCandidates: 1,
+      exactMatches: 0,
+      needsReviewRows: 0,
+      parentReviewRows: 0,
+      wouldCreateMembers: 1,
+    };
+    await act(async () => {
+      view.render(
+        createElement(ImportConfirmStep, {
+          selectedCount: 1,
+          wouldCreateMembers: 1,
+          counts,
+          summary,
+          writesEnabled: true,
+          liveAcknowledged: false,
+          onLiveImport: () => {
+            clicks += 1;
+          },
+          onConfirm: () => undefined,
+          onBack: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const liveButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Import members")
+    );
+    assert.equal(liveButton?.hasAttribute("disabled"), true);
+    await act(async () => {
+      view.render(
+        createElement(ImportConfirmStep, {
+          selectedCount: 1,
+          wouldCreateMembers: 1,
+          counts,
+          summary,
+          writesEnabled: true,
+          liveAcknowledged: true,
+          busy: false,
+          onLiveImport: () => {
+            clicks += 1;
+          },
+          onConfirm: () => undefined,
+          onBack: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const enabled = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Import members")
+    );
+    (enabled as HTMLButtonElement).click();
+    assert.equal(clicks, 1);
+    await act(async () => {
+      view.render(
+        createElement(ImportResultStep, {
+          result: null,
+          liveOutcome: {
+            kind: "persisted",
+            message: "The server confirmed this import was saved.",
+            runId: "550e8400-e29b-41d4-a716-446655440000",
+          },
+          onStartOver: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    assert.match(document.body.textContent ?? "", /Successfully imported/);
+    assert.match(document.body.textContent ?? "", /confirmed persistence/);
+    await act(async () => {
+      view.render(
+        createElement(ImportResultStep, {
+          result: null,
+          liveOutcome: {
+            kind: "unknown",
+            message: "The import outcome is unknown.",
+            runId: "550e8400-e29b-41d4-a716-446655440000",
+          },
+          onStartOver: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const unknownText = document.body.textContent ?? "";
+    assert.match(unknownText, /Unknown outcome/);
+    assert.doesNotMatch(unknownText, /Successfully imported/);
+    await act(async () => {
+      view.unmount();
     });
   });
 
