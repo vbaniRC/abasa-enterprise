@@ -240,7 +240,12 @@ export function ImportWizardFrame({
                 <button type="button" data-confirm-stay className={ui.btnSecondary} onClick={onStay}>
                   Keep working
                 </button>
-                <button type="button" className={ui.btnDanger} onClick={onConfirmClose}>
+                <button
+                  type="button"
+                  className={ui.btnDanger}
+                  disabled={busy}
+                  onClick={busy ? undefined : onConfirmClose}
+                >
                   Close wizard
                 </button>
               </div>

@@ -151,7 +151,7 @@ export function interpretLiveImportResponse(
     };
   }
 
-  if (DUPLICATE_TEXT.test(`${code} ${rawMessage}`)) {
+  if (code === "duplicate" || DUPLICATE_TEXT.test(`${code} ${rawMessage}`)) {
     return {
       kind: "duplicate",
       message:

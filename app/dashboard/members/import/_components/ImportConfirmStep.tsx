@@ -33,6 +33,8 @@ type ImportConfirmStepProps = {
   testLiveConfirmation?: string;
   onTestLiveConfirmationChange?: (value: string) => void;
   onTestLiveImport?: () => void;
+  /** True while the close confirmation is open. Live import must not start. */
+  actionsLocked?: boolean;
 };
 
 export function ImportConfirmStep({
@@ -51,12 +53,17 @@ export function ImportConfirmStep({
   testLiveConfirmation = "",
   onTestLiveConfirmationChange,
   onTestLiveImport,
+  actionsLocked = false,
 }: ImportConfirmStepProps) {
   // Production writes stay behind IMPORT_PRODUCTION_WRITES_ENABLED.
   void IMPORT_PRODUCTION_WRITES_ENABLED;
   const phraseAccepted = testLiveConfirmation.trim() === "CONFIRM TEST LIVE IMPORT";
   const testLiveReady =
-    phraseAccepted && !busy && !confirmBlocked && selectedCount > 0;
+    phraseAccepted &&
+    !busy &&
+    !actionsLocked &&
+    !confirmBlocked &&
+    selectedCount > 0;
   const liveDisabledReason = !testLiveWritesEnabled
     ? "TEST-ONLY live import is unavailable for this environment. The confirmation field stays hidden until this server authorises the auxiliary deployment. This button does not call the import RPC."
     : confirmBlocked || selectedCount === 0
@@ -110,11 +117,11 @@ export function ImportConfirmStep({
       <div>
         <p className={ui.kicker}>Step 5</p>
         <h3 className="mt-2 text-xl font-semibold text-heading">
-          {testLiveWritesEnabled ? "Confirm import" : "Confirm dry-run"}
+          Confirm dry-run
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
           {testLiveWritesEnabled
-            ? "Review the selection, then confirm the import. Import never starts automatically — you must confirm explicitly."
+            ? "Review the selection, then run a simulated dry-run. TEST-ONLY LIVE IMPORT is a separate button and does not run from this confirmation."
             : "Review the selection, then run a simulated dry-run. Import never starts automatically — you must confirm explicitly."}
         </p>
       </div>
@@ -241,7 +248,7 @@ export function ImportConfirmStep({
           New candidates that stay included, plus resolved duplicate keepers.
           Excluded non-members and losing duplicate rows are not in that count.{" "}
           {testLiveWritesEnabled
-            ? "Confirming sends those rows through the existing live import action. Update-existing remains unavailable."
+            ? "Confirming runs the dry-run only. TEST-ONLY LIVE IMPORT is the separate button and does not start from this confirmation. Update-existing remains unavailable."
             : "Confirming runs executeMemberImportDryRun only. No members, parents, Auth users, or invitations are created. Update-existing remains unavailable in this milestone."}
         </p>
         {summary.parentReviewRows > 0 ? (

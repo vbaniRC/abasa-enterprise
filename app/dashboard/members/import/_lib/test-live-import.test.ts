@@ -355,6 +355,8 @@ describe("test-only live import gate", () => {
     assert.doesNotMatch(fn, /expiresAt|EXPIRES_AT/);
     assert.match(fn, /isTestOnlyApplicationGateEnabled/);
     assert.match(fn, /performMemberImportLive/);
+    assert.match(fn, /live\.code === "duplicate"/);
+    assert.match(fn, /return live;/);
     assert.match(fn, /"auxiliary_test"/);
     const invokeAt = actions.indexOf("async function invokeAuxiliaryTestMemberImportRpc");
     const rpcAt = actions.indexOf("params.rpcClient.rpc", invokeAt);

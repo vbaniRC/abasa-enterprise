@@ -44,6 +44,19 @@ describe("live import wizard interpretation", () => {
     assert.equal(result.kind, "closed_gate");
   });
 
+  it("classifies a duplicate refusal code without treating it as a failure", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "duplicate",
+      message:
+        "An exact match already exists for this member. It was not imported again.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "duplicate");
+    assert.match(result.message, /not imported again/);
+  });
+
   it("classifies an existing member as a duplicate", () => {
     const result = interpretLiveImportResponse({
       ok: false,

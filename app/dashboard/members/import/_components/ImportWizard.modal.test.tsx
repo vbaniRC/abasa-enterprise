@@ -675,6 +675,36 @@ describe("import wizard modal", () => {
     );
     (enabled as HTMLButtonElement).click();
     assert.equal(clicks, 1);
+    assert.match(document.body.textContent ?? "", /Confirming runs the dry-run only/);
+    assert.doesNotMatch(
+      document.body.textContent ?? "",
+      /sends those rows through the existing live import action/
+    );
+    await act(async () => {
+      view.render(
+        createElement(ImportConfirmStep, {
+          selectedCount: 1,
+          wouldCreateMembers: 1,
+          counts,
+          summary,
+          testLiveWritesEnabled: true,
+          testLiveConfirmation: "CONFIRM TEST LIVE IMPORT",
+          actionsLocked: true,
+          onTestLiveImport: () => {
+            clicks += 1;
+          },
+          onConfirm: () => undefined,
+          onBack: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const locked = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("TEST-ONLY LIVE IMPORT")
+    );
+    assert.equal(locked?.hasAttribute("disabled"), true);
+    (locked as HTMLButtonElement).click();
+    assert.equal(clicks, 1);
     await act(async () => {
       view.render(
         createElement(ImportResultStep, {
@@ -766,6 +796,22 @@ describe("import wizard modal", () => {
     assert.match(startOver, /setDecisions\(emptyManualResolutionDecisions\(\)\)/);
     assert.match(startOver, /liveRunIdRef\.current = null/);
     assert.match(source, /function leaveWizard\(\) \{\s*handleStartOver\(\)/);
+    assert.match(source, /livePayloadRef\.current === payload \? liveRunIdRef\.current : null/);
+    assert.match(source, /if \(busy \|\| confirmLockRef\.current\) return;/);
+    assert.match(
+      readFileSync(
+        "app/dashboard/members/import/_components/ImportWizardFrame.tsx",
+        "utf8"
+      ),
+      /disabled=\{busy\}/
+    );
+    assert.match(
+      readFileSync(
+        "app/dashboard/members/import/_components/ImportConfirmStep.tsx",
+        "utf8"
+      ),
+      /Confirming runs the dry-run only/
+    );
     const returnHandler = source.slice(
       source.indexOf("onReturnToConfirmation"),
       source.indexOf("onReturnToConfirmation") + 80

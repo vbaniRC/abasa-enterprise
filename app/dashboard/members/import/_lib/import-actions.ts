@@ -86,6 +86,10 @@ function isPostImportCollisionBlockReason(reason: string): boolean {
   );
 }
 
+/** Safe client text. The raw preflight reason stays on the server. */
+const DUPLICATE_LIVE_REFUSAL =
+  "An exact match already exists for this member. It was not imported again.";
+
 type ExistingMemberRow = {
   id: number;
   first_name: string;
@@ -509,9 +513,9 @@ export async function runMemberImportLive(
       return {
         ok: false,
         persisted: false,
-        code: "preflight_blocked",
+        code: "duplicate",
         runId: resolvedRunId,
-        message: "Preflight blocked one or more rows; refusing live import.",
+        message: DUPLICATE_LIVE_REFUSAL,
       };
     }
     // Post-import collision classes (exact / soft duplicate / review / no
@@ -724,8 +728,8 @@ async function performMemberImportLive(
       return {
         ok: false,
         persisted: false,
-        code: "preflight_blocked",
-        message: "Preflight blocked one or more rows; refusing live import.",
+        code: "duplicate",
+        message: DUPLICATE_LIVE_REFUSAL,
       };
     }
     // Post-import collision classes (exact / soft duplicate / review / no
@@ -881,6 +885,9 @@ export async function runMemberImportTestLive(
     runId,
     "auxiliary_test"
   );
+  if (live.ok === false && live.code === "duplicate") {
+    return live;
+  }
   const finalized = blockTestLiveImportResult(live);
   if (isBlockedTestLiveImport(finalized)) {
     return {

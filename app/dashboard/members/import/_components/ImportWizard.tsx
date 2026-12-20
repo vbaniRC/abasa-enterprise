@@ -156,6 +156,7 @@ export function ImportWizard({
   const loadGenerationRef = useRef(0);
   const confirmLockRef = useRef(false);
   const liveRunIdRef = useRef<string | null>(null);
+  const livePayloadRef = useRef<string | null>(null);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const resolution = useMemo(
@@ -386,6 +387,7 @@ export function ImportWizard({
   }
 
   async function handleLiveImport() {
+    if (confirmClose) return;
     if (!testLiveWritesEnabled) {
       setError(
         "TEST-ONLY live import is unavailable for this environment. The import action was not called."
@@ -396,10 +398,16 @@ export function ImportWizard({
       setError("Type the confirmation before TEST-ONLY live import.");
       return;
     }
+    if (!resolution.admitPayload) {
+      setError(resolution.publicMessage);
+      return;
+    }
+    const sanitized = clearIneligibleImportSelection(rows);
+    const payload = importRequestJson(sanitized);
     const decision = decideLiveSubmit({
       writesEnabled: testLiveWritesEnabled,
       inFlight: confirmLockRef.current || busy,
-      runId: liveRunIdRef.current,
+      runId: livePayloadRef.current === payload ? liveRunIdRef.current : null,
       createRunId: createLiveRunId,
     });
     if (decision.action === "closed_gate") {
@@ -409,19 +417,15 @@ export function ImportWizard({
       return;
     }
     if (decision.action === "ignore") return;
-    if (!resolution.admitPayload) {
-      setError(resolution.publicMessage);
-      return;
-    }
     liveRunIdRef.current = decision.runId;
+    livePayloadRef.current = payload;
     confirmLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      const sanitized = clearIneligibleImportSelection(rows);
       if (sanitized !== rows) setRows(sanitized);
       const response = await runMemberImportTestLive(
-        importRequestJson(sanitized),
+        payload,
         testLiveConfirmation.trim(),
         decision.runId
       );
@@ -470,6 +474,7 @@ export function ImportWizard({
     setDryRunAcknowledged(false);
     setTestLiveConfirmation("");
     liveRunIdRef.current = null;
+    livePayloadRef.current = null;
     setConfirmClose(false);
   }
 
@@ -588,7 +593,10 @@ export function ImportWizard({
       onCancel={requestClose}
       onNext={goNext}
       onStay={() => setConfirmClose(false)}
-      onConfirmClose={leaveWizard}
+      onConfirmClose={() => {
+        if (busy || confirmLockRef.current) return;
+        leaveWizard();
+      }}
       subtitle={
         step === "result"
           ? liveOutcome?.kind === "persisted"
@@ -702,6 +710,7 @@ export function ImportWizard({
           onTestLiveImport={() => {
             void handleLiveImport();
           }}
+          actionsLocked={confirmClose}
         />
         <label className="flex items-start gap-3 rounded-2xl border border-panel bg-panel px-4 py-3 text-sm text-content">
           <input
@@ -710,7 +719,11 @@ export function ImportWizard({
             checked={dryRunAcknowledged}
             onChange={(event) => setDryRunAcknowledged(event.target.checked)}
           />
-          <span>I have checked this summary and want to run the dry-run. Live import stays off.</span>
+          <span>
+            {testLiveWritesEnabled
+              ? "I have checked this summary and want to run the dry-run. TEST-ONLY live import uses the separate button."
+              : "I have checked this summary and want to run the dry-run. Live import stays off."}
+          </span>
         </label>
         </>
       ) : null}
