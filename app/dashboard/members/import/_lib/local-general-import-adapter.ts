@@ -70,6 +70,7 @@ export function queryLocalImport(database: string, sql: string): string {
 
 function runLocalSql(database: string, sql: string): string {
   assertLocalImportDatabase(database);
+  // SQL goes on stdin. A 500-row batch exceeds the single-argument limit of psql -c.
   const result = spawnSync(
     "sudo",
     [
@@ -88,10 +89,10 @@ function runLocalSql(database: string, sql: string): string {
       "-v",
       "ON_ERROR_STOP=1",
       "-At",
-      "-c",
-      sql,
+      "-f",
+      "-",
     ],
-    { encoding: "utf8" }
+    { encoding: "utf8", input: sql }
   );
   if (result.error) {
     throw new Error(`Local psql could not start: ${result.error.message}`);

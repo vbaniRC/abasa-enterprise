@@ -44,6 +44,8 @@ test("the local adapter is not wired into production import code", () => {
     "utf8"
   );
   assert.equal(adapter.includes("env\",\n      \"-i\""), true);
+  assert.equal(adapter.includes('"-f"'), true);
+  assert.equal(adapter.includes('"-c"'), false);
   assert.equal(adapter.includes("SUPABASE_SERVICE_ROLE_KEY"), false);
   assert.equal(adapter.includes("NEXT_PUBLIC_SUPABASE_URL"), false);
   assert.equal(adapter.includes("VERCEL_ENV"), false);
@@ -64,6 +66,8 @@ test(
       "select md5(coalesce(string_agg(id::text || '|' || coalesce(external_code,'') || '|' || first_name || '|' || last_name || '|' || coalesce(email,'') || '|' || club_id::text, ',' order by id), '')) from public.members"
     );
     assert.equal(readLocalImportGate(database!), false);
+    const wide = "a".repeat(150_000);
+    assert.equal(count(`select length('${wide}')::text`), "150000");
 
     try {
       const closedRun = createImportRunId();
