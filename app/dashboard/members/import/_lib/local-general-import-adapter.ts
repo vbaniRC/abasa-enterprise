@@ -26,6 +26,12 @@ import type { ExistingMemberCandidate } from "./duplicates";
 import type { ColumnMapping, ImportRow } from "./types";
 
 export const LOCAL_GENERAL_IMPORT_DATABASE = "abasa_import_1_8_live";
+export const LOCAL_CLUB_AUTH_DATABASE = "abasa_import_1_8_auth";
+
+const LOCAL_IMPORT_DATABASES = new Set<string>([
+  LOCAL_GENERAL_IMPORT_DATABASE,
+  LOCAL_CLUB_AUTH_DATABASE,
+]);
 
 const PRODUCTION_PROJECT_REF = "grvomwpejsgokxcandkr";
 const CLUB_A = "11111111-1111-1111-1111-111111111111";
@@ -54,7 +60,7 @@ function quoteLiteral(value: string): string {
 }
 
 export function assertLocalImportDatabase(database: string): void {
-  if (database !== LOCAL_GENERAL_IMPORT_DATABASE) {
+  if (!LOCAL_IMPORT_DATABASES.has(database)) {
     throw new Error(
       "Local import adapter refuses this database. Only the temporary local test database is allowed."
     );
@@ -266,10 +272,43 @@ export function callLocalImportRpc(params: {
     p_rows: unknown;
     p_payload_fingerprint: string;
   };
+  /** authenticated is the user-session path. service_role must be rejected. */
+  jwtRole?: "authenticated" | "service_role";
+  /** Omit the user id. The RPC must refuse before inserting. */
+  anonymous?: boolean;
 }): Record<string, unknown> {
   assertConnectedLocalDatabase(params.database);
-  const sql = `select public.import_members_batch(${quoteLiteral(params.args.p_run_id)}::uuid, ${quoteLiteral(JSON.stringify(params.args.p_rows))}::jsonb, ${quoteLiteral(params.args.p_payload_fingerprint)})::text from (select set_config('request.jwt.claim.sub', ${quoteLiteral(params.userId)}, true)) as session;`;
+  const role = params.jwtRole ?? "authenticated";
+  const session = params.anonymous
+    ? "select 1"
+    : `select set_config('request.jwt.claim.sub', ${quoteLiteral(params.userId)}, true), set_config('request.jwt.claim.role', ${quoteLiteral(role)}, true)`;
+  const sql = `select public.import_members_batch(${quoteLiteral(params.args.p_run_id)}::uuid, ${quoteLiteral(JSON.stringify(params.args.p_rows))}::jsonb, ${quoteLiteral(params.args.p_payload_fingerprint)})::text from (${session}) as session;`;
   return JSON.parse(runLocalSql(params.database, sql)) as Record<string, unknown>;
+}
+
+export function setLocalClubImportGrant(
+  database: string,
+  clubId: string,
+  enabled: boolean
+): void {
+  assertConnectedLocalDatabase(database);
+  runLocalSql(
+    database,
+    `insert into private.member_import_club_grants (club_id, enabled, updated_at, updated_note)
+     values (${quoteLiteral(clubId)}::uuid, ${enabled ? "true" : "false"}, now(), 'local 1.8 club grant')
+     on conflict (club_id) do update
+     set enabled = excluded.enabled, updated_at = now(), updated_note = excluded.updated_note;`
+  );
+}
+
+export function setLocalImportEmergencyStop(database: string, stopped: boolean): void {
+  assertConnectedLocalDatabase(database);
+  runLocalSql(
+    database,
+    `update private.member_import_settings
+     set emergency_stop = ${stopped ? "true" : "false"}, updated_at = now(), updated_note = 'local 1.8 emergency'
+     where id;`
+  );
 }
 
 export function setLocalImportGate(database: string, enabled: boolean): void {

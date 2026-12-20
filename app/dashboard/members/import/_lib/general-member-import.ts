@@ -6,7 +6,10 @@
  * The emergency stop wins over the enable flag.
  *
  * This does not open private.member_import_settings. The database kill switch
- * remains inside import_members_batch.
+ * is private.member_import_settings.emergency_stop, read inside
+ * import_members_batch. A Vercel variable is not visible to PostgreSQL.
+ * Club import also requires private.member_import_club_grants for that club.
+ * The legacy writes_enabled flag stays false and is not the general path.
  */
 
 export type GeneralMemberImportMode = {
