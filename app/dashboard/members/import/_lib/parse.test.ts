@@ -161,6 +161,19 @@ async function main() {
     assert.equal(mapping.date_of_birth, "Datum Rođenja");
   });
 
+  await pass("suggestColumnMapping maps a lowercase Croatian date header", () => {
+    const mapping = suggestColumnMapping([
+      "Datum rođenja",
+      "Ime",
+      "Prezime",
+      "Sifra",
+    ]);
+    assert.equal(mapping.date_of_birth, "Datum rođenja");
+    assert.equal(mapping.first_name, "Ime");
+    assert.equal(mapping.last_name, "Prezime");
+    assert.equal(mapping.external_code, "Sifra");
+  });
+
   await pass("applyColumnMapping splits name and normalizes dates", async () => {
     const buf = readFileSync(FIXTURE);
     const sheet = await parseImportFile(buf, "synthetic-members.csv");
