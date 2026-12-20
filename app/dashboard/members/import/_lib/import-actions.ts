@@ -27,6 +27,11 @@ import {
   type ImportMembersBatchRpcClient,
 } from "./persist-members";
 import {
+  isApprovedProductionLivePayload,
+  isProductionLiveAuthorizationActive,
+  readProductionLiveAuthorizationEnv,
+} from "./production-live-authorization";
+import {
   parseManualResolutionEnvelope,
   prepareResolvedMemberPayload,
 } from "./manual-resolution";
@@ -384,8 +389,12 @@ export async function runMemberImportLive(
     ? (runId!.trim() as ImportRunId)
     : createImportRunId();
 
-  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
-    console.info("[members-import] runMemberImportLive refused (gate off)", {
+  const productionAuthorization = isProductionLiveAuthorizationActive(
+    readProductionLiveAuthorizationEnv(process.env),
+    new Date()
+  );
+  if (!productionAuthorization) {
+    console.info("[members-import] runMemberImportLive refused (authorization inactive)", {
       clubIdPresent: Boolean(clubId),
       runIdPresent: Boolean(resolvedRunId),
       isClientRetry,
@@ -397,7 +406,7 @@ export async function runMemberImportLive(
       code: "writes_disabled",
       runId: resolvedRunId,
       message:
-        "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+        "Production live authorization is not active (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
     };
   }
 
@@ -564,12 +573,24 @@ export async function runMemberImportLive(
       }));
   }
 
+  if (!isApprovedProductionLivePayload(items)) {
+    return {
+      ok: false,
+      persisted: false,
+      code: "payload_not_approved",
+      runId: resolvedRunId,
+      message:
+        "This live authorization allows only the two approved test members. Live RPC was not called.",
+    };
+  }
+
   // User session — NOT getMembersAdminClient() / service_role.
   const sessionClient = createMembersAuthClient();
   const live = await executeMemberImportLiveRpc({
     clubId,
     items,
     runId: resolvedRunId,
+    authorizationAccepted: true,
     rpcClient: {
       rpc: async (fn, args) => {
         const result = await sessionClient.rpc(
@@ -586,9 +607,9 @@ export async function runMemberImportLive(
     },
   });
 
-  if (live.persisted && !IMPORT_PRODUCTION_WRITES_ENABLED) {
+  if (live.persisted && !productionAuthorization) {
     throw new Error(
-      "Refusing runMemberImportLive with persisted=true while IMPORT_PRODUCTION_WRITES_ENABLED is false."
+      "Refusing a persisted live import without an active server authorization."
     );
   }
 

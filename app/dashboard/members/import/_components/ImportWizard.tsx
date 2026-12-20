@@ -29,7 +29,6 @@ import {
   interpretLiveImportResponse,
   type LiveImportPresentation,
 } from "@/app/dashboard/members/import/_lib/live-import-ui";
-import { IMPORT_PRODUCTION_WRITES_ENABLED } from "@/app/dashboard/members/import/_lib/types";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
 import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
@@ -121,9 +120,12 @@ function rowNavigationBlock(row: ImportRow): string {
 export function ImportWizard({
   clubName = null,
   testLiveWritesEnabled = false,
+  productionLiveAuthorized = false,
 }: {
   clubName?: string | null;
   testLiveWritesEnabled?: boolean;
+  /** Server-computed. The client cannot turn this on. */
+  productionLiveAuthorized?: boolean;
 }) {
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
@@ -391,7 +393,7 @@ export function ImportWizard({
   async function handleLiveImport() {
     if (confirmClose) return;
     const liveWritesEnabled =
-      IMPORT_PRODUCTION_WRITES_ENABLED || testLiveWritesEnabled;
+      productionLiveAuthorized || testLiveWritesEnabled;
     if (!liveWritesEnabled) {
       setError(
         "TEST-ONLY live import is unavailable for this environment. The import action was not called."
@@ -428,7 +430,7 @@ export function ImportWizard({
     setError(null);
     try {
       if (sanitized !== rows) setRows(sanitized);
-      const response = IMPORT_PRODUCTION_WRITES_ENABLED
+      const response = productionLiveAuthorized
         ? await runMemberImportLive(
             payload,
             decision.runId,
@@ -715,7 +717,7 @@ export function ImportWizard({
           hideActions
           clubName={clubName}
           testLiveWritesEnabled={
-            IMPORT_PRODUCTION_WRITES_ENABLED || testLiveWritesEnabled
+            productionLiveAuthorized || testLiveWritesEnabled
           }
           testLiveConfirmation={testLiveConfirmation}
           onTestLiveConfirmationChange={setTestLiveConfirmation}

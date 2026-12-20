@@ -379,18 +379,22 @@ export type ImportMembersBatchRpcClient = {
 /**
  * Future live invoke of import_members_batch.
  *
- * While IMPORT_PRODUCTION_WRITES_ENABLED is false: never calls RPC; returns
- * persisted:false (fail closed).
- *
- * When gate is true (owner-approved future): call with user-session client
- * from createMembersAuthClient() — never getMembersAdminClient()/service_role.
+ * Calls RPC only when authorizationAccepted is true (server clock and the
+ * approved payload already passed). Otherwise persisted:false.
+ * The user-session client is createMembersAuthClient() — never service_role.
+ * The database write gate is still enforced inside import_members_batch.
  */
 export async function invokeImportMembersBatchLive(params: {
   args: ImportMembersBatchRpcArgs;
   /** User-session Supabase client (authenticated). Required when gate is on. */
   rpcClient?: ImportMembersBatchRpcClient | null;
+  /**
+   * True only after the server time-limited production authorization passed.
+   * The permanent constant is not an enable switch.
+   */
+  authorizationAccepted?: boolean;
 }): Promise<ImportMembersBatchLiveResult> {
-  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+  if (params.authorizationAccepted !== true) {
     return {
       ok: false,
       persisted: false,

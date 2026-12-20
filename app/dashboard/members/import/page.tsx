@@ -8,6 +8,10 @@ import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 import {
+  isProductionLiveAuthorizationActive,
+  readProductionLiveAuthorizationEnv,
+} from "@/app/dashboard/members/import/_lib/production-live-authorization";
+import {
   isTestOnlyApplicationGateEnabled,
   readTestLiveImportServerEnv,
 } from "@/app/dashboard/members/import/_lib/test-live-import";
@@ -22,6 +26,9 @@ export default async function MembersImportPage() {
   const clubContext = await getClubContext();
   const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
     readTestLiveImportServerEnv(process.env)
+  );
+  const productionLiveAuthorized = isProductionLiveAuthorizationActive(
+    readProductionLiveAuthorizationEnv(process.env)
   );
   const directory = await getMembers({
     page: 1,
@@ -78,6 +85,7 @@ export default async function MembersImportPage() {
       <ImportWizard
         clubName={clubContext.club?.name ?? null}
         testLiveWritesEnabled={testLiveWritesEnabled}
+        productionLiveAuthorized={productionLiveAuthorized}
       />
     </MembersShell>
   );

@@ -132,9 +132,10 @@ describe("import wizard modal", () => {
     assert.doesNotMatch(source, /testLiveWritesEnabled=\{true\}/);
     assert.match(
       source,
-      /IMPORT_PRODUCTION_WRITES_ENABLED\s*\?\s*await runMemberImportLive\(/
+      /productionLiveAuthorized\s*\?\s*await runMemberImportLive\(/
     );
-    assert.doesNotMatch(source, /IMPORT_PRODUCTION_WRITES_ENABLED = true/);
+    assert.match(source, /productionLiveAuthorized = false/);
+    assert.doesNotMatch(source, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
     assert.doesNotMatch(source, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
     assert.match(source, /runMemberImportDryRun/);
     assert.doesNotMatch(

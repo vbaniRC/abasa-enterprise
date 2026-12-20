@@ -83,17 +83,24 @@ describe("Import 1.4 security contracts", () => {
     assert.doesNotMatch(wizard, /testLiveWritesEnabled=\{true\}/);
     assert.match(
       wizard,
-      /IMPORT_PRODUCTION_WRITES_ENABLED\s*\?\s*await runMemberImportLive\(/
+      /productionLiveAuthorized\s*\?\s*await runMemberImportLive\(/
     );
-    assert.doesNotMatch(wizard, /IMPORT_PRODUCTION_WRITES_ENABLED = true/);
+    assert.match(wizard, /productionLiveAuthorized = false/);
+    assert.doesNotMatch(wizard, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
     const live = read(`${root}/_lib/import-actions.ts`);
     assert.match(live, /function liveCollisionRefusal/);
     assert.match(live, /\/exact match\/i\.test\(block\.reason\)/);
     assert.match(live, /MANUAL_DECISION_REFUSAL/);
     const liveFn = live.slice(live.indexOf("export async function runMemberImportLive"));
-    const gateReturn = liveFn.indexOf("IMPORT_PRODUCTION_WRITES_ENABLED=false");
+    const gateReturn = liveFn.indexOf("isProductionLiveAuthorizationActive");
     const confirmation = liveFn.indexOf("CONFIRM TEST LIVE IMPORT");
+    const approved = liveFn.indexOf("isApprovedProductionLivePayload");
     const rpc = liveFn.indexOf("rpcClient.rpc");
-    assert.ok(gateReturn !== -1 && confirmation > gateReturn && rpc > confirmation);
+    assert.ok(
+      gateReturn !== -1 &&
+        confirmation > gateReturn &&
+        approved > confirmation &&
+        rpc > approved
+    );
   });
 });
