@@ -9,9 +9,8 @@ import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 import {
-  isProductionLiveAuthorizationActive,
+  evaluateProductionLiveAuthorization,
   readProductionLiveAuthorizationEnv,
-  readTrustedRequestHost,
 } from "@/app/dashboard/members/import/_lib/production-live-authorization";
 import {
   isTestOnlyApplicationGateEnabled,
@@ -29,11 +28,11 @@ export default async function MembersImportPage() {
   const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
     readTestLiveImportServerEnv(process.env)
   );
-  const productionLiveAuthorized = isProductionLiveAuthorizationActive(
+  const productionLiveAuthorized = evaluateProductionLiveAuthorization(
     readProductionLiveAuthorizationEnv(process.env),
     new Date(),
-    readTrustedRequestHost(headers())
-  );
+    headers()
+  ).active;
   const directory = await getMembers({
     page: 1,
     search: "",
