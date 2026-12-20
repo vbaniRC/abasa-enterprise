@@ -42,6 +42,7 @@ import {
   matchSourceKind,
   matchingRowNumberFromReasons,
 } from "./match-evidence";
+import { canonicalizeMemberImport } from "./canonical-member-import";
 import { applyColumnMapping, suggestColumnMapping } from "./column-mapping";
 import { planParentImport } from "./parents";
 import { isMemberImportRowEligible } from "./selection";
@@ -1892,6 +1893,9 @@ export function parseManualResolutionEnvelope(
       rows: ImportRow[];
       decisions: ManualResolutionDecisions;
       recommendations: Record<string, SubmittedPairRecommendation>;
+      version: 1 | 2;
+      fingerprint: string | null;
+      confirmationFingerprint: string | null;
     }
   | { ok: false; message: string } {
   let parsed: unknown;
@@ -1910,12 +1914,13 @@ export function parseManualResolutionEnvelope(
   if (!isRecord(parsed)) {
     return { ok: false, message: "Invalid import payload." };
   }
-  if (parsed.version !== MANUAL_RESOLUTION_VERSION) {
+  if (parsed.version !== MANUAL_RESOLUTION_VERSION && parsed.version !== 2) {
     return {
       ok: false,
       message: "Rejected manipulated import state: unknown manual-resolution decision.",
     };
   }
+  const envelopeVersion = parsed.version === 2 ? 2 : 1;
   if (!Array.isArray(parsed.rows)) {
     return { ok: false, message: "Import payload must include the source rows." };
   }
@@ -1996,5 +2001,34 @@ export function parseManualResolutionEnvelope(
     recommendations[id] = parsedRecommendation;
   }
 
-  return { ok: true, rows, decisions, recommendations };
+  let fingerprint: string | null = null;
+  let confirmationFingerprint: string | null = null;
+  let canonicalRows = rows;
+  if (envelopeVersion === 2) {
+    if (!isRecord(parsed.mapping)) {
+      return { ok: false, message: "Import mapping is required." };
+    }
+    const canonical = canonicalizeMemberImport({
+      rows,
+      mapping: parsed.mapping,
+      corrections: parsed.corrections,
+    });
+    if (canonical.ok === false) return canonical;
+    canonicalRows = canonical.result.rows;
+    fingerprint = canonical.result.fingerprint;
+    confirmationFingerprint =
+      typeof parsed.confirmationFingerprint === "string"
+        ? parsed.confirmationFingerprint
+        : null;
+  }
+
+  return {
+    ok: true,
+    rows: canonicalRows,
+    decisions,
+    recommendations,
+    version: envelopeVersion,
+    fingerprint,
+    confirmationFingerprint,
+  };
 }

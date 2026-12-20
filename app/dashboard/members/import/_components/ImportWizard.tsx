@@ -162,6 +162,7 @@ export function ImportWizard({
   const confirmLockRef = useRef(false);
   const liveRunIdRef = useRef<string | null>(null);
   const livePayloadRef = useRef<string | null>(null);
+  const canonicalFingerprintRef = useRef<string | null>(null);
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const resolution = useMemo(
@@ -217,6 +218,7 @@ export function ImportWizard({
     setSheet(null);
     setMapping({});
     setRows([]);
+    canonicalFingerprintRef.current = null;
     setExistingMembers([]);
     setDecisions(emptyManualResolutionDecisions());
     setBulkClaims({});
@@ -341,15 +343,7 @@ export function ImportWizard({
         setRows(sanitized);
       }
       const response = await runMemberImportDryRun(
-        JSON.stringify({
-          version: 1,
-          rows: sanitized,
-          decisions,
-          recommendations: {
-            ...acceptedAutoSafeRecommendations(resolution.pairs, decisions),
-            ...claimsForAcceptedOwnerReview(bulkClaims, decisions),
-          },
-        })
+        importRequestJson(sanitized)
       );
       const outcome = interpretDryRunResponse(response);
       if (outcome === "failed") {
@@ -367,6 +361,7 @@ export function ImportWizard({
         return;
       }
       setLiveOutcome(null);
+      canonicalFingerprintRef.current = response.result.canonicalFingerprint ?? null;
       setResult(response.result);
       setStep("result");
     } catch (err) {
@@ -381,7 +376,10 @@ export function ImportWizard({
 
   function importRequestJson(sanitized: ImportRow[]) {
     return JSON.stringify({
-      version: 1,
+      version: 2,
+      mapping,
+      corrections: [],
+      confirmationFingerprint: canonicalFingerprintRef.current,
       rows: sanitized,
       decisions,
       recommendations: {
@@ -486,6 +484,7 @@ export function ImportWizard({
     setTestLiveConfirmation("");
     liveRunIdRef.current = null;
     livePayloadRef.current = null;
+    canonicalFingerprintRef.current = null;
     setConfirmClose(false);
   }
 
