@@ -19,6 +19,8 @@ function normalizeHeader(h: string): string {
   return h
     .trim()
     .toLowerCase()
+    // đ/Đ do not decompose under NFD, so fold them before alias matching.
+    .replace(/đ/g, "d")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ");
