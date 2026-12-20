@@ -111,7 +111,10 @@ describe("test-only live import gate", () => {
     assert.match(page, /readTestLiveImportServerEnv\(process\.env\)/);
     assert.match(actions, /readTestLiveImportServerEnv\(process\.env\)/);
     assert.doesNotMatch(page, /VERCEL_URL/);
-    assert.doesNotMatch(actions, /headers\(\)/);
+    const testLiveFn = actions.slice(
+      actions.indexOf("export async function runMemberImportTestLive")
+    );
+    assert.doesNotMatch(testLiveFn, /headers\(\)/);
   });
 
   it("blocks a live request when any safeguard is missing", () => {

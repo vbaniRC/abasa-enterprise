@@ -1,6 +1,7 @@
 "use server";
 
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
+import { headers } from "next/headers";
 import {
   createMembersAuthClient,
   getMembersAdminClient,
@@ -30,6 +31,7 @@ import {
   isApprovedProductionLivePayload,
   isProductionLiveAuthorizationActive,
   readProductionLiveAuthorizationEnv,
+  readTrustedRequestHost,
 } from "./production-live-authorization";
 import {
   parseManualResolutionEnvelope,
@@ -391,7 +393,8 @@ export async function runMemberImportLive(
 
   const productionAuthorization = isProductionLiveAuthorizationActive(
     readProductionLiveAuthorizationEnv(process.env),
-    new Date()
+    new Date(),
+    readTrustedRequestHost(headers())
   );
   if (!productionAuthorization) {
     console.info("[members-import] runMemberImportLive refused (authorization inactive)", {

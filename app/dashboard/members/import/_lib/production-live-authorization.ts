@@ -11,6 +11,7 @@ import { parseExplicitUtcExpiration } from "./test-live-import";
 
 export const PRODUCTION_LIVE_PROJECT_ID = "prj_VPuVrAsGtUJHM5b25eejXbtJAvDY";
 export const PRODUCTION_SUPABASE_HOST = "grvomwpejsgokxcandkr.supabase.co";
+export const CANONICAL_PRODUCTION_HOST = "a-basa.com";
 export const PRODUCTION_LIVE_MAX_WINDOW_MS = 30 * 60 * 1000;
 
 const APPROVED_PRODUCTION_LIVE_MEMBERS = [
@@ -55,13 +56,33 @@ function productionHost(url: string | undefined): string | null {
 }
 
 /**
+ * Host header as supplied by the platform through `headers()` from `next/headers`.
+ * On Vercel that header is the domain the client used to reach this deployment.
+ * Forwarded headers are ignored, so a client cannot substitute another host.
+ * An empty, listed, or port-qualified value cannot be verified and returns null.
+ */
+export function readTrustedRequestHost(headerList: {
+  get(name: string): string | null;
+}): string | null {
+  const raw = headerList.get("host");
+  if (raw == null) return null;
+  const host = raw.trim().toLowerCase();
+  if (!/^[a-z0-9.-]+$/.test(host)) return null;
+  if (host.startsWith(".") || host.endsWith(".")) return null;
+  return host;
+}
+
+/**
  * `now` is the server clock. Callers must not pass a browser timestamp.
+ * `requestHost` must be the platform host from `readTrustedRequestHost`.
  * A window longer than 30 minutes is rejected so authorization cannot be open-ended.
  */
 export function isProductionLiveAuthorizationActive(
   env: ProductionLiveAuthorizationEnv,
-  now: Date = new Date()
+  now: Date = new Date(),
+  requestHost: string | null = null
 ): boolean {
+  if (requestHost !== CANONICAL_PRODUCTION_HOST) return false;
   if (env.vercelEnv !== "production") return false;
   if (env.vercelProjectId !== PRODUCTION_LIVE_PROJECT_ID) return false;
   if (productionHost(env.supabaseUrl) !== PRODUCTION_SUPABASE_HOST) return false;
