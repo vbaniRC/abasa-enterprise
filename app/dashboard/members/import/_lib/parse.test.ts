@@ -21,6 +21,7 @@ import {
 } from "./parse";
 import { detectCsvDelimiter, parseCsvBuffer } from "./parse-csv";
 import { DEFAULT_COLUMN_MAPPING } from "./types";
+import { validateMappedRow } from "./validate";
 
 const FIXTURE = join(
   process.cwd(),
@@ -385,6 +386,56 @@ async function main() {
     );
     assert.equal(sheet.rowCount, 2);
     assert.deepEqual(sheet.sourceRowNumbers, [2, 4]);
+  });
+
+  await pass("live candidate workbook has the two approved identities and no invented OIB", async () => {
+    const buf = readFileSync(
+      join(
+        process.cwd(),
+        "app/dashboard/members/import/_lib/__fixtures__/wiz2-live-candidates.xlsx"
+      )
+    );
+    const sheet = await parseImportFile(buf, "wiz2-live-candidates.xlsx");
+    assert.equal(sheet.rowCount, 2);
+    assert.deepEqual(sheet.headers, ["Prezime", "Ime", "Sifra"]);
+    const mapping = suggestColumnMapping(sheet.headers);
+    assert.equal(mapping.last_name, "Prezime");
+    assert.equal(mapping.first_name, "Ime");
+    assert.equal(mapping.external_code, "Sifra");
+    assert.equal(mapping.oib, undefined);
+    assert.equal(mapping.email, undefined);
+    const mapped = sheet.rows.map((row) => applyColumnMapping(row, mapping));
+    assert.deepEqual(
+      mapped.map((row) => ({
+        first_name: row.first_name,
+        last_name: row.last_name,
+        external_code: row.external_code,
+        oib: row.oib ?? null,
+        email: row.email ?? null,
+      })),
+      [
+        {
+          first_name: "Lara",
+          last_name: "Izmislic",
+          external_code: "WIZ2-TEST-003",
+          oib: null,
+          email: null,
+        },
+        {
+          first_name: "Niko",
+          last_name: "Probic",
+          external_code: "WIZ2-TEST-004",
+          oib: null,
+          email: null,
+        },
+      ]
+    );
+    for (const row of mapped) {
+      assert.equal(
+        validateMappedRow(row).issues.some((issue) => issue.severity === "error"),
+        false
+      );
+    }
   });
 
   console.log("\nAll parse tests passed.");
