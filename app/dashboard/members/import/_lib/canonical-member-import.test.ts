@@ -12,6 +12,7 @@ import {
   resolveMemberImportLiveGate,
 } from "./general-member-import";
 import { parseManualResolutionEnvelope, prepareResolvedMemberPayload } from "./manual-resolution";
+import { parseCsvBuffer } from "./parse-csv";
 import { parseImportFile } from "./parse";
 import { buildImportRows } from "./pipeline";
 import { persistImportMembersBatch } from "./persist-members";
@@ -185,6 +186,80 @@ test("general member import stays off unless the flag is exactly 1", () => {
     }).emergencyStop,
     true
   );
+});
+
+test("a date correction uses the same parser as a mapped date column", async () => {
+  const rows = await approvedRows();
+  const parsed = parseManualResolutionEnvelope(
+    envelope(rows, {
+      corrections: [{ rowNumber: 2, field: "date_of_birth", value: "15.03.2012" }],
+    })
+  );
+  if (parsed.ok === false) throw new Error(parsed.message);
+  assert.equal(
+    parsed.rows.find((row) => row.rowNumber === 2)?.mapped.date_of_birth,
+    "2012-03-15"
+  );
+  const unparsed = parseManualResolutionEnvelope(
+    envelope(rows, {
+      corrections: [{ rowNumber: 2, field: "date_of_birth", value: "not-a-date" }],
+    })
+  );
+  if (unparsed.ok === false) throw new Error(unparsed.message);
+  assert.equal(
+    unparsed.rows.find((row) => row.rowNumber === 2)?.mapped.date_of_birth,
+    "not-a-date"
+  );
+});
+
+test("duplicate decisions and recommendations change the confirmation fingerprint", async () => {
+  const rows = await approvedRows();
+  const first = parseManualResolutionEnvelope(envelope(rows));
+  const decided = parseManualResolutionEnvelope(
+    envelope(rows, {
+      decisions: { pairs: { "pair-1": "keep_left" }, clusters: {}, rows: {} },
+    })
+  );
+  const recommended = parseManualResolutionEnvelope(
+    envelope(rows, {
+      recommendations: {
+        "pair-1": {
+          decision: "keep_left",
+          basis: "equivalent",
+          confidence: "auto_safe",
+        },
+      },
+    })
+  );
+  if (first.ok === false || decided.ok === false || recommended.ok === false) {
+    throw new Error("expected canonical envelopes");
+  }
+  assert.notEqual(decided.fingerprint, first.fingerprint);
+  assert.notEqual(recommended.fingerprint, first.fingerprint);
+  assert.notEqual(recommended.fingerprint, decided.fingerprint);
+});
+
+test("the server keeps a column the file parser still offers", async () => {
+  const headers = Array.from({ length: 65 }, (_, index) => `H${index + 1}`);
+  const csv = `${headers.join(",")}\n${headers.map((_, index) => `v${index + 1}`).join(",")}\n`;
+  const sheet = parseCsvBuffer(Buffer.from(csv));
+  assert.equal(sheet.headers.length, 64);
+  assert.equal(sheet.headers[63], "H64");
+  assert.equal(sheet.rows[0]?.H64, "v64");
+  assert.equal(sheet.rows[0]?.H65, undefined);
+  assert.ok(sheet.warnings.some((warning) => /column limit/i.test(warning)));
+
+  const [sample] = await approvedRows();
+  const source: Record<string, string> = {};
+  for (const header of sheet.headers) source[header] = sheet.rows[0]![header] ?? "";
+  const parsed = parseManualResolutionEnvelope(
+    envelope([{ ...sample!, source }], {
+      mapping: { first_name: "H1", last_name: "H2", email: "H64" },
+    })
+  );
+  if (parsed.ok === false) throw new Error(parsed.message);
+  assert.equal(parsed.rows[0]?.mapped.first_name, "v1");
+  assert.equal(parsed.rows[0]?.mapped.email, "v64");
 });
 
 test("emergency stop beats both live modes and general mode does not need the legacy window", () => {

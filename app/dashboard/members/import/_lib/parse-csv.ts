@@ -5,6 +5,7 @@
  * Run tests: npx --yes tsx app/dashboard/members/import/_lib/parse.test.ts
  */
 
+import { boundImportHeaders } from "./import-bounds";
 import type { ParsedImportCell, ParsedImportSheet } from "./types";
 
 export type CsvDelimiter = "," | ";";
@@ -178,14 +179,14 @@ export function parseCsvBuffer(
     throw new Error("CSV file is empty.");
   }
 
-  const headers = parseCsvLine(rawLines[headerIndex]!, delimiter).map((h) =>
-    h.trim()
-  );
-  if (headers.length === 0 || headers.every((h) => !h)) {
+  const positional = parseCsvLine(rawLines[headerIndex]!, delimiter);
+  const bounded = boundImportHeaders(positional);
+  const headers = bounded.headers;
+  if (headers.length === 0) {
     throw new Error("CSV has no header columns.");
   }
 
-  const warnings: string[] = [];
+  const warnings = [...bounded.warnings];
   const rows: Record<string, ParsedImportCell>[] = [];
   const sourceRowNumbers: number[] = [];
 
@@ -200,8 +201,9 @@ export function parseCsvBuffer(
     }
     const cells = parseCsvLine(line, delimiter);
     const row: Record<string, ParsedImportCell> = {};
-    for (let c = 0; c < headers.length; c++) {
-      const header = headers[c]!;
+    for (let c = 0; c < positional.length; c++) {
+      if (!bounded.kept[c]) continue;
+      const header = positional[c]!.trim();
       if (!header) continue;
       // Always string — never Number() for OIB/Šifra or any column.
       row[header] = cells[c] != null ? String(cells[c]) : "";

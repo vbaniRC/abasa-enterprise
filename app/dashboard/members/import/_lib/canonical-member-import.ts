@@ -11,6 +11,7 @@
  */
 
 import { applyColumnMapping } from "./column-mapping";
+import { parseImportDate } from "./parse";
 import type { ColumnMapping, ImportRow, MappedImportValues } from "./types";
 
 export const CANONICAL_IMPORT_VERSION = 2 as const;
@@ -237,23 +238,61 @@ export function sha256Hex(text: string): string {
   return h.map((word) => word.toString(16).padStart(8, "0")).join("");
 }
 
-export function canonicalImportFingerprint(rows: readonly ImportRow[]): string {
-  const body = rows
-    .map((row) => ({
-      rowNumber: row.rowNumber,
-      selected: row.selected === true,
-      external_code: row.mapped.external_code,
-      first_name: row.mapped.first_name,
-      last_name: row.mapped.last_name,
-      parent_names_raw: row.mapped.parent_names_raw,
-      date_of_birth: row.mapped.date_of_birth,
-      gender: row.mapped.gender,
-      oib: row.mapped.oib,
-      phone: row.mapped.phone,
-      address: row.mapped.address,
-      email: row.mapped.email,
-    }))
-    .sort((a, b) => a.rowNumber - b.rowNumber);
+function sortedEntries(record: Record<string, string>): Array<[string, string]> {
+  return Object.keys(record)
+    .sort()
+    .map((key) => [key, record[key]!]);
+}
+
+export function canonicalImportFingerprint(input: {
+  rows: readonly ImportRow[];
+  decisions: {
+    pairs: Record<string, string>;
+    clusters: Record<string, string>;
+    rows: Record<string, { status: string; note: string | null }>;
+  };
+  recommendations: Record<
+    string,
+    { decision: string; basis: string; confidence: string }
+  >;
+}): string {
+  const body = {
+    rows: input.rows
+      .map((row) => ({
+        rowNumber: row.rowNumber,
+        selected: row.selected === true,
+        external_code: row.mapped.external_code,
+        first_name: row.mapped.first_name,
+        last_name: row.mapped.last_name,
+        parent_names_raw: row.mapped.parent_names_raw,
+        date_of_birth: row.mapped.date_of_birth,
+        gender: row.mapped.gender,
+        oib: row.mapped.oib,
+        phone: row.mapped.phone,
+        address: row.mapped.address,
+        email: row.mapped.email,
+      }))
+      .sort((a, b) => a.rowNumber - b.rowNumber),
+    decisions: {
+      pairs: sortedEntries(input.decisions.pairs),
+      clusters: sortedEntries(input.decisions.clusters),
+      rows: Object.keys(input.decisions.rows)
+        .sort()
+        .map((id) => ({
+          id,
+          status: input.decisions.rows[id]!.status,
+          note: input.decisions.rows[id]!.note,
+        })),
+    },
+    recommendations: Object.keys(input.recommendations)
+      .sort()
+      .map((id) => ({
+        id,
+        decision: input.recommendations[id]!.decision,
+        basis: input.recommendations[id]!.basis,
+        confidence: input.recommendations[id]!.confidence,
+      })),
+  };
   return sha256Hex(JSON.stringify(body));
 }
 
@@ -265,6 +304,15 @@ export function canonicalizeMemberImport(input: {
   rows: readonly ImportRow[];
   mapping: Record<string, unknown>;
   corrections: unknown;
+  decisions: {
+    pairs: Record<string, string>;
+    clusters: Record<string, string>;
+    rows: Record<string, { status: string; note: string | null }>;
+  };
+  recommendations: Record<
+    string,
+    { decision: string; basis: string; confidence: string }
+  >;
 }): { ok: true; result: CanonicalMemberImport } | { ok: false; message: string } {
   const headers = sourceHeadersOf(input.rows);
   const mappingCheck = validateSubmittedColumnMapping(headers, input.mapping);
@@ -283,7 +331,12 @@ export function canonicalizeMemberImport(input: {
     const mapped = applyColumnMapping(row.source, input.mapping as ColumnMapping);
     let nameCorrected = false;
     for (const correction of correctionsByRow.get(row.rowNumber) ?? []) {
-      mapped[correction.field] = correction.value;
+      mapped[correction.field] =
+        correction.field === "date_of_birth"
+          ? correction.value == null
+            ? null
+            : parseImportDate(correction.value) ?? correction.value
+          : correction.value;
       if (correction.field === "first_name" || correction.field === "last_name") {
         nameCorrected = true;
       }
@@ -294,6 +347,13 @@ export function canonicalizeMemberImport(input: {
 
   return {
     ok: true,
-    result: { rows, fingerprint: canonicalImportFingerprint(rows) },
+    result: {
+      rows,
+      fingerprint: canonicalImportFingerprint({
+        rows,
+        decisions: input.decisions,
+        recommendations: input.recommendations,
+      }),
+    },
   };
 }
