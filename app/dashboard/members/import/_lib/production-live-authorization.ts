@@ -6,6 +6,7 @@
  * This does not close private.member_import_settings.
  */
 
+import { isValidImportRunId } from "./idempotency";
 import type { ImportMemberPersistPayload } from "./types";
 import { parseExplicitUtcExpiration } from "./test-live-import";
 
@@ -34,6 +35,46 @@ export type ProductionLiveAuthorizationEnv = {
   expiresAt: string | undefined;
 };
 
+export type ProductionLiveHostRefusal =
+  | "HOST_MISMATCH"
+  | "HOST_UNTRUSTED"
+  | "HOST_AMBIGUOUS";
+
+export type ProductionLiveAuthorizationReason =
+  | "authorized"
+  | ProductionLiveHostRefusal
+  | "AUTHORIZATION_EXPIRED"
+  | "AUTHORIZATION_DISABLED"
+  | "PAYLOAD_NOT_APPROVED"
+  | "USER_UNAUTHORIZED"
+  | "DATABASE_GATE_CLOSED"
+  | "OTHER_AUTHORIZATION_FAILURE";
+
+export type ProductionLiveAuthorizationDecision = {
+  active: boolean;
+  reason: ProductionLiveAuthorizationReason;
+  trustedHostPassed: boolean;
+  expiryPassed: boolean;
+};
+
+type HeaderList = {
+  get(name: string): string | null;
+};
+
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+const DEPLOYMENT_ID = /^dpl_[A-Za-z0-9]+$/;
+const REFUSAL_REASONS = new Set<ProductionLiveAuthorizationReason>([
+  "HOST_MISMATCH",
+  "HOST_UNTRUSTED",
+  "HOST_AMBIGUOUS",
+  "AUTHORIZATION_EXPIRED",
+  "AUTHORIZATION_DISABLED",
+  "PAYLOAD_NOT_APPROVED",
+  "USER_UNAUTHORIZED",
+  "DATABASE_GATE_CLOSED",
+  "OTHER_AUTHORIZATION_FAILURE",
+]);
+
 export function readProductionLiveAuthorizationEnv(
   env: Record<string, string | undefined>
 ): ProductionLiveAuthorizationEnv {
@@ -55,26 +96,160 @@ function productionHost(url: string | undefined): string | null {
   }
 }
 
+type ParsedHost =
+  | { kind: "missing" }
+  | { kind: "malformed" }
+  | { kind: "host"; value: string };
+
 /**
- * Host header as supplied by the platform through `headers()` from `next/headers`.
- * On Vercel that header is the domain the client used to reach this deployment.
- * Forwarded headers are ignored, so a client cannot substitute another host.
- * An empty, listed, or port-qualified value cannot be verified and returns null.
+ * One hostname token. Ports, lists, and punctuation outside DNS labels are
+ * ambiguous and are not trimmed into a trusted value.
  */
-export function readTrustedRequestHost(headerList: {
-  get(name: string): string | null;
-}): string | null {
-  const raw = headerList.get("host");
-  if (raw == null) return null;
+function parsePlatformHost(raw: string | null): ParsedHost {
+  if (raw == null) return { kind: "missing" };
   const host = raw.trim().toLowerCase();
-  if (!/^[a-z0-9.-]+$/.test(host)) return null;
-  if (host.startsWith(".") || host.endsWith(".")) return null;
-  return host;
+  if (host.length === 0) return { kind: "missing" };
+  if (!HOST_LABEL.test(host) || host.includes("..")) return { kind: "malformed" };
+  return { kind: "host", value: host };
+}
+
+function parseOriginHost(raw: string | null): ParsedHost {
+  if (raw == null || raw.trim().length === 0) return { kind: "missing" };
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { kind: "malformed" };
+  }
+  if (url.username.length > 0 || url.password.length > 0) return { kind: "malformed" };
+  if (url.protocol !== "https:" && url.protocol !== "http:") return { kind: "malformed" };
+  return parsePlatformHost(url.hostname);
+}
+
+/**
+ * Vercel documents `host` and `x-forwarded-host` as the same hostname: the
+ * domain the client accessed, not the deployment URL.
+ * https://vercel.com/docs/headers/request-headers
+ * A forwarded value is therefore a consistency check, never a replacement.
+ * `origin` is client-set and is checked only when the browser sent it.
+ * Page GET requests often omit it; a contradictory value still fails closed.
+ */
+export function resolveProductionLiveHost(headerList: HeaderList): {
+  trustedHost: string | null;
+  reason: "ok" | ProductionLiveHostRefusal;
+} {
+  const host = parsePlatformHost(headerList.get("host"));
+  const forwarded = parsePlatformHost(headerList.get("x-forwarded-host"));
+  const origin = parseOriginHost(headerList.get("origin"));
+  if (
+    host.kind === "malformed" ||
+    forwarded.kind === "malformed" ||
+    origin.kind === "malformed"
+  ) {
+    return { trustedHost: null, reason: "HOST_AMBIGUOUS" };
+  }
+  if (host.kind !== "host") {
+    return { trustedHost: null, reason: "HOST_UNTRUSTED" };
+  }
+  if (forwarded.kind === "host" && forwarded.value !== host.value) {
+    return {
+      trustedHost: null,
+      reason:
+        forwarded.value === CANONICAL_PRODUCTION_HOST
+          ? "HOST_UNTRUSTED"
+          : "HOST_AMBIGUOUS",
+    };
+  }
+  if (origin.kind === "host" && origin.value !== host.value) {
+    return { trustedHost: null, reason: "HOST_AMBIGUOUS" };
+  }
+  if (host.value !== CANONICAL_PRODUCTION_HOST) {
+    return { trustedHost: null, reason: "HOST_MISMATCH" };
+  }
+  return { trustedHost: host.value, reason: "ok" };
+}
+
+/**
+ * Trusted public host, or null when the header set is missing, malformed,
+ * contradictory, or not the canonical production hostname.
+ */
+export function readTrustedRequestHost(headerList: HeaderList): string | null {
+  return resolveProductionLiveHost(headerList).trustedHost;
+}
+
+function productionEnvironmentMatches(
+  env: ProductionLiveAuthorizationEnv
+): boolean {
+  return (
+    env.vercelEnv === "production" &&
+    env.vercelProjectId === PRODUCTION_LIVE_PROJECT_ID &&
+    productionHost(env.supabaseUrl) === PRODUCTION_SUPABASE_HOST
+  );
+}
+
+function productionLiveExpiryState(
+  env: ProductionLiveAuthorizationEnv,
+  now: Date
+): "passed" | "expired" | "disabled" {
+  const expiresAt = parseExplicitUtcExpiration(env.expiresAt);
+  const nowMs = now.getTime();
+  if (expiresAt === null || !Number.isFinite(nowMs)) return "disabled";
+  const remaining = expiresAt - nowMs;
+  if (remaining <= 0) return "expired";
+  if (remaining > PRODUCTION_LIVE_MAX_WINDOW_MS) return "disabled";
+  return "passed";
+}
+
+/**
+ * Shared decision for the import page and the live server action.
+ * `now` is the server clock. Callers must not pass a browser timestamp.
+ */
+export function evaluateProductionLiveAuthorization(
+  env: ProductionLiveAuthorizationEnv,
+  now: Date,
+  headerList: HeaderList
+): ProductionLiveAuthorizationDecision {
+  const host = resolveProductionLiveHost(headerList);
+  const expiryPassed = productionLiveExpiryState(env, now) === "passed";
+  const trustedHostPassed = host.reason === "ok";
+  if (host.reason !== "ok") {
+    return {
+      active: false,
+      reason: host.reason,
+      trustedHostPassed,
+      expiryPassed,
+    };
+  }
+  if (!productionEnvironmentMatches(env)) {
+    return {
+      active: false,
+      reason: "AUTHORIZATION_DISABLED",
+      trustedHostPassed,
+      expiryPassed,
+    };
+  }
+  if (!expiryPassed) {
+    return {
+      active: false,
+      reason:
+        productionLiveExpiryState(env, now) === "expired"
+          ? "AUTHORIZATION_EXPIRED"
+          : "AUTHORIZATION_DISABLED",
+      trustedHostPassed,
+      expiryPassed,
+    };
+  }
+  return {
+    active: true,
+    reason: "authorized",
+    trustedHostPassed: true,
+    expiryPassed: true,
+  };
 }
 
 /**
  * `now` is the server clock. Callers must not pass a browser timestamp.
- * `requestHost` must be the platform host from `readTrustedRequestHost`.
+ * `requestHost` must already be the trusted host from `readTrustedRequestHost`.
  * A window longer than 30 minutes is rejected so authorization cannot be open-ended.
  */
 export function isProductionLiveAuthorizationActive(
@@ -83,15 +258,55 @@ export function isProductionLiveAuthorizationActive(
   requestHost: string | null = null
 ): boolean {
   if (requestHost !== CANONICAL_PRODUCTION_HOST) return false;
-  if (env.vercelEnv !== "production") return false;
-  if (env.vercelProjectId !== PRODUCTION_LIVE_PROJECT_ID) return false;
-  if (productionHost(env.supabaseUrl) !== PRODUCTION_SUPABASE_HOST) return false;
-  const expiresAt = parseExplicitUtcExpiration(env.expiresAt);
-  if (expiresAt === null) return false;
-  const nowMs = now.getTime();
-  if (!Number.isFinite(nowMs)) return false;
-  const remaining = expiresAt - nowMs;
-  return remaining > 0 && remaining <= PRODUCTION_LIVE_MAX_WINDOW_MS;
+  return (
+    productionEnvironmentMatches(env) &&
+    productionLiveExpiryState(env, now) === "passed"
+  );
+}
+
+export function isClosedDatabaseImportGate(result: {
+  code?: string | null;
+  message?: string | null;
+}): boolean {
+  return (
+    result.code === "writes_disabled" &&
+    /database member import writes are disabled/i.test(result.message ?? "")
+  );
+}
+
+export function productionLiveRefusalRecord(input: {
+  now: Date;
+  runId?: string | null;
+  deploymentId?: string | null;
+  reason: ProductionLiveAuthorizationReason;
+  trustedHostPassed: boolean;
+  expiryPassed: boolean;
+  payloadApproved: boolean;
+  rpcReached: boolean;
+}): Record<string, string | boolean | null> {
+  const reason = REFUSAL_REASONS.has(input.reason)
+    ? input.reason
+    : "OTHER_AUTHORIZATION_FAILURE";
+  const deploymentId =
+    typeof input.deploymentId === "string" && DEPLOYMENT_ID.test(input.deploymentId)
+      ? input.deploymentId
+      : null;
+  const correlationId =
+    typeof input.runId === "string" && isValidImportRunId(input.runId)
+      ? input.runId
+      : null;
+  return {
+    event: "members_import_live_authorization",
+    timestamp: input.now.toISOString(),
+    correlationId,
+    deploymentId,
+    decision: "refused",
+    reason,
+    trustedHostPassed: input.trustedHostPassed,
+    expiryPassed: input.expiryPassed,
+    payloadApproved: input.payloadApproved,
+    rpcReached: input.rpcReached,
+  };
 }
 
 function blank(value: string | null | undefined): boolean {

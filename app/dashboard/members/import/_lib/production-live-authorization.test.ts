@@ -7,8 +7,11 @@ import test from "node:test";
 import { invokeImportMembersBatchLive } from "./persist-members";
 import { executeMemberImportLiveRpc } from "./execute";
 import {
+  evaluateProductionLiveAuthorization,
   isApprovedProductionLivePayload,
+  isClosedDatabaseImportGate,
   isProductionLiveAuthorizationActive,
+  productionLiveRefusalRecord,
   readTrustedRequestHost,
   PRODUCTION_LIVE_MAX_WINDOW_MS,
   PRODUCTION_LIVE_PROJECT_ID,
@@ -174,30 +177,26 @@ test("non-canonical, deployment, and missing hosts are rejected", () => {
 
 test("a spoofed forwarded host cannot replace the platform host", () => {
   const seen: string[] = [];
-  const host = readTrustedRequestHost({
-    get(name: string) {
-      seen.push(name);
-      if (name === "x-forwarded-host") return "a-basa.com";
-      if (name === "host") {
-        return "abasa-enterprise-p02qfp1t4-robert-crevatinis-projects.vercel.app";
-      }
-      return null;
-    },
-  });
-  assert.deepEqual(seen, ["host"]);
-  assert.equal(
-    isProductionLiveAuthorizationActive(
-      openEnv("2026-12-20T14:10:00.000Z"),
-      new Date("2026-12-20T14:00:00.000Z"),
-      host
-    ),
-    false
+  const decision = evaluateProductionLiveAuthorization(
+    openEnv("2026-12-20T14:10:00.000Z"),
+    new Date("2026-12-20T14:00:00.000Z"),
+    {
+      get(name: string) {
+        seen.push(name);
+        if (name === "x-forwarded-host") return "a-basa.com";
+        if (name === "host") {
+          return "abasa-enterprise-p02qfp1t4-robert-crevatinis-projects.vercel.app";
+        }
+        if (name === "origin") return "https://a-basa.com";
+        return null;
+      },
+    }
   );
+  assert.deepEqual(seen, ["host", "x-forwarded-host", "origin"]);
+  assert.equal(decision.active, false);
+  assert.equal(decision.reason, "HOST_UNTRUSTED");
+  assert.equal(decision.trustedHostPassed, false);
   assert.equal(readTrustedRequestHost({ get: () => null }), null);
-  assert.equal(
-    readTrustedRequestHost({ get: (name) => (name === "host" ? "a-basa.com" : "evil.com") }),
-    "a-basa.com"
-  );
 });
 
 test("host validation failure does not call the live RPC", async () => {
@@ -346,10 +345,268 @@ test("the client wizard never receives the expiration setting", () => {
   const actions = readFileSync(join(root, "import-actions.ts"), "utf8");
   const liveFn = actions.slice(actions.indexOf("export async function runMemberImportLive"));
   const signature = liveFn.slice(0, liveFn.indexOf(")"));
-  assert.match(liveFn, /readTrustedRequestHost\(headers\(\)\)/);
+  assert.match(liveFn, /evaluateProductionLiveAuthorization\(/);
+  assert.match(page, /evaluateProductionLiveAuthorization\(/);
   assert.doesNotMatch(signature, /host/i);
   assert.doesNotMatch(liveFn, /x-forwarded-host/);
+  assert.doesNotMatch(page, /x-forwarded-host/);
   assert.doesNotMatch(wizard, /production-live-authorization/);
   assert.match(page, /productionLiveAuthorized=\{productionLiveAuthorized\}/);
   assert.doesNotMatch(page, /expiresAt=/);
+  assert.ok(liveFn.indexOf("code: \"forbidden\"") < liveFn.indexOf("rpcClient.rpc"));
+  assert.match(liveFn, /reason: "USER_UNAUTHORIZED"/);
+  assert.match(liveFn, /reason: "DATABASE_GATE_CLOSED"/);
+  assert.match(liveFn, /reason: "PAYLOAD_NOT_APPROVED"/);
+});
+
+const NOW = new Date("2026-12-20T14:00:00.000Z");
+const OPEN_UNTIL = "2026-12-20T14:10:00.000Z";
+const RUN_ID = "3e890e1b-d917-4bd8-8e2a-eccf6acbce5e";
+
+function headerList(values: Record<string, string | null>): {
+  get(name: string): string | null;
+} {
+  return {
+    get(name: string) {
+      return Object.prototype.hasOwnProperty.call(values, name) ? values[name]! : null;
+    },
+  };
+}
+
+function decide(values: Record<string, string | null>, env = openEnv(OPEN_UNTIL), now = NOW) {
+  return evaluateProductionLiveAuthorization(env, now, headerList(values));
+}
+
+test("aligned canonical host is the same decision for visibility and execution", async () => {
+  const values = {
+    host: "a-basa.com",
+    "x-forwarded-host": "a-basa.com",
+    origin: "https://a-basa.com",
+  };
+  const visible = decide(values);
+  const execution = decide(values);
+  assert.deepEqual(execution, visible);
+  assert.equal(visible.active, true);
+  assert.equal(visible.reason, "authorized");
+  assert.equal(visible.trustedHostPassed, true);
+  assert.equal(visible.expiryPassed, true);
+  let calls = 0;
+  const result = await executeMemberImportLiveRpc({
+    clubId: "00000000-0000-4000-8000-000000000101",
+    items: [
+      { rowNumber: 2, payload: lara },
+      { rowNumber: 3, payload: niko },
+    ],
+    runId: RUN_ID,
+    rpcClient: {
+      rpc: async () => {
+        calls += 1;
+        return { data: { ok: true }, error: null };
+      },
+    },
+    authorizationAccepted: execution.active,
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.ok, true);
+  assert.equal(
+    isApprovedProductionLivePayload([
+      { payload: lara },
+      { payload: niko },
+    ]),
+    true
+  );
+});
+
+test("host disagreements and unlisted names fail closed before the RPC", async () => {
+  const cases: Array<{
+    name: string;
+    headers: Record<string, string | null>;
+    reason: string;
+  }> = [
+    { name: "missing host", headers: {}, reason: "HOST_UNTRUSTED" },
+    {
+      name: "forwarded only",
+      headers: { "x-forwarded-host": "a-basa.com", origin: "https://a-basa.com" },
+      reason: "HOST_UNTRUSTED",
+    },
+    {
+      name: "forged forwarded host",
+      headers: {
+        host: "abasa-enterprise-libv.vercel.app",
+        "x-forwarded-host": "a-basa.com",
+        origin: "https://a-basa.com",
+      },
+      reason: "HOST_UNTRUSTED",
+    },
+    {
+      name: "contradictory forwarded host",
+      headers: {
+        host: "a-basa.com",
+        "x-forwarded-host": "www.a-basa.com",
+        origin: "https://a-basa.com",
+      },
+      reason: "HOST_AMBIGUOUS",
+    },
+    {
+      name: "unauthorized origin",
+      headers: {
+        host: "a-basa.com",
+        "x-forwarded-host": "a-basa.com",
+        origin: "https://evil.example",
+      },
+      reason: "HOST_AMBIGUOUS",
+    },
+    {
+      name: "listed host",
+      headers: { host: "a-basa.com, evil.com" },
+      reason: "HOST_AMBIGUOUS",
+    },
+    {
+      name: "ported host",
+      headers: { host: "a-basa.com:443" },
+      reason: "HOST_AMBIGUOUS",
+    },
+    {
+      name: "preview deployment",
+      headers: { host: "abasa-enterprise-p02qfp1t4-robert-crevatinis-projects.vercel.app" },
+      reason: "HOST_MISMATCH",
+    },
+    { name: "localhost", headers: { host: "localhost" }, reason: "HOST_MISMATCH" },
+    { name: "www", headers: { host: "www.a-basa.com", "x-forwarded-host": "www.a-basa.com", origin: "https://www.a-basa.com" }, reason: "HOST_MISMATCH" },
+    { name: "subdomain", headers: { host: "import.a-basa.com" }, reason: "HOST_MISMATCH" },
+    { name: "unrelated domain", headers: { host: "example.com" }, reason: "HOST_MISMATCH" },
+  ];
+  for (const entry of cases) {
+    const decision = decide(entry.headers);
+    assert.equal(decision.active, false, entry.name);
+    assert.equal(decision.reason, entry.reason, entry.name);
+    let calls = 0;
+    const result = await executeMemberImportLiveRpc({
+      clubId: "00000000-0000-4000-8000-000000000101",
+      items: [{ rowNumber: 2, payload: lara }, { rowNumber: 3, payload: niko }],
+      runId: RUN_ID,
+      rpcClient: {
+        rpc: async () => {
+          calls += 1;
+          return { data: { ok: true }, error: null };
+        },
+      },
+      authorizationAccepted: decision.active,
+    });
+    assert.equal(calls, 0, entry.name);
+    assert.equal(result.persisted, false, entry.name);
+  }
+});
+
+test("expiry, environment, and a repeated refusal stay off the RPC", async () => {
+  const canonical = {
+    host: "a-basa.com",
+    "x-forwarded-host": "a-basa.com",
+    origin: "https://a-basa.com",
+  };
+  const expired = decide(canonical, openEnv("2026-12-20T13:59:59.000Z"));
+  assert.equal(expired.reason, "AUTHORIZATION_EXPIRED");
+  assert.equal(expired.trustedHostPassed, true);
+  assert.equal(expired.expiryPassed, false);
+  const missing = decide(canonical, openEnv(""));
+  assert.equal(missing.reason, "AUTHORIZATION_DISABLED");
+  const preview = decide(canonical, openEnv(OPEN_UNTIL, { vercelEnv: "preview" }));
+  assert.equal(preview.reason, "AUTHORIZATION_DISABLED");
+  assert.equal(preview.expiryPassed, true);
+  const otherProject = decide(
+    canonical,
+    openEnv(OPEN_UNTIL, { vercelProjectId: "prj_YHlQVAyuqcpF7d5ydSkbm3IhLl8C" })
+  );
+  assert.equal(otherProject.reason, "AUTHORIZATION_DISABLED");
+  let calls = 0;
+  const rpcClient = {
+    rpc: async () => {
+      calls += 1;
+      return { data: { ok: true }, error: null };
+    },
+  };
+  for (const decision of [expired, expired]) {
+    const result = await executeMemberImportLiveRpc({
+      clubId: "00000000-0000-4000-8000-000000000101",
+      items: [{ rowNumber: 2, payload: lara }, { rowNumber: 3, payload: niko }],
+      runId: RUN_ID,
+      rpcClient,
+      authorizationAccepted: decision.active,
+    });
+    assert.equal(result.code, "writes_disabled");
+  }
+  assert.equal(calls, 0);
+  assert.equal(IMPORT_PRODUCTION_WRITES_ENABLED, false);
+});
+
+test("allowlist still rejects any change to the two approved members", () => {
+  assert.equal(
+    isApprovedProductionLivePayload([
+      { payload: lara },
+      { payload: niko },
+      { payload: approvedPayload({ first_name: "Iva", last_name: "Horvat", external_code: "WIZ2-TEST-005" }) },
+    ]),
+    false
+  );
+  assert.equal(
+    isApprovedProductionLivePayload([
+      { payload: approvedPayload(lara, { external_code: "WIZ2-TEST-009" }) },
+      { payload: niko },
+    ]),
+    false
+  );
+});
+
+test("closed database gate is classified without treating it as a host refusal", () => {
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "writes_disabled",
+      message: "Database member import writes are disabled.",
+    }),
+    true
+  );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "writes_disabled",
+      message: "Production live authorization is not active (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+    }),
+    false
+  );
+});
+
+test("refusal diagnostics omit secrets, payloads, and untrusted host text", () => {
+  const record = productionLiveRefusalRecord({
+    now: NOW,
+    runId: RUN_ID,
+    deploymentId: "dpl_BoqJSxCgAMr3qthzS35KiHTqopz8",
+    reason: "HOST_UNTRUSTED",
+    trustedHostPassed: false,
+    expiryPassed: true,
+    payloadApproved: false,
+    rpcReached: false,
+  });
+  assert.equal(record.timestamp, "2026-12-20T14:00:00.000Z");
+  assert.equal(record.correlationId, RUN_ID);
+  assert.equal(record.deploymentId, "dpl_BoqJSxCgAMr3qthzS35KiHTqopz8");
+  assert.equal(record.decision, "refused");
+  assert.equal(record.reason, "HOST_UNTRUSTED");
+  assert.equal(record.rpcReached, false);
+  const unsafe = productionLiveRefusalRecord({
+    now: NOW,
+    runId: "not-a-uuid",
+    deploymentId: "secret-value",
+    reason: "authorized",
+    trustedHostPassed: false,
+    expiryPassed: false,
+    payloadApproved: false,
+    rpcReached: false,
+  });
+  assert.equal(unsafe.correlationId, null);
+  assert.equal(unsafe.deploymentId, null);
+  assert.equal(unsafe.reason, "OTHER_AUTHORIZATION_FAILURE");
+  const keys = Object.keys(record);
+  for (const forbidden of ["cookie", "password", "payload", "email", "host", "origin", "members"]) {
+    assert.equal(keys.includes(forbidden), false);
+  }
+  assert.doesNotMatch(JSON.stringify(record), /Lara|WIZ2|cookie=|Bearer /);
 });

@@ -92,7 +92,7 @@ describe("Import 1.4 security contracts", () => {
     assert.match(live, /\/exact match\/i\.test\(block\.reason\)/);
     assert.match(live, /MANUAL_DECISION_REFUSAL/);
     const liveFn = live.slice(live.indexOf("export async function runMemberImportLive"));
-    const gateReturn = liveFn.indexOf("isProductionLiveAuthorizationActive");
+    const gateReturn = liveFn.indexOf("evaluateProductionLiveAuthorization");
     const confirmation = liveFn.indexOf("CONFIRM TEST LIVE IMPORT");
     const approved = liveFn.indexOf("isApprovedProductionLivePayload");
     const rpc = liveFn.indexOf("rpcClient.rpc");

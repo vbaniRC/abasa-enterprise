@@ -28,10 +28,12 @@ import {
   type ImportMembersBatchRpcClient,
 } from "./persist-members";
 import {
+  evaluateProductionLiveAuthorization,
   isApprovedProductionLivePayload,
-  isProductionLiveAuthorizationActive,
+  isClosedDatabaseImportGate,
+  productionLiveRefusalRecord,
   readProductionLiveAuthorizationEnv,
-  readTrustedRequestHost,
+  type ProductionLiveAuthorizationReason,
 } from "./production-live-authorization";
 import {
   parseManualResolutionEnvelope,
@@ -367,6 +369,30 @@ export async function runMemberImportDryRun(
  * Pass the same `runId` on retry so the bulk RPC can replay the committed
  * outcome instead of minting a second insert attempt.
  */
+function logLiveAuthorizationRefusal(input: {
+  reason: ProductionLiveAuthorizationReason;
+  runId?: string | null;
+  trustedHostPassed: boolean;
+  expiryPassed: boolean;
+  payloadApproved: boolean;
+  rpcReached: boolean;
+}): void {
+  console.info(
+    JSON.stringify(
+      productionLiveRefusalRecord({
+        now: new Date(),
+        runId: input.runId,
+        deploymentId: process.env.VERCEL_DEPLOYMENT_ID,
+        reason: input.reason,
+        trustedHostPassed: input.trustedHostPassed,
+        expiryPassed: input.expiryPassed,
+        payloadApproved: input.payloadApproved,
+        rpcReached: input.rpcReached,
+      })
+    )
+  );
+}
+
 export async function runMemberImportLive(
   selectedRowsJson: string,
   runId?: string | null,
@@ -375,6 +401,13 @@ export async function runMemberImportLive(
   const access = await getDashboardAccess();
 
   if (!access.canManageClub || !access.clubId) {
+    logLiveAuthorizationRefusal({
+      reason: "USER_UNAUTHORIZED",
+      trustedHostPassed: false,
+      expiryPassed: false,
+      payloadApproved: false,
+      rpcReached: false,
+    });
     return {
       ok: false,
       persisted: false,
@@ -391,17 +424,20 @@ export async function runMemberImportLive(
     ? (runId!.trim() as ImportRunId)
     : createImportRunId();
 
-  const productionAuthorization = isProductionLiveAuthorizationActive(
+  const productionDecision = evaluateProductionLiveAuthorization(
     readProductionLiveAuthorizationEnv(process.env),
     new Date(),
-    readTrustedRequestHost(headers())
+    headers()
   );
+  const productionAuthorization = productionDecision.active;
   if (!productionAuthorization) {
-    console.info("[members-import] runMemberImportLive refused (authorization inactive)", {
-      clubIdPresent: Boolean(clubId),
-      runIdPresent: Boolean(resolvedRunId),
-      isClientRetry,
-      persisted: false,
+    logLiveAuthorizationRefusal({
+      reason: productionDecision.reason,
+      runId: resolvedRunId,
+      trustedHostPassed: productionDecision.trustedHostPassed,
+      expiryPassed: productionDecision.expiryPassed,
+      payloadApproved: false,
+      rpcReached: false,
     });
     return {
       ok: false,
@@ -414,6 +450,14 @@ export async function runMemberImportLive(
   }
 
   if (confirmation?.trim() !== "CONFIRM TEST LIVE IMPORT") {
+    logLiveAuthorizationRefusal({
+      reason: "OTHER_AUTHORIZATION_FAILURE",
+      runId: resolvedRunId,
+      trustedHostPassed: true,
+      expiryPassed: true,
+      payloadApproved: false,
+      rpcReached: false,
+    });
     return {
       ok: false,
       persisted: false,
@@ -577,6 +621,14 @@ export async function runMemberImportLive(
   }
 
   if (!isApprovedProductionLivePayload(items)) {
+    logLiveAuthorizationRefusal({
+      reason: "PAYLOAD_NOT_APPROVED",
+      runId: resolvedRunId,
+      trustedHostPassed: true,
+      expiryPassed: true,
+      payloadApproved: false,
+      rpcReached: false,
+    });
     return {
       ok: false,
       persisted: false,
@@ -617,6 +669,16 @@ export async function runMemberImportLive(
   }
 
   if (!live.ok || !live.persisted) {
+    if (isClosedDatabaseImportGate(live)) {
+      logLiveAuthorizationRefusal({
+        reason: "DATABASE_GATE_CLOSED",
+        runId: resolvedRunId,
+        trustedHostPassed: true,
+        expiryPassed: true,
+        payloadApproved: true,
+        rpcReached: true,
+      });
+    }
     return {
       ok: false,
       persisted: false,
