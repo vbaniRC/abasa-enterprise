@@ -29,6 +29,7 @@ import {
 } from "./persist-members";
 import {
   evaluateProductionLiveAuthorization,
+  explainProductionLivePayloadMismatch,
   isApprovedProductionLivePayload,
   isClosedDatabaseImportGate,
   productionLiveRefusalRecord,
@@ -376,6 +377,7 @@ function logLiveAuthorizationRefusal(input: {
   expiryPassed: boolean;
   payloadApproved: boolean;
   rpcReached: boolean;
+  mismatch?: string | null;
 }): void {
   console.info(
     JSON.stringify(
@@ -388,6 +390,7 @@ function logLiveAuthorizationRefusal(input: {
         expiryPassed: input.expiryPassed,
         payloadApproved: input.payloadApproved,
         rpcReached: input.rpcReached,
+        mismatch: input.mismatch,
       })
     )
   );
@@ -585,40 +588,30 @@ export async function runMemberImportLive(
     };
   }
 
-  let items: Array<{
-    rowNumber: number;
-    payload: ImportMemberPersistPayloadWithContact;
-  }>;
-
+  // A client-created run id is the first submission, not proof of a prior
+  // commit. Roster collisions stop here and do not call the RPC.
   if (preflight.blockedRows.length > 0) {
-    if (!isClientRetry) {
-      const refusal = liveCollisionRefusal(preflight.blockedRows);
-      return {
-        ok: false,
-        persisted: false,
-        code: refusal.code,
-        runId: resolvedRunId,
-        message: refusal.message,
-      };
-    }
-    // Post-import collision classes (exact / soft duplicate / review / no
-    // update-existing) after a prior commit: rebuild the fingerprint payload
-    // set and let import_members_batch replay the stored result.
-    items = planImportMemberLiveRetryItems({ clubId, rows });
-  } else {
-    const plan = persistImportMembersBatch({
-      clubId,
-      rows: recheckedRows,
-      mode: "live",
-    });
-
-    items = plan.outcomes
-      .filter((o) => o.payload != null)
-      .map((o) => ({
-        rowNumber: o.rowNumber,
-        payload: o.payload!,
-      }));
+    const refusal = liveCollisionRefusal(preflight.blockedRows);
+    return {
+      ok: false,
+      persisted: false,
+      code: refusal.code,
+      runId: resolvedRunId,
+      message: refusal.message,
+    };
   }
+
+  const plan = persistImportMembersBatch({
+    clubId,
+    rows: recheckedRows,
+    mode: "live",
+  });
+  const items = plan.outcomes
+    .filter((o) => o.payload != null)
+    .map((o) => ({
+      rowNumber: o.rowNumber,
+      payload: o.payload!,
+    }));
 
   if (!isApprovedProductionLivePayload(items)) {
     logLiveAuthorizationRefusal({
@@ -628,6 +621,7 @@ export async function runMemberImportLive(
       expiryPassed: true,
       payloadApproved: false,
       rpcReached: false,
+      mismatch: explainProductionLivePayloadMismatch(items),
     });
     return {
       ok: false,

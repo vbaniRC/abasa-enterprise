@@ -4,10 +4,20 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { invokeImportMembersBatchLive } from "./persist-members";
+import { suggestColumnMapping } from "./column-mapping";
 import { executeMemberImportLiveRpc } from "./execute";
+import { parseManualResolutionEnvelope } from "./manual-resolution";
+import { parseImportFile } from "./parse";
+import { buildImportRows } from "./pipeline";
+import {
+  invokeImportMembersBatchLive,
+  persistImportMembersBatch,
+} from "./persist-members";
+import { prepareImportRowsForExecute } from "./preflight-recheck";
+import { clearIneligibleImportSelection } from "./selection";
 import {
   evaluateProductionLiveAuthorization,
+  explainProductionLivePayloadMismatch,
   isApprovedProductionLivePayload,
   isClosedDatabaseImportGate,
   isProductionLiveAuthorizationActive,
@@ -640,4 +650,169 @@ test("refusal diagnostics omit secrets, payloads, and untrusted host text", () =
     assert.equal(keys.includes(forbidden), false);
   }
   assert.doesNotMatch(JSON.stringify(record), /Lara|WIZ2|cookie=|Bearer /);
+  const classified = productionLiveRefusalRecord({
+    now: NOW,
+    runId: RUN_ID,
+    deploymentId: "dpl_ABX9QFanYzNetdNLMtyUF4G6p2AP",
+    reason: "PAYLOAD_NOT_APPROVED",
+    trustedHostPassed: true,
+    expiryPassed: true,
+    payloadApproved: false,
+    rpcReached: false,
+    mismatch: "IDENTITY",
+  });
+  assert.equal(classified.mismatch, "IDENTITY");
+  assert.equal(classified.reason, "PAYLOAD_NOT_APPROVED");
+  const hidden = productionLiveRefusalRecord({
+    now: NOW,
+    runId: RUN_ID,
+    deploymentId: "dpl_ABX9QFanYzNetdNLMtyUF4G6p2AP",
+    reason: "PAYLOAD_NOT_APPROVED",
+    trustedHostPassed: true,
+    expiryPassed: true,
+    payloadApproved: false,
+    rpcReached: false,
+    mismatch: "Lara Izmislic",
+  });
+  assert.equal(hidden.mismatch, undefined);
+  assert.doesNotMatch(JSON.stringify(hidden), /Lara|Izmislic/);
+});
+
+test("the approved workbook reaches the live RPC even when the client mapping is wrong", async () => {
+  const buf = readFileSync(join(root, "__fixtures__/wiz2-live-candidates.xlsx"));
+  const sheet = await parseImportFile(buf, "wiz2-live-candidates.xlsx");
+  const built = clearIneligibleImportSelection(
+    buildImportRows(sheet, suggestColumnMapping(sheet.headers), [])
+  );
+  const swapped = built.map((row) => ({
+    ...row,
+    mapped: {
+      ...row.mapped,
+      first_name: row.mapped.last_name,
+      last_name: row.mapped.first_name,
+      external_code: null,
+    },
+  }));
+  const wrongMapping = swapped.map((row) => ({
+    rowNumber: row.rowNumber,
+    payload: {
+      club_id: "club",
+      first_name: row.mapped.first_name ?? "",
+      last_name: row.mapped.last_name ?? "",
+      external_code: row.mapped.external_code,
+      active: true as const,
+      email_disposition: "none" as const,
+      email: null,
+      family_contact_email: null,
+      phone: null,
+      date_of_birth: null,
+      oib: null,
+      gender: null,
+      address: null,
+    },
+  }));
+  assert.equal(isApprovedProductionLivePayload(wrongMapping), false);
+  assert.equal(explainProductionLivePayloadMismatch(wrongMapping), "IDENTITY");
+
+  const envelope = JSON.stringify({
+    version: 1,
+    rows: swapped,
+    decisions: { pairs: {}, clusters: {}, rows: {} },
+    recommendations: {},
+  });
+  const parsed = parseManualResolutionEnvelope(envelope);
+  if (parsed.ok === false) throw new Error(parsed.message);
+  const { preflight, rows } = prepareImportRowsForExecute(parsed.rows, [], {
+    rosterComplete: true,
+  });
+  assert.equal(preflight.ok, true);
+  const plan = persistImportMembersBatch({ clubId: "club", rows, mode: "live" });
+  const items = plan.outcomes
+    .filter((outcome) => outcome.payload != null)
+    .map((outcome) => ({ rowNumber: outcome.rowNumber, payload: outcome.payload! }));
+  assert.equal(isApprovedProductionLivePayload(items), true);
+  assert.equal(explainProductionLivePayloadMismatch(items), null);
+
+  let calls = 0;
+  const live = await executeMemberImportLiveRpc({
+    clubId: "00000000-0000-4000-8000-000000000101",
+    items,
+    runId: RUN_ID,
+    authorizationAccepted: true,
+    rpcClient: {
+      rpc: async () => {
+        calls += 1;
+        return {
+          data: {
+            ok: false,
+            code: "writes_disabled",
+            message: "Database member import writes are disabled.",
+          },
+          error: null,
+        };
+      },
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(live.persisted, false);
+  assert.equal(isClosedDatabaseImportGate(live), true);
+
+  const duplicate = prepareImportRowsForExecute(
+    parsed.rows,
+    [
+      {
+        id: 3,
+        first_name: "Lara",
+        last_name: "Izmislic",
+        email: null,
+        phone: null,
+        date_of_birth: null,
+        oib: null,
+        external_code: "WIZ2-TEST-003",
+      },
+      {
+        id: 4,
+        first_name: "Niko",
+        last_name: "Probic",
+        email: null,
+        phone: null,
+        date_of_birth: null,
+        oib: null,
+        external_code: "WIZ2-TEST-004",
+      },
+    ],
+    { rosterComplete: true }
+  );
+  assert.ok(duplicate.preflight.blockedRows.length >= 2);
+  assert.ok(
+    duplicate.preflight.blockedRows.every((block) => /exact match/i.test(block.reason))
+  );
+
+  const forged = built.map((row) => ({
+    ...row,
+    source: {
+      Prezime: "Horvat",
+      Ime: "Iva",
+      Sifra: "WIZ2-TEST-005",
+    },
+  }));
+  const forgedEnvelope = parseManualResolutionEnvelope(
+    JSON.stringify({
+      version: 1,
+      rows: forged,
+      decisions: { pairs: {}, clusters: {}, rows: {} },
+      recommendations: {},
+    })
+  );
+  if (forgedEnvelope.ok === false) throw new Error(forgedEnvelope.message);
+  const forgedPlan = persistImportMembersBatch({
+    clubId: "club",
+    rows: forgedEnvelope.rows,
+    mode: "live",
+  });
+  const forgedItems = forgedPlan.outcomes
+    .filter((outcome) => outcome.payload != null)
+    .map((outcome) => ({ rowNumber: outcome.rowNumber, payload: outcome.payload! }));
+  assert.equal(isApprovedProductionLivePayload(forgedItems), false);
+  assert.equal(explainProductionLivePayloadMismatch(forgedItems), "IDENTITY");
 });

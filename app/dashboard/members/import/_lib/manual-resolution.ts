@@ -42,6 +42,7 @@ import {
   matchSourceKind,
   matchingRowNumberFromReasons,
 } from "./match-evidence";
+import { applyColumnMapping, suggestColumnMapping } from "./column-mapping";
 import { planParentImport } from "./parents";
 import { isMemberImportRowEligible } from "./selection";
 import { validateOib } from "./oib";
@@ -1769,6 +1770,59 @@ function parseMapped(value: unknown): MappedImportValues | null {
   };
 }
 
+const SOURCE_HEADER_LIMIT = 40;
+const SOURCE_VALUE_LIMIT = 500;
+
+/**
+ * The workbook cells are the import. A client mapping can omit or swap the
+ * member-code and name columns; the server reapplies header detection to the
+ * submitted source cells before any allowlist or RPC decision.
+ * Empty source keeps the client mapping so older payloads still parse.
+ */
+export function realignImportRowFromSource(row: ImportRow): ImportRow {
+  const headers = Object.keys(row.source)
+    .filter((header) => header.trim().length > 0)
+    .slice(0, SOURCE_HEADER_LIMIT);
+  if (headers.length === 0) return row;
+  const mapping = suggestColumnMapping(headers);
+  if (!mapping.first_name && !mapping.last_name && !mapping.external_code) {
+    return row;
+  }
+  const derived = applyColumnMapping(row.source, mapping);
+  const mapped = { ...row.mapped };
+  if (mapping.first_name || mapping.last_name) {
+    mapped.first_name = derived.first_name;
+    mapped.last_name = derived.last_name;
+    mapped.nameParse = derived.nameParse;
+  }
+  if (mapping.external_code) mapped.external_code = derived.external_code;
+  const secondary = [
+    "parent_names_raw",
+    "date_of_birth",
+    "gender",
+    "oib",
+    "phone",
+    "address",
+    "email",
+  ] as const;
+  for (const field of secondary) {
+    if (mapping[field]) mapped[field] = derived[field];
+  }
+  return { ...row, mapped };
+}
+
+function parseSourceCells(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const source: Record<string, string> = {};
+  for (const header of Object.keys(value).slice(0, SOURCE_HEADER_LIMIT)) {
+    if (header.length === 0 || header.length > 80) continue;
+    const raw = value[header];
+    if (typeof raw !== "string" || raw.length > SOURCE_VALUE_LIMIT) continue;
+    source[header] = raw;
+  }
+  return source;
+}
+
 function parseSubmittedRow(value: unknown): ImportRow | null {
   if (!isRecord(value)) return null;
   if (typeof value.rowNumber !== "number" || !Number.isInteger(value.rowNumber)) {
@@ -1789,9 +1843,9 @@ function parseSubmittedRow(value: unknown): ImportRow | null {
     return null;
   }
   const selected = value.selected === true;
-  return {
+  return realignImportRowFromSource({
     rowNumber: value.rowNumber,
-    source: {},
+    source: parseSourceCells(value.source),
     mapped,
     issues: [],
     duplicateClass: "NEW",
@@ -1805,7 +1859,7 @@ function parseSubmittedRow(value: unknown): ImportRow | null {
     },
     schemaUnsupported: [],
     selected,
-  };
+  });
 }
 
 function parseSubmittedRecommendation(

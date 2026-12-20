@@ -283,6 +283,7 @@ export function productionLiveRefusalRecord(input: {
   expiryPassed: boolean;
   payloadApproved: boolean;
   rpcReached: boolean;
+  mismatch?: string | null;
 }): Record<string, string | boolean | null> {
   const reason = REFUSAL_REASONS.has(input.reason)
     ? input.reason
@@ -295,6 +296,7 @@ export function productionLiveRefusalRecord(input: {
     typeof input.runId === "string" && isValidImportRunId(input.runId)
       ? input.runId
       : null;
+  const mismatch = readProductionLivePayloadMismatch(input.mismatch);
   return {
     event: "members_import_live_authorization",
     timestamp: input.now.toISOString(),
@@ -306,6 +308,7 @@ export function productionLiveRefusalRecord(input: {
     expiryPassed: input.expiryPassed,
     payloadApproved: input.payloadApproved,
     rpcReached: input.rpcReached,
+    ...(mismatch ? { mismatch } : {}),
   };
 }
 
@@ -339,4 +342,69 @@ export function isApprovedProductionLivePayload(
       blank(payload.address)
     );
   });
+}
+
+export type ProductionLivePayloadMismatch =
+  | "ROW_COUNT"
+  | "IDENTITY"
+  | "ACTIVE"
+  | "EMAIL_DISPOSITION"
+  | "SECONDARY_FIELD";
+
+const PAYLOAD_MISMATCHES = new Set<ProductionLivePayloadMismatch>([
+  "ROW_COUNT",
+  "IDENTITY",
+  "ACTIVE",
+  "EMAIL_DISPOSITION",
+  "SECONDARY_FIELD",
+]);
+
+/**
+ * Safe allowlist failure class. Field values, names, and codes stay out of logs.
+ * Null means the payload is approved.
+ */
+export function explainProductionLivePayloadMismatch(
+  items: ReadonlyArray<{ payload: ImportMemberPersistPayload }>
+): ProductionLivePayloadMismatch | null {
+  if (isApprovedProductionLivePayload(items)) return null;
+  if (items.length !== APPROVED_PRODUCTION_LIVE_MEMBERS.length) return "ROW_COUNT";
+  const actual = items
+    .map((item) => item.payload)
+    .slice()
+    .sort((a, b) => (a.external_code ?? "").localeCompare(b.external_code ?? ""));
+  for (let index = 0; index < actual.length; index += 1) {
+    const payload = actual[index]!;
+    const approved = APPROVED_PRODUCTION_LIVE_MEMBERS[index];
+    if (
+      !approved ||
+      payload.first_name !== approved.first_name ||
+      payload.last_name !== approved.last_name ||
+      payload.external_code !== approved.external_code
+    ) {
+      return "IDENTITY";
+    }
+    if (payload.active !== true) return "ACTIVE";
+    if (payload.email_disposition !== "none") return "EMAIL_DISPOSITION";
+    if (
+      !blank(payload.email) ||
+      !blank(payload.family_contact_email) ||
+      !blank(payload.phone) ||
+      !blank(payload.date_of_birth) ||
+      !blank(payload.oib) ||
+      !blank(payload.gender) ||
+      !blank(payload.address)
+    ) {
+      return "SECONDARY_FIELD";
+    }
+  }
+  return "IDENTITY";
+}
+
+export function readProductionLivePayloadMismatch(
+  value: string | null | undefined
+): ProductionLivePayloadMismatch | null {
+  if (!value || !PAYLOAD_MISMATCHES.has(value as ProductionLivePayloadMismatch)) {
+    return null;
+  }
+  return value as ProductionLivePayloadMismatch;
 }
