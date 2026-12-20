@@ -347,7 +347,8 @@ export async function runMemberImportDryRun(
  */
 export async function runMemberImportLive(
   selectedRowsJson: string,
-  runId?: string | null
+  runId?: string | null,
+  confirmation?: string | null
 ): Promise<RunMemberImportLiveResult> {
   const access = await getDashboardAccess();
 
@@ -382,6 +383,16 @@ export async function runMemberImportLive(
       runId: resolvedRunId,
       message:
         "Production member import writes are disabled (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+    };
+  }
+
+  if (confirmation?.trim() !== "CONFIRM TEST LIVE IMPORT") {
+    return {
+      ok: false,
+      persisted: false,
+      code: "confirmation_missing",
+      runId: resolvedRunId,
+      message: "Type CONFIRM TEST LIVE IMPORT before a live import. Live RPC was not called.",
     };
   }
 

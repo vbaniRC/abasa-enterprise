@@ -77,10 +77,20 @@ describe("Import 1.4 security contracts", () => {
     assert.match(wizard, /persisted/);
     assert.doesNotMatch(wizard, /executeMemberImportDryRun/);
     const call = wizard.indexOf("await runMemberImportTestLive(");
-    const gate = wizard.indexOf("if (!testLiveWritesEnabled)");
+    const gate = wizard.indexOf("if (!liveWritesEnabled)");
     assert.ok(call > gate && gate !== -1);
     assert.match(wizard, /testLiveWritesEnabled = false/);
     assert.doesNotMatch(wizard, /testLiveWritesEnabled=\{true\}/);
-    assert.doesNotMatch(wizard, /await runMemberImportLive\(/);
+    assert.match(
+      wizard,
+      /IMPORT_PRODUCTION_WRITES_ENABLED\s*\?\s*await runMemberImportLive\(/
+    );
+    assert.doesNotMatch(wizard, /IMPORT_PRODUCTION_WRITES_ENABLED = true/);
+    const live = read(`${root}/_lib/import-actions.ts`);
+    const liveFn = live.slice(live.indexOf("export async function runMemberImportLive"));
+    const gateReturn = liveFn.indexOf("IMPORT_PRODUCTION_WRITES_ENABLED=false");
+    const confirmation = liveFn.indexOf("CONFIRM TEST LIVE IMPORT");
+    const rpc = liveFn.indexOf("rpcClient.rpc");
+    assert.ok(gateReturn !== -1 && confirmation > gateReturn && rpc > confirmation);
   });
 });

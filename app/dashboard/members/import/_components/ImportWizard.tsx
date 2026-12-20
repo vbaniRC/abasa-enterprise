@@ -20,6 +20,7 @@ import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/Im
 import {
   loadImportExistingMembers,
   runMemberImportDryRun,
+  runMemberImportLive,
   runMemberImportTestLive,
 } from "@/app/dashboard/members/import/_lib/import-actions";
 import {
@@ -28,6 +29,7 @@ import {
   interpretLiveImportResponse,
   type LiveImportPresentation,
 } from "@/app/dashboard/members/import/_lib/live-import-ui";
+import { IMPORT_PRODUCTION_WRITES_ENABLED } from "@/app/dashboard/members/import/_lib/types";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
 import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
@@ -388,7 +390,9 @@ export function ImportWizard({
 
   async function handleLiveImport() {
     if (confirmClose) return;
-    if (!testLiveWritesEnabled) {
+    const liveWritesEnabled =
+      IMPORT_PRODUCTION_WRITES_ENABLED || testLiveWritesEnabled;
+    if (!liveWritesEnabled) {
       setError(
         "TEST-ONLY live import is unavailable for this environment. The import action was not called."
       );
@@ -405,7 +409,7 @@ export function ImportWizard({
     const sanitized = clearIneligibleImportSelection(rows);
     const payload = importRequestJson(sanitized);
     const decision = decideLiveSubmit({
-      writesEnabled: testLiveWritesEnabled,
+      writesEnabled: liveWritesEnabled,
       inFlight: confirmLockRef.current || busy,
       runId: livePayloadRef.current === payload ? liveRunIdRef.current : null,
       createRunId: createLiveRunId,
@@ -424,11 +428,17 @@ export function ImportWizard({
     setError(null);
     try {
       if (sanitized !== rows) setRows(sanitized);
-      const response = await runMemberImportTestLive(
-        payload,
-        testLiveConfirmation.trim(),
-        decision.runId
-      );
+      const response = IMPORT_PRODUCTION_WRITES_ENABLED
+        ? await runMemberImportLive(
+            payload,
+            decision.runId,
+            testLiveConfirmation.trim()
+          )
+        : await runMemberImportTestLive(
+            payload,
+            testLiveConfirmation.trim(),
+            decision.runId
+          );
       const presentation = interpretLiveImportResponse(
         response,
         decision.runId
@@ -704,7 +714,9 @@ export function ImportWizard({
           onBack={() => setStep("review")}
           hideActions
           clubName={clubName}
-          testLiveWritesEnabled={testLiveWritesEnabled}
+          testLiveWritesEnabled={
+            IMPORT_PRODUCTION_WRITES_ENABLED || testLiveWritesEnabled
+          }
           testLiveConfirmation={testLiveConfirmation}
           onTestLiveConfirmationChange={setTestLiveConfirmation}
           onTestLiveImport={() => {

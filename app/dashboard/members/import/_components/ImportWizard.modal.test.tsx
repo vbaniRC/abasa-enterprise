@@ -32,7 +32,10 @@ async function runMemberImportTestLive() {
     message: "BLOCKED: the database import write gate is disabled.",
   };
 }
-module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportTestLive };
+async function runMemberImportLive() {
+  throw new Error("Production live import must not be called while writes are disabled.");
+}
+module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportTestLive, runMemberImportLive };
 `
 );
 
@@ -123,11 +126,15 @@ describe("import wizard modal", () => {
       "utf8"
     );
     const call = source.indexOf("await runMemberImportTestLive(");
-    const gate = source.indexOf("if (!testLiveWritesEnabled)");
+    const gate = source.indexOf("if (!liveWritesEnabled)");
     assert.ok(call > gate && gate !== -1);
     assert.match(source, /testLiveWritesEnabled = false/);
     assert.doesNotMatch(source, /testLiveWritesEnabled=\{true\}/);
-    assert.doesNotMatch(source, /await runMemberImportLive\(/);
+    assert.match(
+      source,
+      /IMPORT_PRODUCTION_WRITES_ENABLED\s*\?\s*await runMemberImportLive\(/
+    );
+    assert.doesNotMatch(source, /IMPORT_PRODUCTION_WRITES_ENABLED = true/);
     assert.doesNotMatch(source, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
     assert.match(source, /runMemberImportDryRun/);
     assert.doesNotMatch(
