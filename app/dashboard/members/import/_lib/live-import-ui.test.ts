@@ -57,6 +57,19 @@ describe("live import wizard interpretation", () => {
     assert.match(result.message, /not imported again/);
   });
 
+  it("keeps a manual-decision refusal off the exact-match result", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "preflight_blocked",
+      message:
+        "Live import was refused because one or more rows still need a manual decision. No member was imported.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "failed");
+    assert.doesNotMatch(result.message, /exact match|not imported again/);
+  });
+
   it("classifies an existing member as a duplicate", () => {
     const result = interpretLiveImportResponse({
       ok: false,

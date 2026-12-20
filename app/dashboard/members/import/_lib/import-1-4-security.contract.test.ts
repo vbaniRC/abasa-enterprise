@@ -87,6 +87,9 @@ describe("Import 1.4 security contracts", () => {
     );
     assert.doesNotMatch(wizard, /IMPORT_PRODUCTION_WRITES_ENABLED = true/);
     const live = read(`${root}/_lib/import-actions.ts`);
+    assert.match(live, /function liveCollisionRefusal/);
+    assert.match(live, /\/exact match\/i\.test\(block\.reason\)/);
+    assert.match(live, /MANUAL_DECISION_REFUSAL/);
     const liveFn = live.slice(live.indexOf("export async function runMemberImportLive"));
     const gateReturn = liveFn.indexOf("IMPORT_PRODUCTION_WRITES_ENABLED=false");
     const confirmation = liveFn.indexOf("CONFIRM TEST LIVE IMPORT");

@@ -89,6 +89,21 @@ function isPostImportCollisionBlockReason(reason: string): boolean {
 /** Safe client text. The raw preflight reason stays on the server. */
 const DUPLICATE_LIVE_REFUSAL =
   "An exact match already exists for this member. It was not imported again.";
+const MANUAL_DECISION_REFUSAL =
+  "Live import was refused because one or more rows still need a manual decision. No member was imported.";
+
+function liveCollisionRefusal(blockedRows: Array<{ reason: string }>): {
+  code: "duplicate" | "preflight_blocked";
+  message: string;
+} {
+  const exactMatchOnly =
+    blockedRows.length > 0 &&
+    blockedRows.every((block) => /exact match/i.test(block.reason));
+  if (exactMatchOnly) {
+    return { code: "duplicate", message: DUPLICATE_LIVE_REFUSAL };
+  }
+  return { code: "preflight_blocked", message: MANUAL_DECISION_REFUSAL };
+}
 
 type ExistingMemberRow = {
   id: number;
@@ -521,12 +536,13 @@ export async function runMemberImportLive(
 
   if (preflight.blockedRows.length > 0) {
     if (!isClientRetry) {
+      const refusal = liveCollisionRefusal(preflight.blockedRows);
       return {
         ok: false,
         persisted: false,
-        code: "duplicate",
+        code: refusal.code,
         runId: resolvedRunId,
-        message: DUPLICATE_LIVE_REFUSAL,
+        message: refusal.message,
       };
     }
     // Post-import collision classes (exact / soft duplicate / review / no
@@ -736,11 +752,12 @@ async function performMemberImportLive(
 
   if (preflight.blockedRows.length > 0) {
     if (!isClientRetry) {
+      const refusal = liveCollisionRefusal(preflight.blockedRows);
       return {
         ok: false,
         persisted: false,
-        code: "duplicate",
-        message: DUPLICATE_LIVE_REFUSAL,
+        code: refusal.code,
+        message: refusal.message,
       };
     }
     // Post-import collision classes (exact / soft duplicate / review / no
