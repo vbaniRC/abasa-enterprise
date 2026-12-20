@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { ModuleAlert, ModuleChip } from "@/app/dashboard/_components/ModuleShell";
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
@@ -10,6 +11,7 @@ import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportW
 import {
   isProductionLiveAuthorizationActive,
   readProductionLiveAuthorizationEnv,
+  readTrustedRequestHost,
 } from "@/app/dashboard/members/import/_lib/production-live-authorization";
 import {
   isTestOnlyApplicationGateEnabled,
@@ -28,7 +30,9 @@ export default async function MembersImportPage() {
     readTestLiveImportServerEnv(process.env)
   );
   const productionLiveAuthorized = isProductionLiveAuthorizationActive(
-    readProductionLiveAuthorizationEnv(process.env)
+    readProductionLiveAuthorizationEnv(process.env),
+    new Date(),
+    readTrustedRequestHost(headers())
   );
   const directory = await getMembers({
     page: 1,
