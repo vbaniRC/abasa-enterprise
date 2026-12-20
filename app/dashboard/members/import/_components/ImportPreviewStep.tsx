@@ -32,6 +32,9 @@ type ImportPreviewStepProps = {
    * stays hidden (no dynamic import of missing `duplicate-report` module).
    */
   onDownloadDuplicateReport?: () => void;
+  hideActions?: boolean;
+  fileName?: string | null;
+  blockReason?: string | null;
 };
 
 const FILTERS: Array<{ id: PreviewFilter; label: string }> = [
@@ -114,6 +117,9 @@ export function ImportPreviewStep({
   onContinue,
   onBack,
   onDownloadDuplicateReport,
+  hideActions = false,
+  fileName = null,
+  blockReason = null,
 }: ImportPreviewStepProps) {
   const visible = rows.filter((row) => rowMatchesFilter(row, filter));
   const selectedCount = rows.filter((row) => row.selected).length;
@@ -136,12 +142,17 @@ export function ImportPreviewStep({
           Preview &amp; select
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Review validation, duplicates, and parent plans. OIB values are masked.
-          Valid New candidates are selected by default for member-only dry-run,
-          including rows that still need parent review later. Duplicate and
-          invalid rows stay excluded — expand match details before deciding.
+          These are the rows from{" "}
+          <span className="font-semibold text-heading">
+            {fileName || "the uploaded file"}
+          </span>
+          , using the columns you confirmed. OIB values are masked. Valid New candidates are selected by default. Duplicate and invalid rows stay excluded.
         </p>
       </div>
+
+      {blockReason ? (
+        <ModuleAlert tone="warning">{blockReason}</ModuleAlert>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ModuleChip>
@@ -244,6 +255,9 @@ export function ImportPreviewStep({
                 Name
               </th>
               <th className={ui.th} scope="col">
+                Code
+              </th>
+              <th className={ui.th} scope="col">
                 DOB
               </th>
               <th className={ui.th} scope="col">
@@ -266,7 +280,7 @@ export function ImportPreviewStep({
           <tbody>
             {visible.length === 0 ? (
               <tr className={ui.tr}>
-                <td className={ui.td} colSpan={9}>
+                <td className={ui.td} colSpan={10}>
                   No rows match this filter.
                 </td>
               </tr>
@@ -299,12 +313,31 @@ export function ImportPreviewStep({
                     </td>
                     <td className={ui.td}>{row.rowNumber}</td>
                     <td className={ui.td}>{name || "—"}</td>
+                    <td className={ui.td}>{row.mapped.external_code ?? "—"}</td>
                     <td className={ui.td}>{row.mapped.date_of_birth ?? "—"}</td>
                     <td className={ui.td}>{maskOib(row.mapped.oib)}</td>
                     <td className={ui.td}>{maskEmail(row.mapped.email)}</td>
                     <td className={`${ui.td} min-w-[10rem]`}>
                       <div className="flex flex-col gap-1">
                         <span>{statusLabel(row)}</span>
+                        {row.issues
+                          .filter(
+                            (issue) =>
+                              issue.severity === "error" ||
+                              issue.severity === "warning"
+                          )
+                          .map((issue) => (
+                            <p
+                              key={issue.code}
+                              className={
+                                issue.severity === "error"
+                                  ? "text-sm text-danger"
+                                  : "text-sm text-warning"
+                              }
+                            >
+                              {issue.message}
+                            </p>
+                          ))}
                         {showEvidence ? (
                           <DuplicateEvidencePanel
                             row={row}
@@ -323,6 +356,7 @@ export function ImportPreviewStep({
         </table>
       </div>
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <button type="button" className={ui.btnSecondary} onClick={onBack}>
           Back
@@ -336,6 +370,7 @@ export function ImportPreviewStep({
           Continue with {selectedCount} selected
         </button>
       </div>
+      )}
     </div>
   );
 }

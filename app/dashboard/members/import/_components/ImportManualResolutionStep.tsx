@@ -71,6 +71,7 @@ type ImportManualResolutionStepProps = {
   onUndoBulk: () => void;
   onContinue: () => void;
   onBack: () => void;
+  hideActions?: boolean;
 };
 
 function displayName(row: ImportRow): string {
@@ -95,6 +96,7 @@ export function ImportManualResolutionStep({
   onUndoBulk,
   onContinue,
   onBack,
+  hideActions = false,
 }: ImportManualResolutionStepProps) {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("included");
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -563,6 +565,7 @@ export function ImportManualResolutionStep({
         </div>
       </section>
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <button type="button" className={ui.btnSecondary} onClick={onBack}>
           Back
@@ -576,6 +579,7 @@ export function ImportManualResolutionStep({
           Continue to confirm ({assessment.counts.finalMemberCandidateCount})
         </button>
       </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import clsx from "clsx";
 
 import { ModuleAlert, ModuleInset, ui } from "@/app/dashboard/_components/ModuleShell";
 import {
@@ -12,6 +13,43 @@ import type {
   ParsedImportSheet,
 } from "@/app/dashboard/members/import/_lib/types";
 
+function isCombinedSurnameFirstHeader(header: string): boolean {
+  const norm = header
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+  return norm === "prezime i ime" || norm.startsWith("prezime i ime ");
+}
+
+/** Same source column on two targets, except a surname-first name column. */
+export function columnMappingConflicts(
+  mapping: ColumnMapping
+): Map<ImportTargetField, string> {
+  const owners = new Map<string, ImportTargetField[]>();
+  for (const [field, header] of Object.entries(mapping) as Array<
+    [ImportTargetField, string | null | undefined]
+  >) {
+    if (!header) continue;
+    const list = owners.get(header) ?? [];
+    list.push(field);
+    owners.set(header, list);
+  }
+  const conflicts = new Map<ImportTargetField, string>();
+  for (const [header, fields] of Array.from(owners.entries())) {
+    if (fields.length < 2) continue;
+    const sharedName =
+      fields.length === 2 &&
+      fields.includes("last_name") &&
+      fields.includes("first_name") &&
+      isCombinedSurnameFirstHeader(header);
+    if (sharedName) continue;
+    for (const field of fields) conflicts.set(field, header);
+  }
+  return conflicts;
+}
+
 type ImportMappingStepProps = {
   sheet: ParsedImportSheet;
   mapping: ColumnMapping;
@@ -19,6 +57,7 @@ type ImportMappingStepProps = {
   onContinue: () => void;
   onBack: () => void;
   busy?: boolean;
+  hideActions?: boolean;
 };
 
 export function ImportMappingStep({
@@ -28,19 +67,10 @@ export function ImportMappingStep({
   onContinue,
   onBack,
   busy = false,
+  hideActions = false,
 }: ImportMappingStepProps) {
   const formId = useId();
   const fields = importTargetFieldLabels().filter((item) => item.field !== "skip");
-
-  function isCombinedSurnameFirstHeader(header: string): boolean {
-    const norm = header
-      .trim()
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ");
-    return norm === "prezime i ime" || norm.startsWith("prezime i ime ");
-  }
 
   function setField(field: ImportTargetField, header: string) {
     const value = header === "" ? null : header;
@@ -67,6 +97,8 @@ export function ImportMappingStep({
   }
 
   const hasNameMapping = Boolean(mapping.last_name || mapping.first_name);
+  const conflicts = columnMappingConflicts(mapping);
+  const conflictHeaders = Array.from(new Set(conflicts.values()));
 
   return (
     <div className="flex flex-col gap-5">
@@ -95,28 +127,49 @@ export function ImportMappingStep({
         </p>
       </ModuleInset>
 
+      {conflictHeaders.length > 0 ? (
+        <ModuleAlert tone="warning">
+          Each column can only be used once.{" "}
+          {conflictHeaders.join(", ")}{" "}
+          {conflictHeaders.length === 1 ? "is" : "are"} matched more than once.
+        </ModuleAlert>
+      ) : null}
+
       <form
         id={formId}
-        className="grid gap-4 sm:grid-cols-2"
+        className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
-          onContinue();
+          if (hasNameMapping && conflicts.size === 0) onContinue();
         }}
       >
         {fields.map(({ field, label }) => {
           const selectId = `${formId}-${field}`;
+          const conflicted = conflicts.has(field);
           return (
-            <div key={field}>
-              <label htmlFor={selectId} className={ui.label}>
+            <div
+              key={field}
+              className={clsx(
+                "flex items-center gap-3 rounded-2xl border bg-panel-inset px-4",
+                conflicted
+                  ? "border-warning ring-2 ring-warning/70"
+                  : "border-panel"
+              )}
+            >
+              <label
+                htmlFor={selectId}
+                className={`${ui.label} m-0 w-[9.5rem] shrink-0 text-content-faint`}
+              >
                 {label}
               </label>
               <select
                 id={selectId}
-                className={ui.input}
+                className={`${ui.input} !mt-0 min-w-0 flex-1 !border-0 !bg-transparent !px-0`}
                 value={mapping[field] ?? ""}
+                aria-invalid={conflicted}
                 onChange={(event) => setField(field, event.target.value)}
               >
-                <option value="">— Not mapped —</option>
+                <option value="">Choose column</option>
                 {sheet.headers.map((header) => (
                   <option key={`${field}-${header}`} value={header}>
                     {header}
@@ -134,6 +187,7 @@ export function ImportMappingStep({
         </ModuleAlert>
       ) : null}
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <button
           type="button"
@@ -147,11 +201,17 @@ export function ImportMappingStep({
           type="submit"
           form={formId}
           className={ui.btnPrimary}
-          disabled={busy || !hasNameMapping || sheet.rowCount === 0}
+          disabled={
+            busy ||
+            !hasNameMapping ||
+            sheet.rowCount === 0 ||
+            conflicts.size > 0
+          }
         >
           {busy ? "Checking duplicates…" : "Continue to preview"}
         </button>
       </div>
+      )}
     </div>
   );
 }

@@ -39,8 +39,8 @@ import {
 } from "./types";
 
 /**
- * Structured future live path: build RPC args + invoke via user session.
- * While the write gate is false this always refuses and never calls RPC.
+ * Structured live path: build RPC args + invoke via user session.
+ * Refuses unless the caller already accepted the server time-limited authorization.
  *
  * Callers (import-actions) must pass createMembersAuthClient()-backed rpc
  * client when enablement is approved — never service_role.
@@ -53,8 +53,10 @@ export async function executeMemberImportLiveRpc(params: {
   }>;
   runId?: string;
   rpcClient?: ImportMembersBatchRpcClient | null;
+  /** Passed through only after the server authorization check. */
+  authorizationAccepted?: boolean;
 }): Promise<ImportMembersBatchLiveResult> {
-  if (!IMPORT_PRODUCTION_WRITES_ENABLED) {
+  if (params.authorizationAccepted !== true) {
     return {
       ok: false,
       persisted: false,
@@ -73,6 +75,7 @@ export async function executeMemberImportLiveRpc(params: {
   return invokeImportMembersBatchLive({
     args,
     rpcClient: params.rpcClient ?? null,
+    authorizationAccepted: true,
   });
 }
 

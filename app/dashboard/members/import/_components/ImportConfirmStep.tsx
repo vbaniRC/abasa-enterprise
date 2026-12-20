@@ -23,6 +23,18 @@ type ImportConfirmStepProps = {
   busy?: boolean;
   onConfirm: () => void;
   onBack: () => void;
+  hideActions?: boolean;
+  clubName?: string | null;
+  /**
+   * Server-computed auxiliary gate. The default is closed. A client cannot
+   * turn the production write constant on from here.
+   */
+  testLiveWritesEnabled?: boolean;
+  testLiveConfirmation?: string;
+  onTestLiveConfirmationChange?: (value: string) => void;
+  onTestLiveImport?: () => void;
+  /** True while the close confirmation is open. Live import must not start. */
+  actionsLocked?: boolean;
 };
 
 export function ImportConfirmStep({
@@ -35,28 +47,119 @@ export function ImportConfirmStep({
   busy = false,
   onConfirm,
   onBack,
+  hideActions = false,
+  clubName = null,
+  testLiveWritesEnabled = false,
+  testLiveConfirmation = "",
+  onTestLiveConfirmationChange,
+  onTestLiveImport,
+  actionsLocked = false,
 }: ImportConfirmStepProps) {
-  // Gate is a module constant (`false`). Read via Boolean so TypeScript does
-  // not collapse the comparison while still blocking any client override path.
-  const liveImportAvailable = Boolean(IMPORT_PRODUCTION_WRITES_ENABLED);
+  // Production writes stay behind IMPORT_PRODUCTION_WRITES_ENABLED.
+  void IMPORT_PRODUCTION_WRITES_ENABLED;
+  const phraseAccepted = testLiveConfirmation.trim() === "CONFIRM TEST LIVE IMPORT";
+  const testLiveReady =
+    phraseAccepted &&
+    !busy &&
+    !actionsLocked &&
+    !confirmBlocked &&
+    selectedCount > 0;
+  const liveDisabledReason = !testLiveWritesEnabled
+    ? "TEST-ONLY live import is unavailable for this environment. The confirmation field stays hidden until this server authorises the auxiliary deployment. This button does not call the import RPC."
+    : confirmBlocked || selectedCount === 0
+      ? "Live import stays off until admitted members are ready. This button does not call the import RPC."
+      : !phraseAccepted
+        ? "The button stays off until you type CONFIRM TEST LIVE IMPORT exactly. Nothing is submitted automatically."
+        : null;
+  const confirmationField = testLiveWritesEnabled ? (
+    <label className="block w-full text-sm text-content">
+      <span className="font-semibold text-heading">TEST-ONLY LIVE IMPORT</span>
+      <span className="mt-1 block text-content-muted">
+        Type CONFIRM TEST LIVE IMPORT to confirm this one submission. The
+        database write gate is checked by the server after submission. This
+        field does not open it.
+      </span>
+      <input
+        className={`${ui.input} mt-2`}
+        value={testLiveConfirmation}
+        onChange={(event) =>
+          onTestLiveConfirmationChange?.(event.target.value)
+        }
+        autoComplete="off"
+        aria-label="Type CONFIRM TEST LIVE IMPORT"
+        placeholder="CONFIRM TEST LIVE IMPORT"
+      />
+    </label>
+  ) : null;
+  const liveButton = (
+    <button
+      type="button"
+      className={ui.btnSecondary}
+      disabled={!testLiveWritesEnabled || !testLiveReady}
+      aria-disabled={!testLiveWritesEnabled || !testLiveReady}
+      title={
+        testLiveWritesEnabled
+          ? "Submit this TEST-ONLY import once"
+          : "TEST-ONLY live import is unavailable"
+      }
+      onClick={testLiveWritesEnabled && testLiveReady ? onTestLiveImport : undefined}
+    >
+      {testLiveWritesEnabled
+        ? busy
+          ? "Importing…"
+          : "TEST-ONLY LIVE IMPORT"
+        : "Live import (unavailable)"}
+    </button>
+  );
 
   return (
     <div className="flex flex-col gap-5">
       <div>
         <p className={ui.kicker}>Step 5</p>
-        <h3 className="mt-2 text-xl font-semibold text-heading">Confirm dry-run</h3>
+        <h3 className="mt-2 text-xl font-semibold text-heading">
+          Confirm dry-run
+        </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
-          Review the selection, then run a simulated dry-run. Import never starts
-          automatically — you must confirm explicitly.
+          {testLiveWritesEnabled
+            ? "Review the selection, then run a simulated dry-run. TEST-ONLY LIVE IMPORT is a separate button and does not run from this confirmation."
+            : "Review the selection, then run a simulated dry-run. Import never starts automatically — you must confirm explicitly."}
         </p>
       </div>
 
-      <ModuleAlert tone="warning">
-        <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
-        {" — "}
-        Production writes are disabled. This confirms a simulated run only. Live
-        import is unavailable while writes remain gated.
-      </ModuleAlert>
+      <ModuleInset>
+        <p className="text-sm leading-6 text-content">
+          Target club:{" "}
+          <span className="font-semibold text-heading">
+            {clubName?.trim() || "Club name is not available for this session."}
+          </span>
+        </p>
+        <p className="mt-2 text-sm leading-6 text-content-muted">
+          Members to import: {counts.finalMemberCandidateCount}. Members skipped:{" "}
+          {counts.excludedDuplicateRows + counts.excludedNonMemberRows}. Members
+          requiring attention: {counts.needsManualReview + counts.invalid}.
+        </p>
+        <p className="mt-2 text-sm leading-6 text-content-muted">
+          {testLiveWritesEnabled
+            ? "The confirmation field is beside the TEST-ONLY LIVE IMPORT button. A repeated submission uses the same import run."
+            : "TEST-ONLY live import is unavailable for this environment. This control does not call the import RPC."}
+        </p>
+      </ModuleInset>
+
+      {testLiveWritesEnabled ? (
+        <ModuleAlert tone="warning">
+          TEST-ONLY LIVE IMPORT sends the admitted rows to the existing auxiliary
+          action. It still requires the server checks and does not start
+          automatically.
+        </ModuleAlert>
+      ) : (
+        <ModuleAlert tone="warning">
+          <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
+          {" — "}
+          Production writes are disabled. This confirms a simulated run only. The
+          TEST-ONLY button stays off until this server authorises the auxiliary
+          deployment.
+        </ModuleAlert>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <ModuleChip>
@@ -143,10 +246,10 @@ export function ImportConfirmStep({
         <p className="text-sm leading-6 text-content-muted">
           Would create members is the admitted member payload: pre-resolution
           New candidates that stay included, plus resolved duplicate keepers.
-          Excluded non-members and losing duplicate rows are not in that count.
-          Confirming runs <span className="text-heading">executeMemberImportDryRun</span>{" "}
-          only. No members, parents, Auth users, or invitations are created.
-          Update-existing remains unavailable in this milestone.
+          Excluded non-members and losing duplicate rows are not in that count.{" "}
+          {testLiveWritesEnabled
+            ? "Confirming runs the dry-run only. TEST-ONLY LIVE IMPORT is the separate button and does not start from this confirmation. Update-existing remains unavailable."
+            : "Confirming runs executeMemberImportDryRun only. No members, parents, Auth users, or invitations are created. Update-existing remains unavailable in this milestone."}
         </p>
         {summary.parentReviewRows > 0 ? (
           <p className="mt-3 text-sm leading-6 text-content-muted">
@@ -161,6 +264,20 @@ export function ImportConfirmStep({
         ) : null}
       </ModuleInset>
 
+      {hideActions ? (
+        <div className="flex flex-col items-start gap-3">
+          {confirmationField}
+          {liveDisabledReason ? (
+            <p className="text-sm leading-6 text-content-muted">{liveDisabledReason}</p>
+          ) : null}
+          {liveButton}
+        </div>
+      ) : (
+      <div className="flex flex-col gap-3">
+        {confirmationField}
+        {liveDisabledReason ? (
+          <p className="text-sm leading-6 text-content-muted">{liveDisabledReason}</p>
+        ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <button
           type="button"
@@ -171,19 +288,12 @@ export function ImportConfirmStep({
           Back
         </button>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            className={ui.btnSecondary}
-            disabled
-            aria-disabled="true"
-            title={
-              liveImportAvailable
-                ? undefined
-                : "Live import unavailable while production writes are gated"
-            }
-          >
-            Live import (unavailable)
-          </button>
+          {liveButton}
+          <p className="text-sm leading-6 text-content-muted">
+            {testLiveWritesEnabled
+              ? "One submission. A retry keeps the same import run."
+              : "This control does not call the import RPC."}
+          </p>
           <button
             type="button"
             className={ui.btnPrimary}
@@ -197,6 +307,8 @@ export function ImportConfirmStep({
           </button>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }

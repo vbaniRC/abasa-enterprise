@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { DocumentArrowUpIcon } from "@heroicons/react/24/outline";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -8,22 +8,23 @@ import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
 type ImportUploadStepProps = {
   busy?: boolean;
   error?: string | null;
+  fileName?: string | null;
   onFileSelected: (file: File) => void;
 };
 
 export function ImportUploadStep({
   busy = false,
   error = null,
+  fileName: fileNameProp = null,
   onFileSelected,
 }: ImportUploadStepProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const fileName = fileNameProp;
 
   function handleChange(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file) return;
-    setFileName(file.name);
     onFileSelected(file);
     // Allow re-selecting the same file after a failed parse.
     if (inputRef.current) {
@@ -42,7 +43,14 @@ export function ImportUploadStep({
         </p>
       </div>
 
-      <div className="rounded-3xl border border-dashed border-panel-strong bg-panel-inset p-8 text-center">
+      <div
+        className="rounded-3xl border border-dashed border-panel-strong bg-panel-inset p-8 text-center"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (!busy) handleChange(event.dataTransfer.files);
+        }}
+      >
         <DocumentArrowUpIcon
           className="mx-auto h-10 w-10 text-accent-strong"
           aria-hidden="true"

@@ -4,12 +4,13 @@ import Link from "next/link";
 
 import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import { sanitizeImportClientMessage } from "@/app/dashboard/members/import/_lib/import-error-text";
+import type { LiveImportPresentation } from "@/app/dashboard/members/import/_lib/live-import-ui";
 import type { ImportExecutionResult } from "@/app/dashboard/members/import/_lib/types";
 
 type RowStatus = ImportExecutionResult["rowResults"][number]["status"];
 
 type ImportResultStepProps = {
-  result: ImportExecutionResult;
+  result: ImportExecutionResult | null;
   onStartOver: () => void;
   /** Returns to manual resolution without clearing wizard-session decisions. */
   onBackToResolution?: () => void;
@@ -17,6 +18,14 @@ type ImportResultStepProps = {
    * Agent 5 / download wiring: when omitted, the execution report control stays hidden.
    */
   onDownloadExecutionReport?: () => void;
+  hideActions?: boolean;
+  liveOutcome?: LiveImportPresentation | null;
+  onRetryLiveImport?: () => void;
+  /**
+   * Returns to confirmation after a simulated dry-run.
+   * Does not submit an import.
+   */
+  onReturnToConfirmation?: () => void;
 };
 
 /**
@@ -50,13 +59,58 @@ export function ImportResultStep({
   onStartOver,
   onBackToResolution,
   onDownloadExecutionReport,
+  hideActions = false,
+  liveOutcome = null,
+  onRetryLiveImport,
+  onReturnToConfirmation,
 }: ImportResultStepProps) {
+  if (liveOutcome) {
+    const success = liveOutcome.kind === "persisted";
+    const label = {
+      persisted: "Successfully imported",
+      rejected: "Authorisation rejected",
+      closed_gate: "Live import unavailable",
+      duplicate: "Duplicate",
+      failed: "Failed",
+      unknown: "Unknown outcome",
+    }[liveOutcome.kind];
+    return (
+      <div className="flex flex-col gap-5">
+        <div>
+          <p className={ui.kicker}>Step 6</p>
+          <h3 className="mt-2 text-xl font-semibold text-heading">{label}</h3>
+        </div>
+        <ModuleAlert tone={success ? "success" : "danger"}>
+          {success
+            ? "The server confirmed persistence."
+            : "This is not a successful import."}{" "}
+          {liveOutcome.message}
+        </ModuleAlert>
+        {liveOutcome.runId ? (
+          <p className="text-sm leading-6 text-content-muted">
+            Import run {liveOutcome.runId}
+          </p>
+        ) : null}
+        {liveOutcome.kind === "unknown" && onRetryLiveImport ? (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onRetryLiveImport}
+          >
+            Check the same import again
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (!result) return null;
   const simulated = result.persisted !== true;
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className={ui.kicker}>Step 5</p>
+        <p className={ui.kicker}>Step 6</p>
         <h3 className="mt-2 text-xl font-semibold text-heading">
           {simulated ? "Simulated dry-run result" : "Import result"}
         </h3>
@@ -81,6 +135,22 @@ export function ImportResultStep({
           Unexpected persisted=true — production writes must stay disabled.
         </ModuleAlert>
       )}
+
+      {simulated && onReturnToConfirmation ? (
+        <div className="flex flex-col items-start gap-2">
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onReturnToConfirmation}
+          >
+            Return to confirmation
+          </button>
+          <p className="text-sm leading-6 text-content-muted">
+            Selected rows and decisions stay in this session. Nothing is
+            submitted from this result.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ModuleChip>
@@ -150,6 +220,7 @@ export function ImportResultStep({
         </table>
       </div>
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row">
           {onBackToResolution ? (
@@ -169,6 +240,7 @@ export function ImportResultStep({
           Back to members
         </Link>
       </div>
+      )}
     </div>
   );
 }

@@ -236,8 +236,12 @@ pass("confirm shows exact counts, DRY-RUN badge, and gated live import", () => {
   assert.match(confirm, /ui\.btnPrimary/);
   // Live control must stay disabled — no client override path.
   assert.match(confirm, /disabled/);
-  assert.match(confirm, /liveImportAvailable/);
+  assert.match(confirm, /testLiveWritesEnabled = false/);
+  assert.match(confirm, /!testLiveWritesEnabled/);
+  assert.match(confirm, /onTestLiveImport/);
   assert.doesNotMatch(confirm, /onLiveImport/);
+  assert.doesNotMatch(confirm, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
+  assert.match(confirm, /Live import \(unavailable\)/);
 });
 
 pass("result shows simulated labeling and never IMPORTED when not persisted", () => {
@@ -316,7 +320,7 @@ pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execu
 
 pass("members page exposes tiny Import Members CTA", () => {
   assert.match(membersPage, /href="\/dashboard\/members\/import"/);
-  assert.match(membersPage, /Import Members/);
+  assert.match(membersPage, /Import Excel/);
   assert.match(membersPage, /ui\.btnSecondary/);
 });
 

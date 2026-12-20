@@ -150,7 +150,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
             <p className="mt-1">Single-club member directory</p>
           </ModuleChip>
           <Link href="/dashboard/members/import" className={ui.btnSecondary}>
-            Import Members
+            Import Excel
           </Link>
           <Link href="/dashboard/members/add" className={ui.btnPrimary}>
             <PlusIcon className="h-5 w-5" />
