@@ -14,6 +14,10 @@ import {
   executeMemberImport,
   executeMemberImportLiveRpc,
 } from "./execute";
+import {
+  readGeneralMemberImportMode,
+  resolveMemberImportLiveGate,
+} from "./general-member-import";
 import { sanitizeImportClientMessage } from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
@@ -334,6 +338,7 @@ export async function runMemberImportDryRun(
     rows: recheckedRows,
     mode: "dry_run",
   });
+  result.canonicalFingerprint = envelope.fingerprint;
 
   // Surface preflight eligibility in the dry-run message (never persists).
   result.message = [
@@ -432,8 +437,32 @@ export async function runMemberImportLive(
     new Date(),
     headers()
   );
-  const productionAuthorization = productionDecision.active;
-  if (!productionAuthorization) {
+  const liveGate = resolveMemberImportLiveGate({
+    general: readGeneralMemberImportMode(process.env),
+    trustedHostPassed: productionDecision.trustedHostPassed,
+    environmentMatched: productionDecision.environmentMatched,
+    legacyActive: productionDecision.active,
+  });
+  const generalAuthorization = liveGate === "general";
+  if (liveGate === "emergency_stop") {
+    logLiveAuthorizationRefusal({
+      reason: "AUTHORIZATION_DISABLED",
+      runId: resolvedRunId,
+      trustedHostPassed: productionDecision.trustedHostPassed,
+      expiryPassed: productionDecision.expiryPassed,
+      payloadApproved: false,
+      rpcReached: false,
+    });
+    return {
+      ok: false,
+      persisted: false,
+      code: "writes_disabled",
+      runId: resolvedRunId,
+      message:
+        "Member import is temporarily unavailable. Live RPC was not called.",
+    };
+  }
+  if (liveGate === "refused") {
     logLiveAuthorizationRefusal({
       reason: productionDecision.reason,
       runId: resolvedRunId,
@@ -613,7 +642,30 @@ export async function runMemberImportLive(
       payload: o.payload!,
     }));
 
-  if (!isApprovedProductionLivePayload(items)) {
+  if (generalAuthorization) {
+    if (
+      envelope.version !== 2 ||
+      envelope.fingerprint == null ||
+      envelope.confirmationFingerprint !== envelope.fingerprint
+    ) {
+      logLiveAuthorizationRefusal({
+        reason: "OTHER_AUTHORIZATION_FAILURE",
+        runId: resolvedRunId,
+        trustedHostPassed: true,
+        expiryPassed: productionDecision.expiryPassed,
+        payloadApproved: false,
+        rpcReached: false,
+      });
+      return {
+        ok: false,
+        persisted: false,
+        code: "stale_plan",
+        runId: resolvedRunId,
+        message:
+          "Review this import again before running it. Live RPC was not called.",
+      };
+    }
+  } else if (!isApprovedProductionLivePayload(items)) {
     logLiveAuthorizationRefusal({
       reason: "PAYLOAD_NOT_APPROVED",
       runId: resolvedRunId,
@@ -656,7 +708,7 @@ export async function runMemberImportLive(
     },
   });
 
-  if (live.persisted && !productionAuthorization) {
+  if (live.persisted && liveGate !== "general" && liveGate !== "legacy") {
     throw new Error(
       "Refusing a persisted live import without an active server authorization."
     );

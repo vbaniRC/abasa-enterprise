@@ -55,6 +55,7 @@ export type ProductionLiveAuthorizationDecision = {
   reason: ProductionLiveAuthorizationReason;
   trustedHostPassed: boolean;
   expiryPassed: boolean;
+  environmentMatched: boolean;
 };
 
 type HeaderList = {
@@ -212,20 +213,24 @@ export function evaluateProductionLiveAuthorization(
   const host = resolveProductionLiveHost(headerList);
   const expiryPassed = productionLiveExpiryState(env, now) === "passed";
   const trustedHostPassed = host.reason === "ok";
+  const environmentMatched =
+    host.reason === "ok" && productionEnvironmentMatches(env);
   if (host.reason !== "ok") {
     return {
       active: false,
       reason: host.reason,
       trustedHostPassed,
       expiryPassed,
+      environmentMatched: false,
     };
   }
-  if (!productionEnvironmentMatches(env)) {
+  if (!environmentMatched) {
     return {
       active: false,
       reason: "AUTHORIZATION_DISABLED",
       trustedHostPassed,
       expiryPassed,
+      environmentMatched: false,
     };
   }
   if (!expiryPassed) {
@@ -237,6 +242,7 @@ export function evaluateProductionLiveAuthorization(
           : "AUTHORIZATION_DISABLED",
       trustedHostPassed,
       expiryPassed,
+      environmentMatched: true,
     };
   }
   return {
@@ -244,6 +250,7 @@ export function evaluateProductionLiveAuthorization(
     reason: "authorized",
     trustedHostPassed: true,
     expiryPassed: true,
+    environmentMatched: true,
   };
 }
 

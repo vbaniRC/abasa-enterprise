@@ -4,6 +4,8 @@
  * Limits (documented):
  * - IMPORT_MAX_FILE_BYTES = 2 MiB
  * - IMPORT_MAX_ROWS = 2000
+ * - IMPORT_MAX_COLUMNS = 64
+ * - IMPORT_MAX_HEADER_LENGTH = 80
  *
  * Formulas are never evaluated; only cached/result text values are used.
  * OIB / Šifra are preserved as text (never Number()).
@@ -13,6 +15,7 @@
 
 import ExcelJS from "exceljs";
 
+import { boundImportHeaders } from "./import-bounds";
 import { parseCsvBuffer } from "./parse-csv";
 import type { ParsedImportCell, ParsedImportSheet } from "./types";
 
@@ -255,22 +258,23 @@ async function parseXlsxBuffer(
     throw new Error("Workbook has no usable sheets.");
   }
 
-  const warnings: string[] = [];
   const headerRow = sheet.getRow(1);
-  const headers: string[] = [];
+  const positional: string[] = [];
   const colCount = Math.max(sheet.columnCount, headerRow.cellCount);
 
   for (let c = 1; c <= colCount; c++) {
-    const raw = cellToString(headerRow.getCell(c)).trim();
-    headers.push(raw);
+    positional.push(cellToString(headerRow.getCell(c)).trim());
   }
 
-  // Trim trailing empty headers.
-  while (headers.length > 0 && headers[headers.length - 1] === "") {
-    headers.pop();
+  while (positional.length > 0 && positional[positional.length - 1] === "") {
+    positional.pop();
   }
 
-  if (headers.length === 0 || headers.every((h) => !h)) {
+  const bounded = boundImportHeaders(positional);
+  const headers = bounded.headers;
+  const warnings = bounded.warnings;
+
+  if (headers.length === 0) {
     throw new Error(`Sheet "${sheet.name}" has no header columns.`);
   }
 
@@ -285,8 +289,9 @@ async function parseXlsxBuffer(
 
     const record: Record<string, ParsedImportCell> = {};
     let any = false;
-    for (let c = 0; c < headers.length; c++) {
-      const header = headers[c]!;
+    for (let c = 0; c < positional.length; c++) {
+      if (!bounded.kept[c]) continue;
+      const header = positional[c]!.trim();
       if (!header) continue;
       const cell = row.getCell(c + 1);
       let text = cellToString(cell);

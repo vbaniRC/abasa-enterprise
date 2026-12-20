@@ -352,6 +352,8 @@ export type ImportExecutionResult = {
   /** Always false while IMPORT_PRODUCTION_WRITES_ENABLED is false. */
   persisted: boolean;
   message: string;
+  /** Server fingerprint of the canonical plan. Null for legacy envelopes. */
+  canonicalFingerprint?: string | null;
   rowResults: Array<{
     rowNumber: number;
     status: "imported" | "skipped" | "failed" | "needs_review" | "dry_run";

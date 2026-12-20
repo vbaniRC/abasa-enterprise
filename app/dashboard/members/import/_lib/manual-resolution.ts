@@ -42,6 +42,8 @@ import {
   matchSourceKind,
   matchingRowNumberFromReasons,
 } from "./match-evidence";
+import { canonicalizeMemberImport } from "./canonical-member-import";
+import { boundImportHeaders } from "./import-bounds";
 import { applyColumnMapping, suggestColumnMapping } from "./column-mapping";
 import { planParentImport } from "./parents";
 import { isMemberImportRowEligible } from "./selection";
@@ -1770,7 +1772,6 @@ function parseMapped(value: unknown): MappedImportValues | null {
   };
 }
 
-const SOURCE_HEADER_LIMIT = 40;
 const SOURCE_VALUE_LIMIT = 500;
 
 /**
@@ -1780,9 +1781,7 @@ const SOURCE_VALUE_LIMIT = 500;
  * Empty source keeps the client mapping so older payloads still parse.
  */
 export function realignImportRowFromSource(row: ImportRow): ImportRow {
-  const headers = Object.keys(row.source)
-    .filter((header) => header.trim().length > 0)
-    .slice(0, SOURCE_HEADER_LIMIT);
+  const headers = boundImportHeaders(Object.keys(row.source)).headers;
   if (headers.length === 0) return row;
   const mapping = suggestColumnMapping(headers);
   if (!mapping.first_name && !mapping.last_name && !mapping.external_code) {
@@ -1813,10 +1812,15 @@ export function realignImportRowFromSource(row: ImportRow): ImportRow {
 
 function parseSourceCells(value: unknown): Record<string, string> {
   if (!isRecord(value)) return {};
+  const keys = Object.keys(value);
+  const bounded = boundImportHeaders(keys);
   const source: Record<string, string> = {};
-  for (const header of Object.keys(value).slice(0, SOURCE_HEADER_LIMIT)) {
-    if (header.length === 0 || header.length > 80) continue;
-    const raw = value[header];
+  let keptIndex = 0;
+  for (let i = 0; i < keys.length; i += 1) {
+    if (!bounded.kept[i]) continue;
+    const header = bounded.headers[keptIndex]!;
+    keptIndex += 1;
+    const raw = value[keys[i]!];
     if (typeof raw !== "string" || raw.length > SOURCE_VALUE_LIMIT) continue;
     source[header] = raw;
   }
@@ -1892,6 +1896,9 @@ export function parseManualResolutionEnvelope(
       rows: ImportRow[];
       decisions: ManualResolutionDecisions;
       recommendations: Record<string, SubmittedPairRecommendation>;
+      version: 1 | 2;
+      fingerprint: string | null;
+      confirmationFingerprint: string | null;
     }
   | { ok: false; message: string } {
   let parsed: unknown;
@@ -1910,12 +1917,13 @@ export function parseManualResolutionEnvelope(
   if (!isRecord(parsed)) {
     return { ok: false, message: "Invalid import payload." };
   }
-  if (parsed.version !== MANUAL_RESOLUTION_VERSION) {
+  if (parsed.version !== MANUAL_RESOLUTION_VERSION && parsed.version !== 2) {
     return {
       ok: false,
       message: "Rejected manipulated import state: unknown manual-resolution decision.",
     };
   }
+  const envelopeVersion = parsed.version === 2 ? 2 : 1;
   if (!Array.isArray(parsed.rows)) {
     return { ok: false, message: "Import payload must include the source rows." };
   }
@@ -1996,5 +2004,36 @@ export function parseManualResolutionEnvelope(
     recommendations[id] = parsedRecommendation;
   }
 
-  return { ok: true, rows, decisions, recommendations };
+  let fingerprint: string | null = null;
+  let confirmationFingerprint: string | null = null;
+  let canonicalRows = rows;
+  if (envelopeVersion === 2) {
+    if (!isRecord(parsed.mapping)) {
+      return { ok: false, message: "Import mapping is required." };
+    }
+    const canonical = canonicalizeMemberImport({
+      rows,
+      mapping: parsed.mapping,
+      corrections: parsed.corrections,
+      decisions,
+      recommendations,
+    });
+    if (canonical.ok === false) return canonical;
+    canonicalRows = canonical.result.rows;
+    fingerprint = canonical.result.fingerprint;
+    confirmationFingerprint =
+      typeof parsed.confirmationFingerprint === "string"
+        ? parsed.confirmationFingerprint
+        : null;
+  }
+
+  return {
+    ok: true,
+    rows: canonicalRows,
+    decisions,
+    recommendations,
+    version: envelopeVersion,
+    fingerprint,
+    confirmationFingerprint,
+  };
 }
