@@ -109,6 +109,37 @@ test("expired and over-long windows stay closed on the supplied server clock", (
   );
 });
 
+test("the server clock accepts a 30 minute window and rejects one millisecond more", () => {
+  const now = new Date("2026-12-20T14:00:00.000Z");
+  assert.equal(PRODUCTION_LIVE_MAX_WINDOW_MS, 30 * 60 * 1000);
+  const exact = new Date(now.getTime() + PRODUCTION_LIVE_MAX_WINDOW_MS).toISOString();
+  const over = new Date(now.getTime() + PRODUCTION_LIVE_MAX_WINDOW_MS + 1).toISOString();
+  const headers = {
+    get(name: string) {
+      if (name === "host" || name === "x-forwarded-host") return "a-basa.com";
+      if (name === "origin") return "https://a-basa.com";
+      return null;
+    },
+  };
+  assert.equal(
+    isProductionLiveAuthorizationActive(openEnv(exact), now, "a-basa.com"),
+    true
+  );
+  assert.equal(
+    evaluateProductionLiveAuthorization(openEnv(exact), now, headers).active,
+    true
+  );
+  assert.equal(
+    isProductionLiveAuthorizationActive(openEnv(over), now, "a-basa.com"),
+    false
+  );
+  const rejected = evaluateProductionLiveAuthorization(openEnv(over), now, headers);
+  assert.equal(rejected.active, false);
+  assert.equal(rejected.reason, "AUTHORIZATION_DISABLED");
+  assert.equal(rejected.trustedHostPassed, true);
+  assert.equal(rejected.expiryPassed, false);
+});
+
 test("an in-window timestamp is active only for a-basa.com and the next server second closes it", () => {
   const expiresAt = "2026-12-20T14:10:00.000Z";
   const before = new Date("2026-12-20T14:09:59.000Z");
