@@ -77,7 +77,7 @@ describe("Import 1.4 security contracts", () => {
     assert.match(wizard, /persisted/);
     assert.doesNotMatch(wizard, /executeMemberImportDryRun/);
     const call = wizard.indexOf("await runMemberImportTestLive(");
-    const gate = wizard.indexOf("if (!liveWritesEnabled)");
+    const gate = wizard.indexOf("if (!liveControlEnabled)");
     assert.ok(call > gate && gate !== -1);
     assert.match(wizard, /testLiveWritesEnabled = false/);
     assert.doesNotMatch(wizard, /testLiveWritesEnabled=\{true\}/);

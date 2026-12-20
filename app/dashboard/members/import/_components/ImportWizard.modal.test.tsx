@@ -126,7 +126,7 @@ describe("import wizard modal", () => {
       "utf8"
     );
     const call = source.indexOf("await runMemberImportTestLive(");
-    const gate = source.indexOf("if (!liveWritesEnabled)");
+    const gate = source.indexOf("if (!liveControlEnabled)");
     assert.ok(call > gate && gate !== -1);
     assert.match(source, /testLiveWritesEnabled = false/);
     assert.doesNotMatch(source, /testLiveWritesEnabled=\{true\}/);
@@ -135,6 +135,10 @@ describe("import wizard modal", () => {
       /productionLiveAuthorized\s*\?\s*await runMemberImportLive\(/
     );
     assert.match(source, /productionLiveAuthorized = false/);
+    assert.match(
+      source,
+      /productionLiveAuthorized\s*\?\s*"I have checked this summary and want to run the dry-run\. The separate button runs the authorized live import\."/
+    );
     assert.doesNotMatch(source, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
     assert.doesNotMatch(source, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
     assert.match(source, /runMemberImportDryRun/);

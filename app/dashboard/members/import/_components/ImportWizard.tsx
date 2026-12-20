@@ -127,6 +127,7 @@ export function ImportWizard({
   /** Server-computed. The client cannot turn this on. */
   productionLiveAuthorized?: boolean;
 }) {
+  const liveControlEnabled = productionLiveAuthorized || testLiveWritesEnabled;
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
   const [rosterCheck, setRosterCheck] = useState<RosterCheck>("idle");
@@ -392,9 +393,7 @@ export function ImportWizard({
 
   async function handleLiveImport() {
     if (confirmClose) return;
-    const liveWritesEnabled =
-      productionLiveAuthorized || testLiveWritesEnabled;
-    if (!liveWritesEnabled) {
+    if (!liveControlEnabled) {
       setError(
         "TEST-ONLY live import is unavailable for this environment. The import action was not called."
       );
@@ -411,7 +410,7 @@ export function ImportWizard({
     const sanitized = clearIneligibleImportSelection(rows);
     const payload = importRequestJson(sanitized);
     const decision = decideLiveSubmit({
-      writesEnabled: liveWritesEnabled,
+      writesEnabled: liveControlEnabled,
       inFlight: confirmLockRef.current || busy,
       runId: livePayloadRef.current === payload ? liveRunIdRef.current : null,
       createRunId: createLiveRunId,
@@ -716,9 +715,7 @@ export function ImportWizard({
           onBack={() => setStep("review")}
           hideActions
           clubName={clubName}
-          testLiveWritesEnabled={
-            productionLiveAuthorized || testLiveWritesEnabled
-          }
+          testLiveWritesEnabled={liveControlEnabled}
           testLiveConfirmation={testLiveConfirmation}
           onTestLiveConfirmationChange={setTestLiveConfirmation}
           onTestLiveImport={() => {
@@ -734,9 +731,11 @@ export function ImportWizard({
             onChange={(event) => setDryRunAcknowledged(event.target.checked)}
           />
           <span>
-            {testLiveWritesEnabled
-              ? "I have checked this summary and want to run the dry-run. TEST-ONLY live import uses the separate button."
-              : "I have checked this summary and want to run the dry-run. Live import stays off."}
+            {productionLiveAuthorized
+              ? "I have checked this summary and want to run the dry-run. The separate button runs the authorized live import."
+              : testLiveWritesEnabled
+                ? "I have checked this summary and want to run the dry-run. TEST-ONLY live import uses the separate button."
+                : "I have checked this summary and want to run the dry-run. Live import stays off."}
           </span>
         </label>
         </>
