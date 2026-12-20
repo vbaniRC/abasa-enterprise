@@ -231,7 +231,8 @@ test(
         userId: MANAGER_A,
         args: malformed,
       });
-      assert.equal(malformedResult.code, "invalid_input");
+      assert.equal(malformedResult.code, "failed");
+      assert.equal(malformedResult.imported_count, 0);
       assert.equal(ledgerStatus(malformedRun), "failed");
       assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-BAD-001'"), "0");
 
@@ -241,9 +242,120 @@ test(
         userId: MANAGER_A,
         args: sampleArgs(collisionRun, CLUB_A, "LOCAL18AUTH-XLSX-001", "LOCAL18AUTH-ATOMIC-001"),
       });
-      assert.equal(collision.code, "unique_violation");
+      assert.equal(collision.code, "failed");
+      assert.equal(collision.imported_count, 0);
       assert.equal(ledgerStatus(collisionRun), "failed");
       assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-ATOMIC-001'"), "0");
+
+      const emailRun = createImportRunId();
+      const emailInsert = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(emailRun, CLUB_A, [
+          rowPayload("LOCAL18AUTH-EMAIL-001", { email: "local18auth-case@example.test" }),
+        ]),
+      });
+      assert.equal(emailInsert.code, "completed");
+      assert.equal(memberField("LOCAL18AUTH-EMAIL-001", "email"), "local18auth-case@example.test");
+      const emailExact = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(createImportRunId(), CLUB_A, [
+          rowPayload("LOCAL18AUTH-EMAIL-DUP-001", { email: "local18auth-case@example.test" }),
+        ]),
+      });
+      assert.equal(emailExact.code, "failed");
+      assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-EMAIL-DUP-001'"), "0");
+      const emailCase = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(createImportRunId(), CLUB_A, [
+          rowPayload("LOCAL18AUTH-EMAIL-CASE-001", { email: "LOCAL18AUTH-CASE@example.test" }),
+        ]),
+      });
+      assert.equal(emailCase.code, "failed");
+      assert.equal(count("select count(*)::text from public.members where lower(email) = 'local18auth-case@example.test'"), "1");
+      const emptyEmail = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(createImportRunId(), CLUB_A, [
+          rowPayload("LOCAL18AUTH-EMPTY-001", { email: "" }),
+        ]),
+      });
+      assert.equal(emptyEmail.code, "completed");
+      assert.equal(memberField("LOCAL18AUTH-EMPTY-001", "email"), "");
+      const nullEmail = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(createImportRunId(), CLUB_A, [
+          rowPayload("LOCAL18AUTH-NULL-001", { email: null }),
+        ]),
+      });
+      assert.equal(nullEmail.code, "completed");
+      const family = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(createImportRunId(), CLUB_A, [
+          rowPayload("LOCAL18AUTH-FAM-001", {
+            email: "local18auth-fam-a@example.test",
+            family_contact_email: "local18auth-family@example.test",
+          }),
+          rowPayload("LOCAL18AUTH-FAM-002", {
+            email: "local18auth-fam-b@example.test",
+            family_contact_email: "LOCAL18AUTH-FAMILY@example.test",
+          }),
+        ]),
+      });
+      assert.equal(family.code, "completed", JSON.stringify(family));
+      assert.equal(memberField("LOCAL18AUTH-FAM-001", "family_contact_email"), "local18auth-family@example.test");
+      assert.equal(memberField("LOCAL18AUTH-FAM-002", "family_contact_email"), "local18auth-family@example.test");
+      const badDateRun = createImportRunId();
+      const badDate = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: argsFor(badDateRun, CLUB_A, [
+          rowPayload("LOCAL18AUTH-DATE-001", { date_of_birth: "not-a-date" }),
+        ]),
+      });
+      assert.equal(badDate.code, "failed");
+      assert.equal(badDate.imported_count, 0);
+      assert.equal(ledgerStatus(badDateRun), "failed");
+      assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-DATE-001'"), "0");
+      const oversized = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_A,
+        args: {
+          p_run_id: createImportRunId(),
+          p_rows: Array.from({ length: 501 }, (_, index) => ({
+            row_number: index + 2,
+            first_name: "Cap",
+            last_name: "Row",
+            external_code: `LOCAL18AUTH-CAP-${index}`,
+          })),
+          p_payload_fingerprint: "b".repeat(64),
+        },
+      });
+      assert.equal(oversized.code, "row_cap_exceeded");
+      assert.equal(count("select count(*)::text from public.members where external_code like 'LOCAL18AUTH-CAP-%'"), "0");
+      assert.throws(() =>
+        callLocalImportRpc({
+          database: database!,
+          userId: MANAGER_A,
+          args: {
+            p_run_id: createImportRunId(),
+            p_rows: [
+              {
+                row_number: "nope",
+                first_name: "Bad",
+                last_name: "Row",
+                external_code: "LOCAL18AUTH-ROWNUM-001",
+              },
+            ],
+            p_payload_fingerprint: "c".repeat(64),
+          },
+        })
+      );
+      assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-ROWNUM-001'"), "0");
 
       setLocalClubImportGrant(database!, CLUB_B, true);
       const clubB = await executeLocalGeneralImport({
@@ -265,6 +377,18 @@ test(
       });
       assert.equal(clubB.persisted, true, JSON.stringify(clubB.rpcResult));
       assert.equal(memberField("LOCAL18AUTH-CLUBB-001", "club_id"), CLUB_B);
+      const otherClubEmail = callLocalImportRpc({
+        database: database!,
+        userId: MANAGER_B,
+        args: argsFor(createImportRunId(), CLUB_B, [
+          rowPayload("LOCAL18AUTH-EMAIL-CLUBB-001", {
+            email: "local18auth-case@example.test",
+            club_id: CLUB_B,
+          }),
+        ]),
+      });
+      assert.equal(otherClubEmail.code, "failed");
+      assert.equal(count("select count(*)::text from public.members where external_code = 'LOCAL18AUTH-EMAIL-CLUBB-001'"), "0");
 
       const cross = await executeLocalGeneralImport({
         database: database!,
@@ -331,8 +455,8 @@ test(
         `select md5(coalesce(string_agg(id::text || '|' || coalesce(external_code,'') || '|' || first_name || '|' || last_name || '|' || coalesce(email,'') || '|' || coalesce(date_of_birth::text,'') || '|' || club_id::text || '|' || active::text, ',' order by id), '')) from public.members where external_code is null or external_code not like 'LOCAL18AUTH-%'`
       );
       assert.equal(afterExisting, beforeExisting);
-      assert.equal(count("select count(*)::text from public.members where external_code like 'LOCAL18AUTH-%'"), "8");
-      assert.equal(Number(count("select count(*)::text from public.members")), Number(beforeMembers) + 8);
+      assert.equal(count("select count(*)::text from public.members where external_code like 'LOCAL18AUTH-%'"), "13");
+      assert.equal(Number(count("select count(*)::text from public.members")), Number(beforeMembers) + 13);
       assert.ok(Number(count("select count(*)::text from private.member_import_auth_audit")) > 0);
     } finally {
       setLocalClubImportGrant(database!, CLUB_A, false);
@@ -358,6 +482,35 @@ function memberField(code: string, field: string): string {
 
 function ledgerStatus(runId: string): string {
   return count(`select status from public.member_import_runs where run_id = '${runId}'`);
+}
+
+function rowPayload(
+  code: string,
+  overrides: Partial<ImportMemberPersistPayloadWithContact> = {}
+): ImportMemberPersistPayloadWithContact {
+  const email = overrides.email === undefined ? null : overrides.email;
+  return {
+    ...payload(code, overrides.first_name ?? "Test"),
+    ...overrides,
+    external_code: code,
+    email,
+    email_disposition: email ? "member_email" : "none",
+  };
+}
+
+function argsFor(
+  runId: string,
+  clubId: string,
+  rows: ImportMemberPersistPayloadWithContact[]
+) {
+  return buildImportMembersBatchRpcArgs({
+    runId,
+    clubId,
+    items: rows.map((row, index) => ({
+      rowNumber: index + 2,
+      payload: { ...row, club_id: clubId },
+    })),
+  });
 }
 
 function payload(code: string, firstName: string): ImportMemberPersistPayloadWithContact {

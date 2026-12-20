@@ -21,6 +21,10 @@
 --   private.can_manage_club() and private.current_profile_club_id() exist
 -- This file raises and stops when the function or settings table is missing.
 -- It does not UPDATE existing members and does not enable the legacy global flag.
+-- The replaced function is the installed production body. Authorization is the
+-- only behavioral addition: service_role rejection, per-club grant, and
+-- emergency stop. Fingerprint, claim, insert, email check, and the inner
+-- failure result stay as installed.
 --
 -- Rollback limitation: committed member inserts are data and are not undone by
 -- disabling a grant or enabling the emergency stop. See the rollback section
@@ -212,42 +216,17 @@ alter table private.member_import_club_grants enable row level security;
 alter table private.member_import_auth_audit enable row level security;
 
 revoke all on function private.member_import_writes_enabled() from service_role;
-revoke all on function private.member_import_client_result(jsonb) from service_role;
 
-create or replace function private.member_import_client_result(p_result jsonb)
-returns jsonb
-language sql
-stable
-security invoker
-set search_path = ''
-as $$
-  select case
-    when coalesce(p_result->>'message', '') ~* '(duplicate key|invalid input syntax|violates[[:space:]]|sqlerrm|syntax error)'
-      then (coalesce(p_result, '{}'::jsonb) - 'detail' - 'error_code')
-           || jsonb_build_object(
-                'message', 'Atomic batch failed; no members were inserted.'
-              )
-    else coalesce(p_result, '{}'::jsonb) - 'detail' - 'error_code'
-  end;
-$$;
+-- Installed production function, plus the club-grant and emergency-stop
+-- gate. Failure results stay code failed and replay returns the stored
+-- result. The unapplied 1.7 error-classification rewrite is not included.
 
-revoke all on function private.member_import_client_result(jsonb) from public;
-revoke all on function private.member_import_client_result(jsonb) from anon;
-revoke all on function private.member_import_client_result(jsonb) from authenticated;
-
-comment on function private.member_import_client_result(jsonb) is
-  'Import 1.7: strip detail and error_code from an RPC result. Does not write the ledger.';
-
-create or replace function public.import_members_batch(
-  p_run_id uuid,
-  p_rows jsonb,
-  p_payload_fingerprint text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.import_members_batch(p_run_id uuid, p_rows jsonb, p_payload_fingerprint text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_uid uuid := auth.uid();
   v_club_id uuid;
@@ -283,10 +262,6 @@ declare
   v_club_authorized boolean := false;
   v_import_allowed boolean := false;
   v_stale_updated integer;
-  v_caught_state text;
-  v_caught_message text;
-  v_public_code text;
-  v_public_message text;
 begin
   if v_uid is null then
     return jsonb_build_object(
@@ -371,25 +346,6 @@ begin
     );
   end if;
 
-  -- Reject non-integer row numbers before the fingerprint cast. A cast here
-  -- sits outside the insert block and would otherwise escape as a raw error.
-  if exists (
-    select 1
-    from jsonb_array_elements(p_rows) as e
-    where nullif(btrim(coalesce(e->>'row_number', '')), '') is not null
-      and btrim(e->>'row_number') !~ '^[0-9]+$'
-  ) then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'invalid_input',
-      'message', 'One or more rows contain an invalid value. No members were inserted.',
-      'run_id', p_run_id,
-      'idempotent_replay', false,
-      'imported_count', 0,
-      'rows', '[]'::jsonb
-    );
-  end if;
-
   -- -------------------------------------------------------------------------
   -- Server recompute fingerprint (must match idempotency.ts canonical rules).
   -- jsonb object keys are ordered by length then bytes; ::text is deterministic.
@@ -439,13 +395,14 @@ begin
   v_emergency := coalesce((select private.member_import_emergency_stop()), true);
   v_club_authorized := coalesce((select private.member_import_club_authorized(v_club_id)), false);
   v_writes_enabled := coalesce((select private.member_import_writes_enabled()), false);
-  -- Legacy global flag remains default false. A club grant is the normal path.
-  -- Emergency stop blocks both paths.
+  -- Emergency stop blocks a club grant and the legacy global flag.
+  -- A missing grant stays closed. writes_enabled remains the legacy path.
   v_import_allowed := (not v_emergency) and (v_club_authorized or v_writes_enabled);
 
   -- -------------------------------------------------------------------------
-  -- Refused calls may replay a terminal ledger row. They must not claim a new
-  -- run and must not insert members. Direct RPC uses the same checks.
+  -- When import is not allowed: read-only idempotent replay of terminal
+  -- runs only. Never claim a new pending row; never insert members.
+  -- Direct PostgREST RPC uses the same checks.
   -- -------------------------------------------------------------------------
   if not v_import_allowed then
     select *
@@ -494,7 +451,7 @@ begin
           from public.member_import_runs as prior
           where prior.club_id = v_club_id and prior.run_id = p_run_id;
           if found and v_prior.status in ('completed', 'failed') then
-            return private.member_import_client_result(v_prior.result)
+            return coalesce(v_prior.result, '{}'::jsonb)
               || jsonb_build_object('idempotent_replay', true);
           end if;
         end if;
@@ -509,7 +466,7 @@ begin
       end if;
 
       -- completed | failed → original committed/failed result (no member writes).
-      return private.member_import_client_result(v_prior.result)
+      return coalesce(v_prior.result, '{}'::jsonb)
         || jsonb_build_object('idempotent_replay', true);
     end if;
 
@@ -613,7 +570,7 @@ begin
         from public.member_import_runs as prior
         where prior.club_id = v_club_id and prior.run_id = p_run_id;
         if found and v_prior.status in ('completed', 'failed') then
-          return private.member_import_client_result(v_prior.result)
+          return coalesce(v_prior.result, '{}'::jsonb)
             || jsonb_build_object('idempotent_replay', true);
         end if;
       end if;
@@ -628,7 +585,7 @@ begin
     end if;
 
     -- completed | failed → return stored outcome (idempotent).
-    return private.member_import_client_result(v_prior.result)
+    return coalesce(v_prior.result, '{}'::jsonb)
       || jsonb_build_object('idempotent_replay', true);
   end if;
 
@@ -665,7 +622,7 @@ begin
       end if;
 
       if v_first_name is null or v_last_name is null then
-        raise exception
+        raise exception 'missing_name'
           using errcode = 'P0001',
                 message = format(
                   'first_name and last_name are required (row_number=%s).',
@@ -683,7 +640,7 @@ begin
            where existing.email is not null
              and lower(existing.email) = v_email
          ) then
-        raise exception
+        raise exception 'email_case_collision'
           using errcode = '23505',
                 message = format(
                   'members.email already exists ignoring case (row_number=%s).',
@@ -757,7 +714,7 @@ begin
       and r.status = 'pending';
 
     if not found then
-      raise exception
+      raise exception 'claim_lost'
         using errcode = 'P0001',
               message = 'Import run claim was lost before completion.';
     end if;
@@ -768,34 +725,16 @@ begin
     when others then
       -- Inner block rolls back all member inserts (savepoint). Ledger claim
       -- (outside this block) remains; mark failed with atomic error result.
-      -- Classify internally. SQLSTATE / SQLERRM never enter the JSON or the ledger.
-      v_caught_state := SQLSTATE;
-      v_caught_message := SQLERRM;
-      if v_caught_state = '23505' then
-        v_public_code := 'unique_violation';
-        v_public_message := 'A unique member identity constraint blocked this batch. No members were inserted.';
-      elsif v_caught_state like '22%'
-         or v_caught_state in ('23502', '23514')
-         or (
-           v_caught_state = 'P0001'
-           and v_caught_message like 'first_name and last_name are required%'
-         )
-      then
-        v_public_code := 'invalid_input';
-        v_public_message := 'One or more rows contain an invalid value. No members were inserted.';
-      else
-        v_public_code := 'import_failed';
-        v_public_message := 'Atomic batch failed; no members inserted.';
-      end if;
-
       v_result := jsonb_build_object(
         'ok', false,
-        'code', v_public_code,
+        'code', 'failed',
         'run_id', p_run_id,
         'idempotent_replay', false,
         'club_id_present', true,
         'imported_count', 0,
-        'message', v_public_message,
+        'error_code', SQLSTATE,
+        'message', 'Atomic batch failed; no members inserted.',
+        'detail', SQLERRM,
         'rows', '[]'::jsonb
       );
 
@@ -809,25 +748,8 @@ begin
 
       return v_result;
   end;
-exception
-  when others then
-    -- Safety net for failures outside the insert block (casts, claim insert).
-    -- Rolls back any partial work in this function. Does not return SQLERRM.
-    return jsonb_build_object(
-      'ok', false,
-      'code', case when SQLSTATE like '22%' then 'invalid_input' else 'import_failed' end,
-      'message', case
-        when SQLSTATE like '22%'
-          then 'One or more rows contain an invalid value. No members were inserted.'
-        else 'Atomic batch failed; no members inserted.'
-      end,
-      'run_id', p_run_id,
-      'idempotent_replay', false,
-      'imported_count', 0,
-      'rows', '[]'::jsonb
-    );
 end;
-$$;
+$function$;
 
 comment on function public.import_members_batch(uuid, jsonb, text) is
   'Import 1.8: club-scoped authorization. Emergency stop overrides club grants and the legacy global flag. Max 500 rows.';

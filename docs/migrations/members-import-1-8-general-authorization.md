@@ -4,6 +4,8 @@
 
 General live import in the application stays off unless the deployment sets `ABASA_GENERAL_MEMBER_IMPORT=1`. `ABASA_MEMBER_IMPORT_EMERGENCY_STOP=1` refuses the request before the RPC. Neither variable is visible to PostgreSQL, and neither variable is a project default.
 
+The replaced `import_members_batch` body is the installed production function. The migration adds service-role rejection, the club grant, and the emergency stop. Fingerprint, claim, insert, email collision check, and the inner `failed` result stay as installed. The unapplied 1.7 error-classification rewrite is not part of this file.
+
 The database boundary is separate:
 
 - `private.member_import_club_grants` authorizes exactly one club. A missing row is not authorized.
