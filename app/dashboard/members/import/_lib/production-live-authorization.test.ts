@@ -613,6 +613,20 @@ test("closed database gate is classified without treating it as a host refusal",
     }),
     false
   );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "club_not_authorized",
+      message: "This club is not authorized for member import. No members were inserted.",
+    }),
+    true
+  );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "database_emergency_stop",
+      message: "Member import is stopped. No members were inserted.",
+    }),
+    true
+  );
 });
 
 test("refusal diagnostics omit secrets, payloads, and untrusted host text", () => {

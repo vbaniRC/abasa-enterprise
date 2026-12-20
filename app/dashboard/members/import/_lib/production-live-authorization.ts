@@ -275,10 +275,16 @@ export function isClosedDatabaseImportGate(result: {
   code?: string | null;
   message?: string | null;
 }): boolean {
-  return (
+  if (
     result.code === "writes_disabled" &&
     /database member import writes are disabled/i.test(result.message ?? "")
-  );
+  ) {
+    return true;
+  }
+  if (result.code === "club_not_authorized" || result.code === "database_emergency_stop") {
+    return true;
+  }
+  return false;
 }
 
 export function productionLiveRefusalRecord(input: {
