@@ -21,6 +21,11 @@ type ImportResultStepProps = {
   hideActions?: boolean;
   liveOutcome?: LiveImportPresentation | null;
   onRetryLiveImport?: () => void;
+  /**
+   * Returns to confirmation after a simulated dry-run.
+   * Does not submit an import.
+   */
+  onReturnToConfirmation?: () => void;
 };
 
 /**
@@ -57,6 +62,7 @@ export function ImportResultStep({
   hideActions = false,
   liveOutcome = null,
   onRetryLiveImport,
+  onReturnToConfirmation,
 }: ImportResultStepProps) {
   if (liveOutcome) {
     const success = liveOutcome.kind === "persisted";
@@ -129,6 +135,22 @@ export function ImportResultStep({
           Unexpected persisted=true — production writes must stay disabled.
         </ModuleAlert>
       )}
+
+      {simulated && onReturnToConfirmation ? (
+        <div className="flex flex-col items-start gap-2">
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onReturnToConfirmation}
+          >
+            Return to confirmation
+          </button>
+          <p className="text-sm leading-6 text-content-muted">
+            Selected rows and decisions stay in this session. Nothing is
+            submitted from this result.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ModuleChip>

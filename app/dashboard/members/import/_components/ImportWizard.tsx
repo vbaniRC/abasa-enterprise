@@ -724,6 +724,7 @@ export function ImportWizard({
           }}
           onStartOver={handleStartOver}
           onBackToResolution={() => setStep("review")}
+          onReturnToConfirmation={() => setStep("confirm")}
           hideActions
           onDownloadExecutionReport={() => {
             void (async () => {

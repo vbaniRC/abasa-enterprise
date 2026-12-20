@@ -709,8 +709,91 @@ describe("import wizard modal", () => {
     assert.match(document.body.textContent ?? "", /Would import \(simulated\)/);
     assert.match(document.body.textContent ?? "", /DRY-RUN \/ Simulated/);
     assert.doesNotMatch(document.body.textContent ?? "", /Live import/);
+    assert.doesNotMatch(document.body.textContent ?? "", /Return to confirmation/);
     await act(async () => {
       resultRoot.unmount();
+    });
+  });
+
+  it("returns from a simulated dry-run to confirmation without a live call", async () => {
+    const source = readFileSync(
+      "app/dashboard/members/import/_components/ImportWizard.tsx",
+      "utf8"
+    );
+    assert.match(
+      source,
+      /onReturnToConfirmation=\{\(\) => setStep\("confirm"\)\}/
+    );
+    assert.match(source, /step === "result" \? "Finish"/);
+    const startOver = source.slice(
+      source.indexOf("function handleStartOver"),
+      source.indexOf("function leaveWizard")
+    );
+    assert.match(startOver, /setRows\(\[\]\)/);
+    assert.match(startOver, /setMapping\(\{\}\)/);
+    assert.match(startOver, /setDecisions\(emptyManualResolutionDecisions\(\)\)/);
+    assert.match(startOver, /liveRunIdRef\.current = null/);
+    assert.match(source, /function leaveWizard\(\) \{\s*handleStartOver\(\)/);
+    const returnHandler = source.slice(
+      source.indexOf("onReturnToConfirmation"),
+      source.indexOf("onReturnToConfirmation") + 80
+    );
+    assert.doesNotMatch(returnHandler, /runMemberImport|setRows|setDecisions|setMapping|liveRunIdRef/);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const view = createRoot(container);
+    let returns = 0;
+    const simulated = {
+      mode: "dry_run" as const,
+      imported: 2,
+      skipped: 0,
+      failed: 0,
+      needsReview: 0,
+      persisted: false,
+      message: "Dry-run complete.",
+      rowResults: [
+        { rowNumber: 2, status: "dry_run" as const, detail: "Would create Lara" },
+      ],
+    };
+    await act(async () => {
+      view.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          onReturnToConfirmation: () => {
+            returns += 1;
+          },
+          result: simulated,
+        })
+      );
+    });
+    const text = document.body.textContent ?? "";
+    assert.match(text, /Simulated dry-run result/);
+    assert.match(text, /persisted=false/);
+    assert.match(text, /Return to confirmation/);
+    assert.doesNotMatch(text, /TEST-ONLY LIVE IMPORT/);
+    const button = Array.from(document.querySelectorAll("button")).find((item) =>
+      item.textContent?.includes("Return to confirmation")
+    ) as HTMLButtonElement;
+    button.click();
+    assert.equal(returns, 1);
+    await act(async () => {
+      view.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          onReturnToConfirmation: () => {
+            returns += 1;
+          },
+          result: { ...simulated, persisted: true },
+        })
+      );
+    });
+    assert.doesNotMatch(document.body.textContent ?? "", /Return to confirmation/);
+    assert.match(document.body.textContent ?? "", /Unexpected persisted=true/);
+    await act(async () => {
+      view.unmount();
     });
   });
 });
