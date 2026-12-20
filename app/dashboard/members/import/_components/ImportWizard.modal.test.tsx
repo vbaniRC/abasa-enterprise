@@ -554,6 +554,11 @@ describe("import wizard modal", () => {
     assert.match(text, /Members requiring attention: 2/);
     assert.match(text, /Live import \(unavailable\)/);
     assert.match(text, /does not call the import RPC/);
+    assert.match(text, /confirmation field stays hidden/);
+    assert.equal(
+      document.querySelector('[aria-label="Type CONFIRM TEST LIVE IMPORT"]'),
+      null
+    );
     assert.equal(
       Array.from(document.querySelectorAll("button")).find((button) =>
         button.textContent?.includes("Live import")
@@ -619,6 +624,33 @@ describe("import wizard modal", () => {
       (button) => button.textContent?.includes("TEST-ONLY LIVE IMPORT")
     );
     assert.equal(liveButton?.hasAttribute("disabled"), true);
+    assert.ok(document.querySelector('[aria-label="Type CONFIRM TEST LIVE IMPORT"]'));
+    assert.match(
+      document.body.textContent ?? "",
+      /button stays off until you type CONFIRM TEST LIVE IMPORT exactly/
+    );
+    await act(async () => {
+      view.render(
+        createElement(ImportConfirmStep, {
+          selectedCount: 1,
+          wouldCreateMembers: 1,
+          counts,
+          summary,
+          testLiveWritesEnabled: true,
+          testLiveConfirmation: "confirm test live import",
+          onTestLiveImport: () => {
+            clicks += 1;
+          },
+          onConfirm: () => undefined,
+          onBack: () => undefined,
+          hideActions: true,
+        })
+      );
+    });
+    const wrongPhrase = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("TEST-ONLY LIVE IMPORT")
+    );
+    assert.equal(wrongPhrase?.hasAttribute("disabled"), true);
     await act(async () => {
       view.render(
         createElement(ImportConfirmStep, {
