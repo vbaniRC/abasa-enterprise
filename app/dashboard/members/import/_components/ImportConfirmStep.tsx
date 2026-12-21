@@ -30,6 +30,8 @@ type ImportConfirmStepProps = {
    * turn the production write constant on from here.
    */
   testLiveWritesEnabled?: boolean;
+  /** Club-manager import. LIVE Import is confirmed after the dry-run. */
+  managerImportEnabled?: boolean;
   testLiveConfirmation?: string;
   onTestLiveConfirmationChange?: (value: string) => void;
   onTestLiveImport?: () => void;
@@ -50,6 +52,7 @@ export function ImportConfirmStep({
   hideActions = false,
   clubName = null,
   testLiveWritesEnabled = false,
+  managerImportEnabled = false,
   testLiveConfirmation = "",
   onTestLiveConfirmationChange,
   onTestLiveImport,
@@ -57,6 +60,7 @@ export function ImportConfirmStep({
 }: ImportConfirmStepProps) {
   // Production writes stay behind IMPORT_PRODUCTION_WRITES_ENABLED.
   void IMPORT_PRODUCTION_WRITES_ENABLED;
+  const auxiliaryLive = testLiveWritesEnabled && !managerImportEnabled;
   const phraseAccepted = testLiveConfirmation.trim() === "CONFIRM TEST LIVE IMPORT";
   const testLiveReady =
     phraseAccepted &&
@@ -64,14 +68,16 @@ export function ImportConfirmStep({
     !actionsLocked &&
     !confirmBlocked &&
     selectedCount > 0;
-  const liveDisabledReason = !testLiveWritesEnabled
+  const liveDisabledReason = managerImportEnabled
+    ? "LIVE Import is confirmed after this dry-run succeeds. Nothing is submitted automatically."
+    : !testLiveWritesEnabled
     ? "TEST-ONLY live import is unavailable for this environment. The confirmation field stays hidden until this server authorises the auxiliary deployment. This button does not call the import RPC."
     : confirmBlocked || selectedCount === 0
       ? "Live import stays off until admitted members are ready. This button does not call the import RPC."
       : !phraseAccepted
         ? "The button stays off until you type CONFIRM TEST LIVE IMPORT exactly. Nothing is submitted automatically."
         : null;
-  const confirmationField = testLiveWritesEnabled ? (
+  const confirmationField = auxiliaryLive ? (
     <label className="block w-full text-sm text-content">
       <span className="font-semibold text-heading">TEST-ONLY LIVE IMPORT</span>
       <span className="mt-1 block text-content-muted">
@@ -91,20 +97,20 @@ export function ImportConfirmStep({
       />
     </label>
   ) : null;
-  const liveButton = (
+  const liveButton = managerImportEnabled ? null : (
     <button
       type="button"
       className={ui.btnSecondary}
-      disabled={!testLiveWritesEnabled || !testLiveReady}
-      aria-disabled={!testLiveWritesEnabled || !testLiveReady}
+      disabled={!auxiliaryLive || !testLiveReady}
+      aria-disabled={!auxiliaryLive || !testLiveReady}
       title={
-        testLiveWritesEnabled
+        auxiliaryLive
           ? "Submit this TEST-ONLY import once"
           : "TEST-ONLY live import is unavailable"
       }
-      onClick={testLiveWritesEnabled && testLiveReady ? onTestLiveImport : undefined}
+      onClick={auxiliaryLive && testLiveReady ? onTestLiveImport : undefined}
     >
-      {testLiveWritesEnabled
+      {auxiliaryLive
         ? busy
           ? "Importing…"
           : "TEST-ONLY LIVE IMPORT"
@@ -139,13 +145,22 @@ export function ImportConfirmStep({
           requiring attention: {counts.needsManualReview + counts.invalid}.
         </p>
         <p className="mt-2 text-sm leading-6 text-content-muted">
-          {testLiveWritesEnabled
+          {managerImportEnabled
+            ? "This dry-run does not save members. LIVE Import is confirmed on the next step."
+            : testLiveWritesEnabled
             ? "The confirmation field is beside the TEST-ONLY LIVE IMPORT button. A repeated submission uses the same import run."
             : "TEST-ONLY live import is unavailable for this environment. This control does not call the import RPC."}
         </p>
       </ModuleInset>
 
-      {testLiveWritesEnabled ? (
+      {managerImportEnabled ? (
+        <ModuleAlert tone="warning">
+          <span className="font-semibold uppercase tracking-[0.16em]">DRY-RUN</span>
+          {" — "}
+          This confirms the reviewed plan. LIVE Import does not start from this
+          step.
+        </ModuleAlert>
+      ) : testLiveWritesEnabled ? (
         <ModuleAlert tone="warning">
           TEST-ONLY LIVE IMPORT sends the admitted rows to the existing auxiliary
           action. It still requires the server checks and does not start
@@ -247,7 +262,9 @@ export function ImportConfirmStep({
           Would create members is the admitted member payload: pre-resolution
           New candidates that stay included, plus resolved duplicate keepers.
           Excluded non-members and losing duplicate rows are not in that count.{" "}
-          {testLiveWritesEnabled
+          {managerImportEnabled
+            ? "Confirming runs the dry-run only. LIVE Import is a separate confirmation after the dry-run. Existing members are not updated."
+            : testLiveWritesEnabled
             ? "Confirming runs the dry-run only. TEST-ONLY LIVE IMPORT is the separate button and does not start from this confirmation. Update-existing remains unavailable."
             : "Confirming runs executeMemberImportDryRun only. No members, parents, Auth users, or invitations are created. Update-existing remains unavailable in this milestone."}
         </p>

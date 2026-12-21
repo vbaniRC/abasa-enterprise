@@ -386,18 +386,18 @@ test("the client wizard never receives the expiration setting", () => {
   const actions = readFileSync(join(root, "import-actions.ts"), "utf8");
   const liveFn = actions.slice(actions.indexOf("export async function runMemberImportLive"));
   const signature = liveFn.slice(0, liveFn.indexOf(")"));
-  assert.match(liveFn, /evaluateProductionLiveAuthorization\(/);
-  assert.match(page, /evaluateProductionLiveAuthorization\(/);
+  assert.match(liveFn, /productionImportDeploymentAllowed\(/);
+  assert.doesNotMatch(page, /evaluateProductionLiveAuthorization\(/);
   assert.doesNotMatch(signature, /host/i);
   assert.doesNotMatch(liveFn, /x-forwarded-host/);
   assert.doesNotMatch(page, /x-forwarded-host/);
-  assert.doesNotMatch(wizard, /production-live-authorization/);
-  assert.match(page, /productionLiveAuthorized=\{productionLiveAuthorized\}/);
+  assert.doesNotMatch(page, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
+  assert.match(page, /managerImportEnabled/);
   assert.doesNotMatch(page, /expiresAt=/);
   assert.ok(liveFn.indexOf("code: \"forbidden\"") < liveFn.indexOf("rpcClient.rpc"));
   assert.match(liveFn, /reason: "USER_UNAUTHORIZED"/);
   assert.match(liveFn, /reason: "DATABASE_GATE_CLOSED"/);
-  assert.match(liveFn, /reason: "PAYLOAD_NOT_APPROVED"/);
+  assert.doesNotMatch(liveFn, /isApprovedProductionLivePayload/);
 });
 
 const NOW = new Date("2026-12-20T14:00:00.000Z");

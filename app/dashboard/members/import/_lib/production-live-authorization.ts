@@ -188,6 +188,34 @@ function productionEnvironmentMatches(
   );
 }
 
+/**
+ * The member-import RPC client reads only this URL. A separate SUPABASE_URL
+ * must not decide whether the production deployment checks apply.
+ */
+export function memberImportWriteDatabaseUrl(
+  env: Record<string, string | undefined>
+): string | undefined {
+  return env.NEXT_PUBLIC_SUPABASE_URL;
+}
+
+/**
+ * Ordinary imports against the production database are accepted only from the
+ * production deployment on a-basa.com. Any other database host is a local or
+ * auxiliary target. This check has no time window and no member allowlist.
+ * `env.supabaseUrl` must be the URL the write client will use.
+ */
+export function productionImportDeploymentAllowed(
+  env: ProductionLiveAuthorizationEnv,
+  hostOk: boolean
+): boolean {
+  if (productionHost(env.supabaseUrl) !== PRODUCTION_SUPABASE_HOST) return true;
+  return (
+    env.vercelEnv === "production" &&
+    hostOk &&
+    env.vercelProjectId === PRODUCTION_LIVE_PROJECT_ID
+  );
+}
+
 function productionLiveExpiryState(
   env: ProductionLiveAuthorizationEnv,
   now: Date

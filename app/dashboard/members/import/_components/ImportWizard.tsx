@@ -29,6 +29,10 @@ import {
   interpretLiveImportResponse,
   type LiveImportPresentation,
 } from "@/app/dashboard/members/import/_lib/live-import-ui";
+import {
+  livePlanMatchesReviewedPlan,
+  MANAGER_LIVE_CONFIRMATION,
+} from "@/app/dashboard/members/import/_lib/manager-import-authorization";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
 import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
@@ -120,14 +124,17 @@ function rowNavigationBlock(row: ImportRow): string {
 export function ImportWizard({
   clubName = null,
   testLiveWritesEnabled = false,
-  productionLiveAuthorized = false,
+  managerImportEnabled = false,
 }: {
   clubName?: string | null;
   testLiveWritesEnabled?: boolean;
-  /** Server-computed. The client cannot turn this on. */
-  productionLiveAuthorized?: boolean;
+  /**
+   * True only after the server has required a club manager. The database
+   * still enforces the session club and the emergency stop.
+   */
+  managerImportEnabled?: boolean;
 }) {
-  const liveControlEnabled = productionLiveAuthorized || testLiveWritesEnabled;
+  const liveControlEnabled = !managerImportEnabled && testLiveWritesEnabled;
   const [step, setStep] = useState<WizardStep>("upload");
   const [busy, setBusy] = useState(false);
   const [rosterCheck, setRosterCheck] = useState<RosterCheck>("idle");
@@ -163,6 +170,12 @@ export function ImportWizard({
   const liveRunIdRef = useRef<string | null>(null);
   const livePayloadRef = useRef<string | null>(null);
   const canonicalFingerprintRef = useRef<string | null>(null);
+  const reviewedPlanRef = useRef<string | null>(null);
+
+  function invalidateReviewedPlan() {
+    canonicalFingerprintRef.current = null;
+    reviewedPlanRef.current = null;
+  }
 
   const summary = useMemo(() => summarizePreview(rows), [rows]);
   const resolution = useMemo(
@@ -172,6 +185,7 @@ export function ImportWizard({
   const stepIndex = STEP_ORDER.indexOf(step);
 
   function updateDecisions(next: ManualResolutionDecisions) {
+    invalidateReviewedPlan();
     setDryRunAcknowledged(false);
     setDecisions(next);
     setBulkClaims((current) => {
@@ -195,6 +209,7 @@ export function ImportWizard({
       }
     }
     if (Object.keys(applied).length === 0) return;
+    invalidateReviewedPlan();
     setBulkUndo(applied);
     setBulkClaims((current) => ({ ...current, ...applied }));
     setDecisions(next);
@@ -202,6 +217,7 @@ export function ImportWizard({
 
   function handleUndoBulk() {
     if (!bulkUndo) return;
+    invalidateReviewedPlan();
     const applied = bulkUndo;
     setDecisions((current) => revertBulkPairDecisions(current, applied));
     setBulkClaims((current) => claimsAfterBulkUndo(current, applied));
@@ -218,7 +234,7 @@ export function ImportWizard({
     setSheet(null);
     setMapping({});
     setRows([]);
-    canonicalFingerprintRef.current = null;
+    invalidateReviewedPlan();
     setExistingMembers([]);
     setDecisions(emptyManualResolutionDecisions());
     setBulkClaims({});
@@ -256,6 +272,7 @@ export function ImportWizard({
     const sourceSheet = sheet;
     const sourceMapping = mapping;
     // Paint this file's rows immediately. Do not reuse another file's roster.
+    invalidateReviewedPlan();
     setRows(buildImportRows(sourceSheet, sourceMapping, []));
     setExistingMembers([]);
     setDecisions(emptyManualResolutionDecisions());
@@ -290,6 +307,7 @@ export function ImportWizard({
   }
 
   function toggleRow(rowNumber: number, selected: boolean) {
+    invalidateReviewedPlan();
     setRows((current) =>
       current.map((row) => {
         if (row.rowNumber !== rowNumber) return row;
@@ -303,6 +321,7 @@ export function ImportWizard({
   }
 
   function toggleAllVisible(selected: boolean) {
+    invalidateReviewedPlan();
     setRows((current) => {
       const visibleNumbers = new Set(
         current
@@ -342,9 +361,8 @@ export function ImportWizard({
       if (sanitized !== rows) {
         setRows(sanitized);
       }
-      const response = await runMemberImportDryRun(
-        importRequestJson(sanitized)
-      );
+      const reviewed = importRequestJson(sanitized, null);
+      const response = await runMemberImportDryRun(reviewed);
       const outcome = interpretDryRunResponse(response);
       if (outcome === "failed") {
         setError(
@@ -362,6 +380,8 @@ export function ImportWizard({
       }
       setLiveOutcome(null);
       canonicalFingerprintRef.current = response.result.canonicalFingerprint ?? null;
+      reviewedPlanRef.current =
+        canonicalFingerprintRef.current == null ? null : reviewed;
       setResult(response.result);
       setStep("result");
     } catch (err) {
@@ -374,12 +394,15 @@ export function ImportWizard({
     }
   }
 
-  function importRequestJson(sanitized: ImportRow[]) {
+  function importRequestJson(
+    sanitized: ImportRow[],
+    confirmationFingerprint: string | null
+  ) {
     return JSON.stringify({
       version: 2,
       mapping,
       corrections: [],
-      confirmationFingerprint: canonicalFingerprintRef.current,
+      confirmationFingerprint,
       rows: sanitized,
       decisions,
       recommendations: {
@@ -391,6 +414,10 @@ export function ImportWizard({
 
   async function handleLiveImport() {
     if (confirmClose) return;
+    if (managerImportEnabled) {
+      await submitManagerLiveImport();
+      return;
+    }
     if (!liveControlEnabled) {
       setError(
         "TEST-ONLY live import is unavailable for this environment. The import action was not called."
@@ -406,7 +433,7 @@ export function ImportWizard({
       return;
     }
     const sanitized = clearIneligibleImportSelection(rows);
-    const payload = importRequestJson(sanitized);
+    const payload = importRequestJson(sanitized, canonicalFingerprintRef.current);
     const decision = decideLiveSubmit({
       writesEnabled: liveControlEnabled,
       inFlight: confirmLockRef.current || busy,
@@ -427,17 +454,11 @@ export function ImportWizard({
     setError(null);
     try {
       if (sanitized !== rows) setRows(sanitized);
-      const response = productionLiveAuthorized
-        ? await runMemberImportLive(
-            payload,
-            decision.runId,
-            testLiveConfirmation.trim()
-          )
-        : await runMemberImportTestLive(
-            payload,
-            testLiveConfirmation.trim(),
-            decision.runId
-          );
+      const response = await runMemberImportTestLive(
+        payload,
+        testLiveConfirmation.trim(),
+        decision.runId
+      );
       const presentation = interpretLiveImportResponse(
         response,
         decision.runId
@@ -484,8 +505,77 @@ export function ImportWizard({
     setTestLiveConfirmation("");
     liveRunIdRef.current = null;
     livePayloadRef.current = null;
-    canonicalFingerprintRef.current = null;
+    invalidateReviewedPlan();
     setConfirmClose(false);
+  }
+
+  async function submitManagerLiveImport() {
+    if (confirmLockRef.current || busy) return;
+    if (testLiveConfirmation.trim() !== MANAGER_LIVE_CONFIRMATION) {
+      setError(`Type ${MANAGER_LIVE_CONFIRMATION} before LIVE Import.`);
+      return;
+    }
+    const fingerprint = canonicalFingerprintRef.current;
+    const reviewed = reviewedPlanRef.current;
+    if (fingerprint == null || reviewed == null) {
+      setError("Run the dry-run for this plan before LIVE Import.");
+      return;
+    }
+    if (!resolution.admitPayload) {
+      setError(resolution.publicMessage);
+      return;
+    }
+    const sanitized = clearIneligibleImportSelection(rows);
+    const payload = importRequestJson(sanitized, canonicalFingerprintRef.current);
+    if (
+      !livePlanMatchesReviewedPlan({
+        reviewedJson: reviewed,
+        liveJson: payload,
+        fingerprint,
+      })
+    ) {
+      invalidateReviewedPlan();
+      setError("This plan changed after the dry-run. Review it again.");
+      return;
+    }
+    const decision = decideLiveSubmit({
+      writesEnabled: true,
+      inFlight: confirmLockRef.current || busy,
+      runId: livePayloadRef.current === payload ? liveRunIdRef.current : null,
+      createRunId: createLiveRunId,
+    });
+    if (decision.action !== "submit") return;
+    liveRunIdRef.current = decision.runId;
+    livePayloadRef.current = payload;
+    confirmLockRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      if (sanitized !== rows) setRows(sanitized);
+      const response = await runMemberImportLive(
+        payload,
+        decision.runId,
+        testLiveConfirmation.trim()
+      );
+      const presentation = interpretLiveImportResponse(response, decision.runId);
+      setResult(null);
+      setLiveOutcome(presentation);
+      if (
+        presentation.kind === "closed_gate" ||
+        presentation.kind === "rejected"
+      ) {
+        setError(presentation.message);
+      }
+      setStep("result");
+    } catch {
+      const presentation = interpretLiveImportResponse(null, decision.runId);
+      setResult(null);
+      setLiveOutcome(presentation);
+      setStep("result");
+    } finally {
+      confirmLockRef.current = false;
+      setBusy(false);
+    }
   }
 
   function leaveWizard() {
@@ -635,7 +725,10 @@ export function ImportWizard({
         <ImportMappingStep
           sheet={sheet}
           mapping={mapping}
-          onChange={setMapping}
+          onChange={(next) => {
+            invalidateReviewedPlan();
+            setMapping(next);
+          }}
           onContinue={handleMappingContinue}
           onBack={() => setStep("upload")}
           busy={busy}
@@ -715,6 +808,7 @@ export function ImportWizard({
           hideActions
           clubName={clubName}
           testLiveWritesEnabled={liveControlEnabled}
+          managerImportEnabled={managerImportEnabled}
           testLiveConfirmation={testLiveConfirmation}
           onTestLiveConfirmationChange={setTestLiveConfirmation}
           onTestLiveImport={() => {
@@ -730,8 +824,8 @@ export function ImportWizard({
             onChange={(event) => setDryRunAcknowledged(event.target.checked)}
           />
           <span>
-            {productionLiveAuthorized
-              ? "I have checked this summary and want to run the dry-run. The separate button runs the authorized live import."
+            {managerImportEnabled
+              ? "I have checked this summary and want to run the dry-run. LIVE Import is confirmed separately after this dry-run."
               : testLiveWritesEnabled
                 ? "I have checked this summary and want to run the dry-run. TEST-ONLY live import uses the separate button."
                 : "I have checked this summary and want to run the dry-run. Live import stays off."}
@@ -750,6 +844,17 @@ export function ImportWizard({
           onStartOver={handleStartOver}
           onBackToResolution={() => setStep("review")}
           onReturnToConfirmation={() => setStep("confirm")}
+          managerImportEnabled={managerImportEnabled}
+          managerConfirmation={testLiveConfirmation}
+          onManagerConfirmationChange={setTestLiveConfirmation}
+          managerPlanReady={
+            canonicalFingerprintRef.current != null &&
+            reviewedPlanRef.current != null
+          }
+          onManagerLiveImport={() => {
+            void handleLiveImport();
+          }}
+          busy={busy}
           hideActions
           onDownloadExecutionReport={() => {
             void (async () => {

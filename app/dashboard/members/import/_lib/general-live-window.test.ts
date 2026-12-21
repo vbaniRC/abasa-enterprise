@@ -184,9 +184,11 @@ test("an expired window does not call the live RPC", () => {
     "utf8"
   );
   const liveFn = actions.slice(actions.indexOf("export async function runMemberImportLive"));
-  const refusal = liveFn.indexOf("generalLiveWindowRefusal");
+  assert.doesNotMatch(liveFn, /generalLiveWindowRefusal/);
+  assert.doesNotMatch(liveFn, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
+  const deployment = liveFn.indexOf("productionImportDeploymentAllowed");
   const rpc = liveFn.indexOf("createMembersAuthClient");
-  assert.ok(refusal !== -1 && rpc !== -1 && refusal < rpc);
+  assert.ok(deployment !== -1 && rpc !== -1 && deployment < rpc);
   const presentation = interpretLiveImportResponse({
     ok: false,
     persisted: false,

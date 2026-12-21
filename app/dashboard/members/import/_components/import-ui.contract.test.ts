@@ -29,7 +29,7 @@ pass("page is a server shell with dry-run banner and ImportWizard", () => {
   assert.doesNotMatch(page, /requireMembersUser/);
   assert.match(
     page,
-    /Members Import 1\.7\. Production writes are disabled\. Dry-run only\./
+    /Members Import 1\.9\. A club manager reviews a dry-run, then confirms/
   );
   assert.match(page, /<ImportWizard/);
   assert.match(

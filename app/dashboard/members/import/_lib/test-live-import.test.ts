@@ -365,7 +365,7 @@ describe("test-only live import gate", () => {
     const rpcAt = actions.indexOf("params.rpcClient.rpc", invokeAt);
     const gateAt = actions.indexOf("isTestOnlyApplicationGateEnabled", invokeAt);
     assert.ok(invokeAt >= 0 && gateAt > invokeAt && rpcAt > gateAt);
-    assert.match(actions, /evaluateProductionLiveAuthorization/);
+    assert.match(actions, /productionImportDeploymentAllowed/);
     assert.match(actions, /IMPORT_PRODUCTION_WRITES_ENABLED=false/);
     assert.match(
       actions,
