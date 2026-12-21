@@ -28,6 +28,67 @@ const DUPLICATE_TEXT =
 
 const AMBIGUOUS_CODE = /^(in_progress|timeout|ambiguous|unknown)$/i;
 
+const UNSETTLED_RECHECK_CODES = new Set([
+  "in_progress",
+  "forbidden",
+  "unknown",
+  "timeout",
+  "ambiguous",
+]);
+
+/**
+ * A status read that has not found a finished run stays recheckable.
+ * A stored refusal keeps its own outcome and is not labeled as still running.
+ */
+export function presentReconciledImport(input: {
+  ok: boolean;
+  settled?: boolean;
+  code?: string;
+  message: string;
+  runId: string;
+  importedCount?: number | null;
+}): LiveImportPresentation {
+  if (input.ok) {
+    return {
+      kind: "persisted",
+      message: input.message,
+      runId: input.runId,
+      importedCount: input.importedCount ?? null,
+    };
+  }
+  const code = (input.code ?? "").trim();
+  if (
+    code === "database_emergency_stop" ||
+    code === "legacy_gate_blocked" ||
+    code === "writes_disabled"
+  ) {
+    return {
+      kind: "closed_gate",
+      message: input.message,
+      runId: input.runId,
+    };
+  }
+  if (code === "duplicate") {
+    return {
+      kind: "duplicate",
+      message: input.message,
+      runId: input.runId,
+    };
+  }
+  if (input.settled === false || UNSETTLED_RECHECK_CODES.has(code)) {
+    return {
+      kind: "unknown",
+      message: input.message,
+      runId: input.runId,
+    };
+  }
+  return {
+    kind: "failed",
+    message: input.message,
+    runId: input.runId,
+  };
+}
+
 export function createLiveRunId(): string {
   const cryptoApi = globalThis.crypto;
   if (!cryptoApi || typeof cryptoApi.randomUUID !== "function") {

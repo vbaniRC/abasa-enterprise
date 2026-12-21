@@ -745,7 +745,7 @@ export async function reconcileMemberImportRun(runId: string): Promise<
       importedCount: number | null;
       message: string;
     }
-  | { ok: false; code: string; runId: string; message: string }
+  | { ok: false; settled: boolean; code: string; runId: string; message: string }
 > {
   const client = createMembersAuthClient();
   const result = await client.rpc(
@@ -759,11 +759,12 @@ export async function reconcileMemberImportRun(runId: string): Promise<
     );
     return {
       ok: false,
+      settled: false,
       code: missing ? "unavailable" : "forbidden",
       runId,
       message: missing
         ? "The previous import could not be checked. Submit the same import run again."
-        : "The previous import could not be checked.",
+        : "The previous import could not be checked. Check this same import again.",
     };
   }
   const body =
@@ -780,12 +781,13 @@ export async function reconcileMemberImportRun(runId: string): Promise<
     const code = typeof body?.code === "string" ? body.code : "not_found";
     return {
       ok: false,
+      settled: false,
       code,
       runId,
       message:
         code === "not_found"
           ? "This import run is not saved yet."
-          : "The previous import could not be checked.",
+          : "The previous import could not be checked. Check this same import again.",
     };
   }
   const status = typeof body.status === "string" ? body.status : "";
@@ -804,13 +806,15 @@ export async function reconcileMemberImportRun(runId: string): Promise<
   if (status === "pending") {
     return {
       ok: false,
+      settled: false,
       code: "in_progress",
       runId,
-      message: "This import is still in progress. Wait before trying again.",
+      message: "This import is still in progress. Check this same import again.",
     };
   }
   return {
     ok: false,
+    settled: true,
     code: code || "failed",
     runId,
     message:

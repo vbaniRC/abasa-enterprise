@@ -96,8 +96,12 @@ export function ImportResultStep({
           <p className={ui.kicker}>Step 6</p>
           <h3 className="mt-2 text-xl font-semibold text-heading">{label}</h3>
         </div>
-        <ModuleAlert tone={success ? "success" : "danger"}>
-          {success
+        <ModuleAlert
+          tone={
+            success ? "success" : liveOutcome.kind === "unknown" ? "warning" : "danger"
+          }
+        >
+          {success || liveOutcome.kind === "unknown"
             ? liveOutcome.message
             : `This is not a successful import. ${liveOutcome.message}`}
         </ModuleAlert>
@@ -113,7 +117,8 @@ export function ImportResultStep({
           <button
             type="button"
             className={ui.btnSecondary}
-            onClick={onRetryLiveImport}
+            disabled={busy}
+            onClick={busy ? undefined : onRetryLiveImport}
           >
             Check the same import again
           </button>

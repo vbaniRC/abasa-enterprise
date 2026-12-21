@@ -29,6 +29,7 @@ import {
   createLiveRunId,
   decideLiveSubmit,
   interpretLiveImportResponse,
+  presentReconciledImport,
   type LiveImportPresentation,
 } from "@/app/dashboard/members/import/_lib/live-import-ui";
 import {
@@ -715,9 +716,11 @@ export function ImportWizard({
         step === "result"
           ? liveOutcome?.kind === "persisted"
             ? "The server confirmed this import was saved."
-            : liveOutcome
-              ? "This is not a successful import."
-              : undefined
+            : liveOutcome?.kind === "unknown"
+              ? "This import result is not confirmed yet."
+              : liveOutcome
+                ? "This is not a successful import."
+                : undefined
           : undefined
       }
     >
@@ -868,19 +871,12 @@ export function ImportWizard({
                     importedCount: checked.importedCount,
                   });
                 } else if (
-                  checked.code === "not_found" ||
-                  checked.code === "unavailable"
+                  checked.settled === false &&
+                  (checked.code === "not_found" || checked.code === "unavailable")
                 ) {
                   await submitManagerLiveImport();
                 } else {
-                  setLiveOutcome({
-                    kind:
-                      checked.code === "database_emergency_stop"
-                        ? "closed_gate"
-                        : "failed",
-                    message: checked.message,
-                    runId,
-                  });
+                  setLiveOutcome(presentReconciledImport(checked));
                 }
               } finally {
                 setBusy(false);
