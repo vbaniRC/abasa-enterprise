@@ -5,6 +5,7 @@ import {
   createLiveRunId,
   decideLiveSubmit,
   interpretLiveImportResponse,
+  presentReconciledImport,
 } from "./live-import-ui";
 
 const RUN = "550e8400-e29b-41d4-a716-446655440000";
@@ -56,6 +57,11 @@ describe("live import wizard interpretation", () => {
       runId: RUN,
     });
     assert.equal(result.kind, "closed_gate");
+    assert.equal(
+      result.message,
+      "Import is temporarily unavailable. Please try again later or contact your club administrator."
+    );
+    assert.doesNotMatch(result.message, /IMPORT_PRODUCTION_WRITES_ENABLED/);
   });
 
   it("classifies a duplicate refusal code without treating it as a failure", () => {
@@ -213,6 +219,67 @@ describe("live import wizard interpretation", () => {
       interpretLiveImportResponse({ ok: true, persisted: true }).kind,
       "unknown"
     );
+  });
+
+  it("explains a stopped import without naming the database flag", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "database_emergency_stop",
+      message: "Member import is stopped by the database emergency stop.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "closed_gate");
+    assert.equal(
+      result.message,
+      "Import is temporarily unavailable. Please try again later or contact your club administrator."
+    );
+    assert.doesNotMatch(result.message, /emergency_stop|writes_enabled|SQL/i);
+  });
+
+  it("keeps the saved count from a committed result", () => {
+    const result = interpretLiveImportResponse({
+      ok: true,
+      persisted: true,
+      message: "The members in this plan were saved.",
+      runId: RUN,
+      importedCount: 2,
+    });
+    assert.equal(result.kind, "persisted");
+    assert.equal(result.importedCount, 2);
+  });
+
+  it("keeps an unfinished status check available to read again", () => {
+    for (const code of ["in_progress", "forbidden"]) {
+      const result = presentReconciledImport({
+        ok: false,
+        settled: false,
+        code,
+        message: "Check this same import again.",
+        runId: RUN,
+      });
+      assert.equal(result.kind, "unknown");
+      assert.notEqual(result.kind, "failed");
+    }
+  });
+
+  it("keeps a stored refusal as a finished result", () => {
+    const stopped = presentReconciledImport({
+      ok: false,
+      settled: true,
+      code: "database_emergency_stop",
+      message: "Import is temporarily unavailable. Please try again later or contact your club administrator.",
+      runId: RUN,
+    });
+    assert.equal(stopped.kind, "closed_gate");
+    const failed = presentReconciledImport({
+      ok: false,
+      settled: true,
+      code: "failed",
+      message: "The import did not save members.",
+      runId: RUN,
+    });
+    assert.equal(failed.kind, "failed");
   });
 
   it("mints one UUID for a first authorised submission", () => {

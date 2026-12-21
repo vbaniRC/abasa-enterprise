@@ -35,7 +35,10 @@ async function runMemberImportTestLive() {
 async function runMemberImportLive() {
   throw new Error("Production live import must not be called while writes are disabled.");
 }
-module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportTestLive, runMemberImportLive };
+async function reconcileMemberImportRun() {
+  return { ok: false, code: "not_found", runId: "", message: "This import run is not saved yet." };
+}
+module.exports = { loadImportExistingMembers, runMemberImportDryRun, runMemberImportTestLive, runMemberImportLive, reconcileMemberImportRun };
 `
 );
 
@@ -729,7 +732,7 @@ describe("import wizard modal", () => {
       );
     });
     assert.match(document.body.textContent ?? "", /Successfully imported/);
-    assert.match(document.body.textContent ?? "", /confirmed persistence/);
+    assert.match(document.body.textContent ?? "", /The server confirmed this import was saved/);
     await act(async () => {
       view.render(
         createElement(ImportResultStep, {
@@ -787,6 +790,7 @@ describe("import wizard modal", () => {
   });
 
   it("requires the reviewed plan phrase before LIVE Import", async () => {
+    document.body.replaceChildren();
     const container = document.createElement("div");
     document.body.appendChild(container);
     const resultRoot = createRoot(container);
@@ -846,6 +850,26 @@ describe("import wizard modal", () => {
     assert.equal(ready?.hasAttribute("disabled"), false);
     ready?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     assert.equal(clicks, 1);
+    await act(async () => {
+      resultRoot.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          managerImportEnabled: true,
+          managerPlanReady: true,
+          managerLiveAvailable: false,
+          managerConfirmation: "CONFIRM LIVE IMPORT",
+          onManagerLiveImport: () => {
+            clicks += 1;
+          },
+          result,
+        })
+      );
+    });
+    const stopped = Array.from(document.querySelectorAll("button")).find((item) =>
+      item.textContent?.includes("LIVE Import")
+    );
+    assert.equal(stopped?.hasAttribute("disabled"), true);
     await act(async () => {
       resultRoot.unmount();
     });

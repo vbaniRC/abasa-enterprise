@@ -19,14 +19,17 @@ import { ImportUploadStep } from "@/app/dashboard/members/import/_components/Imp
 import { ImportWizardFrame } from "@/app/dashboard/members/import/_components/ImportWizardFrame";
 import {
   loadImportExistingMembers,
+  reconcileMemberImportRun,
   runMemberImportDryRun,
   runMemberImportLive,
   runMemberImportTestLive,
 } from "@/app/dashboard/members/import/_lib/import-actions";
+import { IMPORT_UNAVAILABLE_MESSAGE } from "@/app/dashboard/members/import/_lib/incident-control";
 import {
   createLiveRunId,
   decideLiveSubmit,
   interpretLiveImportResponse,
+  presentReconciledImport,
   type LiveImportPresentation,
 } from "@/app/dashboard/members/import/_lib/live-import-ui";
 import {
@@ -34,7 +37,7 @@ import {
   MANAGER_LIVE_CONFIRMATION,
 } from "@/app/dashboard/members/import/_lib/manager-import-authorization";
 import { downloadDuplicateReviewReport } from "@/app/dashboard/members/import/_components/DuplicateReportDownload";
-import { downloadExecutionReport } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
+import { downloadExecutionReport, downloadLiveImportSummary } from "@/app/dashboard/members/import/_components/ExecutionReportDownload";
 import {
   buildImportRows,
   parseImportFile,
@@ -125,6 +128,7 @@ export function ImportWizard({
   clubName = null,
   testLiveWritesEnabled = false,
   managerImportEnabled = false,
+  managerLiveAvailable = true,
 }: {
   clubName?: string | null;
   testLiveWritesEnabled?: boolean;
@@ -133,6 +137,8 @@ export function ImportWizard({
    * still enforces the session club and the emergency stop.
    */
   managerImportEnabled?: boolean;
+  /** False only when the server reports that new imports are unavailable. */
+  managerLiveAvailable?: boolean;
 }) {
   const liveControlEnabled = !managerImportEnabled && testLiveWritesEnabled;
   const [step, setStep] = useState<WizardStep>("upload");
@@ -510,6 +516,15 @@ export function ImportWizard({
   }
 
   async function submitManagerLiveImport() {
+    if (!managerLiveAvailable) {
+      setLiveOutcome({
+        kind: "closed_gate",
+        message: IMPORT_UNAVAILABLE_MESSAGE,
+        runId: liveRunIdRef.current,
+      });
+      setStep("result");
+      return;
+    }
     if (confirmLockRef.current || busy) return;
     if (testLiveConfirmation.trim() !== MANAGER_LIVE_CONFIRMATION) {
       setError(`Type ${MANAGER_LIVE_CONFIRMATION} before LIVE Import.`);
@@ -701,9 +716,11 @@ export function ImportWizard({
         step === "result"
           ? liveOutcome?.kind === "persisted"
             ? "The server confirmed this import was saved."
-            : liveOutcome
-              ? "This is not a successful import."
-              : undefined
+            : liveOutcome?.kind === "unknown"
+              ? "This import result is not confirmed yet."
+              : liveOutcome
+                ? "This is not a successful import."
+                : undefined
           : undefined
       }
     >
@@ -839,7 +856,32 @@ export function ImportWizard({
           result={result}
           liveOutcome={liveOutcome}
           onRetryLiveImport={() => {
-            void handleLiveImport();
+            void (async () => {
+              const runId = liveRunIdRef.current;
+              if (!runId) return;
+              setBusy(true);
+              setError(null);
+              try {
+                const checked = await reconcileMemberImportRun(runId);
+                if (checked.ok === true) {
+                  setLiveOutcome({
+                    kind: "persisted",
+                    message: checked.message,
+                    runId: checked.runId,
+                    importedCount: checked.importedCount,
+                  });
+                } else if (
+                  checked.settled === false &&
+                  (checked.code === "not_found" || checked.code === "unavailable")
+                ) {
+                  await submitManagerLiveImport();
+                } else {
+                  setLiveOutcome(presentReconciledImport(checked));
+                }
+              } finally {
+                setBusy(false);
+              }
+            })();
           }}
           onStartOver={handleStartOver}
           onBackToResolution={() => setStep("review")}
@@ -851,6 +893,7 @@ export function ImportWizard({
             canonicalFingerprintRef.current != null &&
             reviewedPlanRef.current != null
           }
+          managerLiveAvailable={managerLiveAvailable}
           onManagerLiveImport={() => {
             void handleLiveImport();
           }}
@@ -860,6 +903,13 @@ export function ImportWizard({
             void (async () => {
               try {
                 setError(null);
+                if (liveOutcome?.kind === "persisted" && liveOutcome.runId) {
+                  downloadLiveImportSummary({
+                    runId: liveOutcome.runId,
+                    importedCount: liveOutcome.importedCount ?? null,
+                  });
+                  return;
+                }
                 if (!result) return;
                 await downloadExecutionReport(result, rows);
               } catch (err) {

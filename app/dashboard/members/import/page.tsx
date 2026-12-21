@@ -7,6 +7,8 @@ import {
 import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
+import { readMemberImportAvailability } from "@/app/dashboard/members/import/_lib/incident-actions";
+import { IMPORT_UNAVAILABLE_MESSAGE } from "@/app/dashboard/members/import/_lib/incident-control";
 import {
   isTestOnlyApplicationGateEnabled,
   readTestLiveImportServerEnv,
@@ -23,6 +25,7 @@ export default async function MembersImportPage() {
   const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
     readTestLiveImportServerEnv(process.env)
   );
+  const availability = await readMemberImportAvailability();
   const directory = await getMembers({
     page: 1,
     search: "",
@@ -43,8 +46,9 @@ export default async function MembersImportPage() {
       }
     >
       <ModuleAlert tone="warning">
-        Members Import 1.9. A club manager reviews a dry-run, then confirms
-        LIVE Import once. The database emergency stop can still refuse it.
+        {availability === "unavailable"
+          ? IMPORT_UNAVAILABLE_MESSAGE
+          : "Review a dry-run, then confirm LIVE Import. Nothing is saved until you confirm."}
       </ModuleAlert>
 
       <MembersCard
@@ -80,6 +84,7 @@ export default async function MembersImportPage() {
         clubName={clubContext.club?.name ?? null}
         testLiveWritesEnabled={testLiveWritesEnabled}
         managerImportEnabled
+        managerLiveAvailable={availability !== "unavailable"}
       />
     </MembersShell>
   );
