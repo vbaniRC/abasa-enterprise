@@ -9,6 +9,7 @@ import {
 } from "./manager-import-authorization";
 import { parseImportFile } from "./parse";
 import {
+  memberImportWriteDatabaseUrl,
   PRODUCTION_LIVE_PROJECT_ID,
   PRODUCTION_SUPABASE_HOST,
   productionImportDeploymentAllowed,
@@ -113,6 +114,42 @@ test("production database imports require the production deployment", () => {
   );
 });
 
+test("the write client URL decides whether production checks apply", () => {
+  const env = {
+    SUPABASE_URL: "https://example.supabase.co",
+    NEXT_PUBLIC_SUPABASE_URL: `https://${PRODUCTION_SUPABASE_HOST}`,
+  };
+  assert.equal(
+    memberImportWriteDatabaseUrl(env),
+    env.NEXT_PUBLIC_SUPABASE_URL
+  );
+  assert.equal(
+    productionImportDeploymentAllowed(
+      {
+        vercelEnv: "preview",
+        vercelProjectId: PRODUCTION_LIVE_PROJECT_ID,
+        supabaseUrl: memberImportWriteDatabaseUrl(env),
+        expiresAt: undefined,
+      },
+      true
+    ),
+    false
+  );
+  assert.equal(memberImportWriteDatabaseUrl({}), undefined);
+});
+
+test("a repeated dry-run stores a plan without the previous fingerprint", () => {
+  const wizard = readFileSync(
+    "app/dashboard/members/import/_components/ImportWizard.tsx",
+    "utf8"
+  );
+  const confirm = wizard.slice(
+    wizard.indexOf("async function handleConfirm"),
+    wizard.indexOf("function importRequestJson")
+  );
+  assert.match(confirm, /importRequestJson\(sanitized, null\)/);
+});
+
 test("a 500-row csv parses as text, including a formula-like cell", async () => {
   const lines = ["Prezime,Ime,Sifra"];
   lines.push("=1+1,Test,LOCAL19-F");
@@ -155,6 +192,7 @@ test("the ordinary live action does not use the legacy allowlist or a window", (
   assert.equal(MANAGER_LIVE_CONFIRMATION, "CONFIRM LIVE IMPORT");
   assert.match(body, /MANAGER_LIVE_CONFIRMATION/);
   assert.match(body, /reviewedPlanMatches/);
+  assert.match(body, /memberImportWriteDatabaseUrl\(process\.env\)/);
   assert.match(body, /mechanism: "manager_session"/);
   assert.doesNotMatch(body, /isApprovedProductionLivePayload/);
   assert.doesNotMatch(body, /resolveMemberImportLiveGate/);

@@ -361,7 +361,7 @@ export function ImportWizard({
       if (sanitized !== rows) {
         setRows(sanitized);
       }
-      const reviewed = importRequestJson(sanitized);
+      const reviewed = importRequestJson(sanitized, null);
       const response = await runMemberImportDryRun(reviewed);
       const outcome = interpretDryRunResponse(response);
       if (outcome === "failed") {
@@ -394,12 +394,15 @@ export function ImportWizard({
     }
   }
 
-  function importRequestJson(sanitized: ImportRow[]) {
+  function importRequestJson(
+    sanitized: ImportRow[],
+    confirmationFingerprint: string | null
+  ) {
     return JSON.stringify({
       version: 2,
       mapping,
       corrections: [],
-      confirmationFingerprint: canonicalFingerprintRef.current,
+      confirmationFingerprint,
       rows: sanitized,
       decisions,
       recommendations: {
@@ -430,7 +433,7 @@ export function ImportWizard({
       return;
     }
     const sanitized = clearIneligibleImportSelection(rows);
-    const payload = importRequestJson(sanitized);
+    const payload = importRequestJson(sanitized, canonicalFingerprintRef.current);
     const decision = decideLiveSubmit({
       writesEnabled: liveControlEnabled,
       inFlight: confirmLockRef.current || busy,
@@ -523,7 +526,7 @@ export function ImportWizard({
       return;
     }
     const sanitized = clearIneligibleImportSelection(rows);
-    const payload = importRequestJson(sanitized);
+    const payload = importRequestJson(sanitized, canonicalFingerprintRef.current);
     if (
       !livePlanMatchesReviewedPlan({
         reviewedJson: reviewed,

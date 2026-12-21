@@ -35,6 +35,7 @@ import {
 } from "./persist-members";
 import {
   isClosedDatabaseImportGate,
+  memberImportWriteDatabaseUrl,
   productionImportDeploymentAllowed,
   productionLiveRefusalRecord,
   readProductionLiveAuthorizationEnv,
@@ -437,7 +438,10 @@ export async function runMemberImportLive(
 
   const deploymentHost = resolveProductionLiveHost(headers());
   const deploymentAllowed = productionImportDeploymentAllowed(
-    readProductionLiveAuthorizationEnv(process.env),
+    {
+      ...readProductionLiveAuthorizationEnv(process.env),
+      supabaseUrl: memberImportWriteDatabaseUrl(process.env),
+    },
     deploymentHost.reason === "ok"
   );
   if (!deploymentAllowed) {
