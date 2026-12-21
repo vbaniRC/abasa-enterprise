@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ModuleAlert, ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import { sanitizeImportClientMessage } from "@/app/dashboard/members/import/_lib/import-error-text";
+import { MANAGER_LIVE_CONFIRMATION } from "@/app/dashboard/members/import/_lib/manager-import-authorization";
 import type { LiveImportPresentation } from "@/app/dashboard/members/import/_lib/live-import-ui";
 import type { ImportExecutionResult } from "@/app/dashboard/members/import/_lib/types";
 
@@ -26,6 +27,13 @@ type ImportResultStepProps = {
    * Does not submit an import.
    */
   onReturnToConfirmation?: () => void;
+  /** Shown after a successful dry-run. LIVE never starts by itself. */
+  managerImportEnabled?: boolean;
+  managerConfirmation?: string;
+  onManagerConfirmationChange?: (value: string) => void;
+  managerPlanReady?: boolean;
+  onManagerLiveImport?: () => void;
+  busy?: boolean;
 };
 
 /**
@@ -63,6 +71,12 @@ export function ImportResultStep({
   liveOutcome = null,
   onRetryLiveImport,
   onReturnToConfirmation,
+  managerImportEnabled = false,
+  managerConfirmation = "",
+  onManagerConfirmationChange,
+  managerPlanReady = false,
+  onManagerLiveImport,
+  busy = false,
 }: ImportResultStepProps) {
   if (liveOutcome) {
     const success = liveOutcome.kind === "persisted";
@@ -127,14 +141,61 @@ export function ImportResultStep({
             Simulated
           </span>
           {" — "}
-          Dry-run complete. persisted=false. Production writes remain disabled.
-          Rows are never labeled as actually imported.
+          Dry-run complete. persisted=false. Nothing was saved.
+          {managerImportEnabled
+            ? " LIVE Import below runs only this reviewed plan, and only after you confirm it."
+            : " Rows are never labeled as actually imported."}
         </ModuleAlert>
       ) : (
         <ModuleAlert tone="danger">
           Unexpected persisted=true — production writes must stay disabled.
         </ModuleAlert>
       )}
+
+      {simulated && managerImportEnabled ? (
+        <div className="flex flex-col items-start gap-3">
+          <label className="block w-full text-sm text-content">
+            <span className="font-semibold text-heading">LIVE Import</span>
+            <span className="mt-1 block text-content-muted">
+              Type {MANAGER_LIVE_CONFIRMATION} to run the reviewed plan once.
+              Nothing is submitted automatically.
+            </span>
+            <input
+              className={`${ui.input} mt-2`}
+              value={managerConfirmation}
+              onChange={(event) =>
+                onManagerConfirmationChange?.(event.target.value)
+              }
+              autoComplete="off"
+              aria-label={`Type ${MANAGER_LIVE_CONFIRMATION}`}
+              placeholder={MANAGER_LIVE_CONFIRMATION}
+            />
+          </label>
+          <button
+            type="button"
+            className={ui.btnPrimary}
+            disabled={
+              busy ||
+              !managerPlanReady ||
+              managerConfirmation.trim() !== MANAGER_LIVE_CONFIRMATION
+            }
+            onClick={
+              !busy &&
+              managerPlanReady &&
+              managerConfirmation.trim() === MANAGER_LIVE_CONFIRMATION
+                ? onManagerLiveImport
+                : undefined
+            }
+          >
+            {busy ? "Importing…" : "LIVE Import"}
+          </button>
+          {!managerPlanReady ? (
+            <p className="text-sm leading-6 text-content-muted">
+              Run the dry-run again before LIVE Import.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {simulated && onReturnToConfirmation ? (
         <div className="flex flex-col items-start gap-2">

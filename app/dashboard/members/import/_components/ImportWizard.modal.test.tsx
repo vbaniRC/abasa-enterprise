@@ -129,15 +129,12 @@ describe("import wizard modal", () => {
     const gate = source.indexOf("if (!liveControlEnabled)");
     assert.ok(call > gate && gate !== -1);
     assert.match(source, /testLiveWritesEnabled = false/);
+    assert.match(source, /managerImportEnabled = false/);
     assert.doesNotMatch(source, /testLiveWritesEnabled=\{true\}/);
+    assert.match(source, /await runMemberImportLive\(/);
     assert.match(
       source,
-      /productionLiveAuthorized\s*\?\s*await runMemberImportLive\(/
-    );
-    assert.match(source, /productionLiveAuthorized = false/);
-    assert.match(
-      source,
-      /productionLiveAuthorized\s*\?\s*"I have checked this summary and want to run the dry-run\. The separate button runs the authorized live import\."/
+      /LIVE Import is confirmed separately after this dry-run/
     );
     assert.doesNotMatch(source, /ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT/);
     assert.doesNotMatch(source, /ABASA_TEST_LIVE_IMPORT|EXPIRES_AT/);
@@ -784,6 +781,71 @@ describe("import wizard modal", () => {
     assert.match(document.body.textContent ?? "", /DRY-RUN \/ Simulated/);
     assert.doesNotMatch(document.body.textContent ?? "", /Live import/);
     assert.doesNotMatch(document.body.textContent ?? "", /Return to confirmation/);
+    await act(async () => {
+      resultRoot.unmount();
+    });
+  });
+
+  it("requires the reviewed plan phrase before LIVE Import", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const resultRoot = createRoot(container);
+    let clicks = 0;
+    const result = {
+      mode: "dry_run" as const,
+      imported: 1,
+      skipped: 0,
+      failed: 0,
+      needsReview: 0,
+      persisted: false,
+      message: "Dry-run complete.",
+      rowResults: [
+        { rowNumber: 2, status: "dry_run" as const, detail: "Would create a member" },
+      ],
+    };
+    await act(async () => {
+      resultRoot.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          managerImportEnabled: true,
+          managerPlanReady: true,
+          managerConfirmation: "",
+          onManagerLiveImport: () => {
+            clicks += 1;
+          },
+          result,
+        })
+      );
+    });
+    const button = Array.from(document.querySelectorAll("button")).find((item) =>
+      item.textContent?.includes("LIVE Import")
+    );
+    assert.equal(button?.hasAttribute("disabled"), true);
+    assert.doesNotMatch(document.body.textContent ?? "", /Successfully imported/);
+    button?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    assert.equal(clicks, 0);
+    await act(async () => {
+      resultRoot.render(
+        createElement(ImportResultStep, {
+          hideActions: true,
+          onStartOver: () => undefined,
+          managerImportEnabled: true,
+          managerPlanReady: true,
+          managerConfirmation: "CONFIRM LIVE IMPORT",
+          onManagerLiveImport: () => {
+            clicks += 1;
+          },
+          result,
+        })
+      );
+    });
+    const ready = Array.from(document.querySelectorAll("button")).find((item) =>
+      item.textContent?.includes("LIVE Import")
+    );
+    assert.equal(ready?.hasAttribute("disabled"), false);
+    ready?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    assert.equal(clicks, 1);
     await act(async () => {
       resultRoot.unmount();
     });

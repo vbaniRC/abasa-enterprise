@@ -188,6 +188,23 @@ function productionEnvironmentMatches(
   );
 }
 
+/**
+ * Ordinary imports against the production database are accepted only from the
+ * production deployment on a-basa.com. Any other database host is a local or
+ * auxiliary target. This check has no time window and no member allowlist.
+ */
+export function productionImportDeploymentAllowed(
+  env: ProductionLiveAuthorizationEnv,
+  hostOk: boolean
+): boolean {
+  if (productionHost(env.supabaseUrl) !== PRODUCTION_SUPABASE_HOST) return true;
+  return (
+    env.vercelEnv === "production" &&
+    hostOk &&
+    env.vercelProjectId === PRODUCTION_LIVE_PROJECT_ID
+  );
+}
+
 function productionLiveExpiryState(
   env: ProductionLiveAuthorizationEnv,
   now: Date

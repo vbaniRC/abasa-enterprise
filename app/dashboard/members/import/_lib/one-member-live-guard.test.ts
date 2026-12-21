@@ -217,10 +217,11 @@ test("general live disabled refuses before the import RPC", () => {
     "utf8"
   );
   const liveFn = actions.slice(actions.indexOf("export async function runMemberImportLive"));
-  const refused = liveFn.indexOf('if (liveGate === "refused")');
-  const status = liveFn.indexOf("member_import_one_member_guard_status");
+  assert.doesNotMatch(liveFn, /member_import_one_member_guard_status/);
+  assert.doesNotMatch(liveFn, /resolveMemberImportLiveGate/);
+  const reviewed = liveFn.indexOf("reviewedPlanMatches");
   const rpc = liveFn.indexOf("executeMemberImportLiveRpc");
-  assert.ok(refused !== -1 && status > refused && rpc > status);
+  assert.ok(reviewed !== -1 && rpc > reviewed);
   assert.equal(
     interpretLiveImportResponse({
       ok: false,

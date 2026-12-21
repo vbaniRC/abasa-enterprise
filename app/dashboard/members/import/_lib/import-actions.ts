@@ -14,18 +14,12 @@ import {
   executeMemberImport,
   executeMemberImportLiveRpc,
 } from "./execute";
+import { IMPORT_AUTHORIZATION_INACTIVE_MESSAGE } from "./general-member-import";
 import {
-  evaluateGeneralLiveWindow,
-  generalLiveWindowRefusal,
-  IMPORT_AUTHORIZATION_INACTIVE_MESSAGE,
-  readGeneralLiveWindowEnv,
-  readGeneralMemberImportMode,
-  resolveMemberImportLiveGate,
-} from "./general-member-import";
-import {
-  decideOneMemberLiveRpc,
-  parseOneMemberGuardStatus,
-} from "./one-member-live-guard";
+  MANAGER_LIVE_CONFIRMATION,
+  reviewedPlanMatches,
+  STALE_IMPORT_PLAN_MESSAGE,
+} from "./manager-import-authorization";
 import { sanitizeImportClientMessage } from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
@@ -40,12 +34,11 @@ import {
   type ImportMembersBatchRpcClient,
 } from "./persist-members";
 import {
-  evaluateProductionLiveAuthorization,
-  explainProductionLivePayloadMismatch,
-  isApprovedProductionLivePayload,
   isClosedDatabaseImportGate,
+  productionImportDeploymentAllowed,
   productionLiveRefusalRecord,
   readProductionLiveAuthorizationEnv,
+  resolveProductionLiveHost,
   type ProductionLiveAuthorizationReason,
 } from "./production-live-authorization";
 import {
@@ -373,12 +366,13 @@ export async function runMemberImportDryRun(
 }
 
 /**
- * Future live import entrypoint (Import 1.6).
+ * Ordinary live import for an authenticated club manager.
  *
- * While IMPORT_PRODUCTION_WRITES_ENABLED is false: fail closed, never RPC,
- * never service_role writes. When enablement is approved, this path must call
- * import_members_batch through createMembersAuthClient() (user session) with
- * server-derived club_id from getDashboardAccess.
+ * IMPORT_PRODUCTION_WRITES_ENABLED=false is not an authorization switch.
+ * The session club, the reviewed plan, and the database emergency stop are.
+ * This path calls import_members_batch through createMembersAuthClient()
+ * (user session) with server-derived club_id from getDashboardAccess.
+ * It never uses service_role.
  *
  * Pass the same `runId` on retry so the bulk RPC can replay the committed
  * outcome instead of minting a second insert attempt.
@@ -393,8 +387,8 @@ function logLiveAuthorizationRefusal(input: {
   mismatch?: string | null;
 }): void {
   console.info(
-    JSON.stringify(
-      productionLiveRefusalRecord({
+    JSON.stringify({
+      ...productionLiveRefusalRecord({
         now: new Date(),
         runId: input.runId,
         deploymentId: process.env.VERCEL_DEPLOYMENT_ID,
@@ -404,8 +398,9 @@ function logLiveAuthorizationRefusal(input: {
         payloadApproved: input.payloadApproved,
         rpcReached: input.rpcReached,
         mismatch: input.mismatch,
-      })
-    )
+      }),
+      mechanism: "manager_session",
+    })
   );
 }
 
@@ -440,80 +435,35 @@ export async function runMemberImportLive(
     ? (runId!.trim() as ImportRunId)
     : createImportRunId();
 
-  const now = new Date();
-  const productionDecision = evaluateProductionLiveAuthorization(
+  const deploymentHost = resolveProductionLiveHost(headers());
+  const deploymentAllowed = productionImportDeploymentAllowed(
     readProductionLiveAuthorizationEnv(process.env),
-    now,
-    headers()
+    deploymentHost.reason === "ok"
   );
-  const generalMode = readGeneralMemberImportMode(process.env);
-  const generalWindow = evaluateGeneralLiveWindow(
-    readGeneralLiveWindowEnv(process.env),
-    now
-  );
-  const liveGate = resolveMemberImportLiveGate({
-    general: generalMode,
-    trustedHostPassed: productionDecision.trustedHostPassed,
-    environmentMatched: productionDecision.environmentMatched,
-    legacyActive: productionDecision.active,
-    generalWindowActive: generalWindow === "active",
-  });
-  const generalAuthorization = liveGate === "general";
-  if (liveGate === "emergency_stop") {
+  if (!deploymentAllowed) {
     logLiveAuthorizationRefusal({
-      reason: "AUTHORIZATION_DISABLED",
+      reason: deploymentHost.reason === "ok" ? "AUTHORIZATION_DISABLED" : deploymentHost.reason,
       runId: resolvedRunId,
-      trustedHostPassed: productionDecision.trustedHostPassed,
-      expiryPassed: productionDecision.expiryPassed,
+      trustedHostPassed: deploymentHost.reason === "ok",
+      expiryPassed: false,
       payloadApproved: false,
       rpcReached: false,
     });
     return {
       ok: false,
       persisted: false,
-      code: "writes_disabled",
+      code: "authorization_inactive",
       runId: resolvedRunId,
-      message:
-        "Member import is temporarily unavailable. Live RPC was not called.",
-    };
-  }
-  if (liveGate === "refused") {
-    const generalRefusal = generalMode.enabled
-      ? (generalLiveWindowRefusal(generalWindow) ?? {
-          code: "authorization_inactive" as const,
-          message: IMPORT_AUTHORIZATION_INACTIVE_MESSAGE,
-        })
-      : null;
-    logLiveAuthorizationRefusal({
-      reason:
-        generalMode.enabled && generalWindow === "expired"
-          ? "AUTHORIZATION_EXPIRED"
-          : productionDecision.reason === "authorized"
-            ? "AUTHORIZATION_DISABLED"
-            : productionDecision.reason,
-      runId: resolvedRunId,
-      trustedHostPassed: productionDecision.trustedHostPassed,
-      expiryPassed: generalWindow === "active" && productionDecision.expiryPassed,
-      payloadApproved: false,
-      rpcReached: false,
-    });
-    return {
-      ok: false,
-      persisted: false,
-      code: generalRefusal?.code ?? "writes_disabled",
-      runId: resolvedRunId,
-      message:
-        generalRefusal?.message ??
-        "Production live authorization is not active (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
+      message: IMPORT_AUTHORIZATION_INACTIVE_MESSAGE,
     };
   }
 
-  if (confirmation?.trim() !== "CONFIRM TEST LIVE IMPORT") {
+  if (confirmation?.trim() !== MANAGER_LIVE_CONFIRMATION) {
     logLiveAuthorizationRefusal({
       reason: "OTHER_AUTHORIZATION_FAILURE",
       runId: resolvedRunId,
-      trustedHostPassed: true,
-      expiryPassed: true,
+      trustedHostPassed: deploymentHost.reason === "ok",
+      expiryPassed: false,
       payloadApproved: false,
       rpcReached: false,
     });
@@ -522,7 +472,7 @@ export async function runMemberImportLive(
       persisted: false,
       code: "confirmation_missing",
       runId: resolvedRunId,
-      message: "Type CONFIRM TEST LIVE IMPORT before a live import. Live RPC was not called.",
+      message: `Type ${MANAGER_LIVE_CONFIRMATION} before a live import. Live RPC was not called.`,
     };
   }
 
@@ -669,87 +619,42 @@ export async function runMemberImportLive(
       payload: o.payload!,
     }));
 
-  if (generalAuthorization) {
-    if (
-      envelope.version !== 2 ||
-      envelope.fingerprint == null ||
-      envelope.confirmationFingerprint !== envelope.fingerprint
-    ) {
-      logLiveAuthorizationRefusal({
-        reason: "OTHER_AUTHORIZATION_FAILURE",
-        runId: resolvedRunId,
-        trustedHostPassed: true,
-        expiryPassed: productionDecision.expiryPassed,
-        payloadApproved: false,
-        rpcReached: false,
-      });
-      return {
-        ok: false,
-        persisted: false,
-        code: "stale_plan",
-        runId: resolvedRunId,
-        message:
-          "Review this import again before running it. Live RPC was not called.",
-      };
-    }
-  } else if (!isApprovedProductionLivePayload(items)) {
+  if (
+    !reviewedPlanMatches({
+      version: envelope.version,
+      fingerprint: envelope.fingerprint,
+      confirmationFingerprint: envelope.confirmationFingerprint,
+    })
+  ) {
     logLiveAuthorizationRefusal({
-      reason: "PAYLOAD_NOT_APPROVED",
+      reason: "OTHER_AUTHORIZATION_FAILURE",
       runId: resolvedRunId,
-      trustedHostPassed: true,
-      expiryPassed: true,
+      trustedHostPassed: deploymentHost.reason === "ok",
+      expiryPassed: false,
       payloadApproved: false,
       rpcReached: false,
-      mismatch: explainProductionLivePayloadMismatch(items),
     });
     return {
       ok: false,
       persisted: false,
-      code: "payload_not_approved",
+      code: "stale_plan",
       runId: resolvedRunId,
-      message:
-        "This live authorization allows only the two approved test members. Live RPC was not called.",
+      message: STALE_IMPORT_PLAN_MESSAGE,
     };
   }
 
   // User session — NOT getMembersAdminClient() / service_role.
   const sessionClient = createMembersAuthClient();
-  if (generalAuthorization) {
-    const statusResult = await (
-      sessionClient.rpc as unknown as (
-        fn: string
-      ) => Promise<{ data: unknown; error: { message: string } | null }>
-    )("member_import_one_member_guard_status");
-    const oneMember = decideOneMemberLiveRpc({
-      status: parseOneMemberGuardStatus(
-        statusResult.data,
-        statusResult.error != null
-      ),
-      items,
-      clubId,
+  console.info(
+    JSON.stringify({
+      event: "members_import_live_authorization",
+      mechanism: "manager_session",
       runId: resolvedRunId,
-    });
-    if (oneMember.allow === false) {
-      logLiveAuthorizationRefusal({
-        reason:
-          oneMember.code === "authorization_expired"
-            ? "AUTHORIZATION_EXPIRED"
-            : "PAYLOAD_NOT_APPROVED",
-        runId: resolvedRunId,
-        trustedHostPassed: true,
-        expiryPassed: oneMember.code !== "authorization_expired",
-        payloadApproved: false,
-        rpcReached: false,
-      });
-      return {
-        ok: false,
-        persisted: false,
-        code: oneMember.code,
-        runId: resolvedRunId,
-        message: oneMember.message,
-      };
-    }
-  }
+      deploymentId: process.env.VERCEL_DEPLOYMENT_ID ?? null,
+      decision: "plan_accepted",
+      rpcReached: false,
+    })
+  );
   const live = await executeMemberImportLiveRpc({
     clubId,
     items,
@@ -770,12 +675,6 @@ export async function runMemberImportLive(
       },
     },
   });
-
-  if (live.persisted && liveGate !== "general" && liveGate !== "legacy") {
-    throw new Error(
-      "Refusing a persisted live import without an active server authorization."
-    );
-  }
 
   if (!live.ok || !live.persisted) {
     if (isClosedDatabaseImportGate(live)) {

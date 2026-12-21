@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import { ModuleAlert, ModuleChip } from "@/app/dashboard/_components/ModuleShell";
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import {
@@ -8,17 +7,6 @@ import {
 import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
-import {
-  evaluateGeneralLiveWindow,
-  readGeneralLiveWindowEnv,
-  readGeneralMemberImportMode,
-  resolveMemberImportLiveGate,
-} from "@/app/dashboard/members/import/_lib/general-member-import";
-import { IMPORT_AUTHORIZATION_EXPIRED_MESSAGE } from "@/app/dashboard/members/import/_lib/import-error-text";
-import {
-  evaluateProductionLiveAuthorization,
-  readProductionLiveAuthorizationEnv,
-} from "@/app/dashboard/members/import/_lib/production-live-authorization";
 import {
   isTestOnlyApplicationGateEnabled,
   readTestLiveImportServerEnv,
@@ -35,24 +23,6 @@ export default async function MembersImportPage() {
   const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
     readTestLiveImportServerEnv(process.env)
   );
-  const now = new Date();
-  const productionDecision = evaluateProductionLiveAuthorization(
-    readProductionLiveAuthorizationEnv(process.env),
-    now,
-    headers()
-  );
-  const generalWindow = evaluateGeneralLiveWindow(
-    readGeneralLiveWindowEnv(process.env),
-    now
-  );
-  const liveGate = resolveMemberImportLiveGate({
-    general: readGeneralMemberImportMode(process.env),
-    trustedHostPassed: productionDecision.trustedHostPassed,
-    environmentMatched: productionDecision.environmentMatched,
-    legacyActive: productionDecision.active,
-    generalWindowActive: generalWindow === "active",
-  });
-  const productionLiveAuthorized = liveGate === "general" || liveGate === "legacy";
   const directory = await getMembers({
     page: 1,
     search: "",
@@ -64,20 +34,18 @@ export default async function MembersImportPage() {
   return (
     <MembersShell
       title="Members"
-      description="The club directory stays behind the import wizard. Production writes stay disabled."
+      description="The club directory stays behind the import wizard."
       action={
         <ModuleChip>
           <p className="font-semibold text-heading">{directory.count} members</p>
-          <p className="mt-1">Dry-run only</p>
+          <p className="mt-1">Dry-run, then LIVE Import</p>
         </ModuleChip>
       }
     >
       <ModuleAlert tone="warning">
-        Members Import 1.7. Production writes are disabled. Dry-run only.
+        Members Import 1.9. A club manager reviews a dry-run, then confirms
+        LIVE Import once. The database emergency stop can still refuse it.
       </ModuleAlert>
-      {generalWindow === "expired" && !productionLiveAuthorized ? (
-        <ModuleAlert tone="warning">{IMPORT_AUTHORIZATION_EXPIRED_MESSAGE}</ModuleAlert>
-      ) : null}
 
       <MembersCard
         title="Club members"
@@ -111,7 +79,7 @@ export default async function MembersImportPage() {
       <ImportWizard
         clubName={clubContext.club?.name ?? null}
         testLiveWritesEnabled={testLiveWritesEnabled}
-        productionLiveAuthorized={productionLiveAuthorized}
+        managerImportEnabled
       />
     </MembersShell>
   );
