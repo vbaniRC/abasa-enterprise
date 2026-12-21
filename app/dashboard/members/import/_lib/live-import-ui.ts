@@ -128,6 +128,10 @@ export function interpretLiveImportResponse(
     code === "writes_disabled" ||
     code === "authorization_expired" ||
     code === "authorization_inactive" ||
+    code === "one_member_rejected" ||
+    code === "one_member_expired" ||
+    code === "one_member_consumed" ||
+    code === "one_member_wrong_club" ||
     /IMPORT_PRODUCTION_WRITES_ENABLED=false|database import write gate/i.test(
       rawMessage
     )
