@@ -12,6 +12,11 @@ const UNSAFE_DATABASE_TEXT =
 export const IMPORT_CLIENT_FAILURE_MESSAGE =
   "The import could not be completed. No members were inserted.";
 
+export const IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE =
+  "Import is temporarily unavailable. Please try again later or contact your club administrator.";
+
+export const IMPORT_SAVED_MESSAGE = "The members in this plan were saved.";
+
 export const IMPORT_AUTHORIZATION_EXPIRED_MESSAGE =
   "Member import authorization has expired. No members were inserted.";
 

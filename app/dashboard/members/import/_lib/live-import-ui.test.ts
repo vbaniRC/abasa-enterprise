@@ -56,6 +56,11 @@ describe("live import wizard interpretation", () => {
       runId: RUN,
     });
     assert.equal(result.kind, "closed_gate");
+    assert.equal(
+      result.message,
+      "Import is temporarily unavailable. Please try again later or contact your club administrator."
+    );
+    assert.doesNotMatch(result.message, /IMPORT_PRODUCTION_WRITES_ENABLED/);
   });
 
   it("classifies a duplicate refusal code without treating it as a failure", () => {
@@ -213,6 +218,34 @@ describe("live import wizard interpretation", () => {
       interpretLiveImportResponse({ ok: true, persisted: true }).kind,
       "unknown"
     );
+  });
+
+  it("explains a stopped import without naming the database flag", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "database_emergency_stop",
+      message: "Member import is stopped by the database emergency stop.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "closed_gate");
+    assert.equal(
+      result.message,
+      "Import is temporarily unavailable. Please try again later or contact your club administrator."
+    );
+    assert.doesNotMatch(result.message, /emergency_stop|writes_enabled|SQL/i);
+  });
+
+  it("keeps the saved count from a committed result", () => {
+    const result = interpretLiveImportResponse({
+      ok: true,
+      persisted: true,
+      message: "The members in this plan were saved.",
+      runId: RUN,
+      importedCount: 2,
+    });
+    assert.equal(result.kind, "persisted");
+    assert.equal(result.importedCount, 2);
   });
 
   it("mints one UUID for a first authorised submission", () => {

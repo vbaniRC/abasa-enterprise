@@ -32,6 +32,7 @@ type ImportResultStepProps = {
   managerConfirmation?: string;
   onManagerConfirmationChange?: (value: string) => void;
   managerPlanReady?: boolean;
+  managerLiveAvailable?: boolean;
   onManagerLiveImport?: () => void;
   busy?: boolean;
 };
@@ -75,6 +76,7 @@ export function ImportResultStep({
   managerConfirmation = "",
   onManagerConfirmationChange,
   managerPlanReady = false,
+  managerLiveAvailable = true,
   onManagerLiveImport,
   busy = false,
 }: ImportResultStepProps) {
@@ -96,13 +98,15 @@ export function ImportResultStep({
         </div>
         <ModuleAlert tone={success ? "success" : "danger"}>
           {success
-            ? "The server confirmed persistence."
-            : "This is not a successful import."}{" "}
-          {liveOutcome.message}
+            ? liveOutcome.message
+            : `This is not a successful import. ${liveOutcome.message}`}
         </ModuleAlert>
         {liveOutcome.runId ? (
           <p className="text-sm leading-6 text-content-muted">
             Import run {liveOutcome.runId}
+            {liveOutcome.importedCount != null
+              ? `. Saved members: ${liveOutcome.importedCount}.`
+              : ""}
           </p>
         ) : null}
         {liveOutcome.kind === "unknown" && onRetryLiveImport ? (
@@ -112,6 +116,15 @@ export function ImportResultStep({
             onClick={onRetryLiveImport}
           >
             Check the same import again
+          </button>
+        ) : null}
+        {success && onDownloadExecutionReport ? (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={onDownloadExecutionReport}
+          >
+            Download execution report
           </button>
         ) : null}
       </div>
@@ -130,8 +143,12 @@ export function ImportResultStep({
         </h3>
         <p className="mt-2 text-sm leading-6 text-content-subtle">
           {simulated
-            ? "Summary of what would happen if production writes were enabled. Nothing was persisted — outcomes below are simulated."
-            : "Summary of the import run."}
+            ? managerImportEnabled
+              ? "Preview complete. No members have been saved."
+              : "Summary of what would happen if production writes were enabled. Nothing was persisted — outcomes below are simulated."
+            : managerImportEnabled
+              ? "These members were saved."
+              : "Summary of the import run."}
         </p>
       </div>
 
@@ -141,11 +158,15 @@ export function ImportResultStep({
             Simulated
           </span>
           {" — "}
-          Dry-run complete. persisted=false. Nothing was saved.
+          {managerImportEnabled
+            ? "Preview complete. No members have been saved."
+            : "Dry-run complete. persisted=false. Nothing was saved."}
           {managerImportEnabled
             ? " LIVE Import below runs only this reviewed plan, and only after you confirm it."
             : " Rows are never labeled as actually imported."}
         </ModuleAlert>
+      ) : managerImportEnabled ? (
+        <ModuleAlert tone="success">These members were saved.</ModuleAlert>
       ) : (
         <ModuleAlert tone="danger">
           Unexpected persisted=true — production writes must stay disabled.
@@ -177,11 +198,13 @@ export function ImportResultStep({
             disabled={
               busy ||
               !managerPlanReady ||
+              managerLiveAvailable === false ||
               managerConfirmation.trim() !== MANAGER_LIVE_CONFIRMATION
             }
             onClick={
               !busy &&
               managerPlanReady &&
+              managerLiveAvailable !== false &&
               managerConfirmation.trim() === MANAGER_LIVE_CONFIRMATION
                 ? onManagerLiveImport
                 : undefined
@@ -217,7 +240,11 @@ export function ImportResultStep({
         <ModuleChip>
           <p className="font-semibold text-heading">{result.imported}</p>
           <p className="mt-1">
-            {simulated ? "Would import (simulated)" : "Imported"}
+            {simulated
+              ? managerImportEnabled
+                ? "Ready to import"
+                : "Would import (simulated)"
+              : "Imported"}
           </p>
         </ModuleChip>
         <ModuleChip>

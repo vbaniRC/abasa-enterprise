@@ -38,3 +38,26 @@ export async function downloadExecutionReport(
     URL.revokeObjectURL(url);
   }
 }
+
+/** CSV summary of a committed LIVE import. Contains the run id and saved count. */
+export function downloadLiveImportSummary(input: {
+  runId: string;
+  importedCount: number | null;
+}): void {
+  const count =
+    input.importedCount == null ? "" : String(input.importedCount);
+  const body = `run_id,imported_count\n${input.runId},${count}\n`;
+  const blob = new Blob([body], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "abasa-import-result.csv";
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

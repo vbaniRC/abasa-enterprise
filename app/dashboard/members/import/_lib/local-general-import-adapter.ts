@@ -30,6 +30,7 @@ export const LOCAL_CLUB_AUTH_DATABASE = "abasa_import_1_8_auth";
 export const LOCAL_CLUB_EXPIRY_DATABASE = "abasa_import_1_8_expiry";
 export const LOCAL_ONE_MEMBER_DATABASE = "abasa_import_1_8_one_member";
 export const LOCAL_MANAGER_IMPORT_DATABASE = "abasa_import_1_9_manager";
+export const LOCAL_INCIDENT_IMPORT_DATABASE = "abasa_import_1_9_incident";
 
 const LOCAL_IMPORT_DATABASES = new Set<string>([
   LOCAL_GENERAL_IMPORT_DATABASE,
@@ -37,6 +38,7 @@ const LOCAL_IMPORT_DATABASES = new Set<string>([
   LOCAL_CLUB_EXPIRY_DATABASE,
   LOCAL_ONE_MEMBER_DATABASE,
   LOCAL_MANAGER_IMPORT_DATABASE,
+  LOCAL_INCIDENT_IMPORT_DATABASE,
 ]);
 
 const PRODUCTION_PROJECT_REF = "grvomwpejsgokxcandkr";

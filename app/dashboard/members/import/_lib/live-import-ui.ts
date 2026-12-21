@@ -3,7 +3,10 @@
  * This module does not call the RPC and cannot enable a write gate.
  */
 
-import { sanitizeImportClientMessage } from "./import-error-text";
+import {
+  IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE,
+  sanitizeImportClientMessage,
+} from "./import-error-text";
 
 export type LiveImportOutcomeKind =
   | "persisted"
@@ -17,6 +20,7 @@ export type LiveImportPresentation = {
   kind: LiveImportOutcomeKind;
   message: string;
   runId: string | null;
+  importedCount?: number | null;
 };
 
 const DUPLICATE_TEXT =
@@ -86,6 +90,19 @@ export function interpretLiveImportResponse(
   };
   const code = typeof value.code === "string" ? value.code.trim() : "";
   const rawMessage = typeof value.message === "string" ? value.message : "";
+  const importedCount =
+    typeof (value as { importedCount?: unknown }).importedCount === "number"
+      ? (value as { importedCount: number }).importedCount
+      : null;
+
+  if (code === "database_emergency_stop" || code === "legacy_gate_blocked") {
+    return {
+      kind: "closed_gate",
+      message: IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE,
+      runId,
+      importedCount,
+    };
+  }
 
   if (value.ok === true && value.persisted === true && AMBIGUOUS_CODE.test(code)) {
     return {
@@ -112,6 +129,7 @@ export function interpretLiveImportResponse(
         "The server confirmed this import was saved."
       ),
       runId,
+      importedCount,
     };
   }
 
@@ -126,15 +144,25 @@ export function interpretLiveImportResponse(
 
   if (
     code === "writes_disabled" ||
+    /IMPORT_PRODUCTION_WRITES_ENABLED=false|database import write gate/i.test(
+      rawMessage
+    )
+  ) {
+    return {
+      kind: "closed_gate",
+      message: IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE,
+      runId,
+      importedCount,
+    };
+  }
+
+  if (
     code === "authorization_expired" ||
     code === "authorization_inactive" ||
     code === "one_member_rejected" ||
     code === "one_member_expired" ||
     code === "one_member_consumed" ||
-    code === "one_member_wrong_club" ||
-    /IMPORT_PRODUCTION_WRITES_ENABLED=false|database import write gate/i.test(
-      rawMessage
-    )
+    code === "one_member_wrong_club"
   ) {
     return {
       kind: "closed_gate",

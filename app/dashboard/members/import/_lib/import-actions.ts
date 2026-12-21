@@ -20,7 +20,11 @@ import {
   reviewedPlanMatches,
   STALE_IMPORT_PLAN_MESSAGE,
 } from "./manager-import-authorization";
-import { sanitizeImportClientMessage } from "./import-error-text";
+import {
+  IMPORT_SAVED_MESSAGE,
+  IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE,
+  sanitizeImportClientMessage,
+} from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
   buildImportMembersBatchRpcArgs,
@@ -65,7 +69,13 @@ import {
 } from "./types";
 
 export type RunMemberImportLiveResult =
-  | { ok: true; persisted: boolean; message: string; runId: string }
+  | {
+      ok: true;
+      persisted: boolean;
+      message: string;
+      runId: string;
+      importedCount?: number | null;
+    }
   | { ok: false; persisted: false; message: string; code: string; runId?: string };
 
 export type RunMemberImportDryRunResult =
@@ -696,15 +706,118 @@ export async function runMemberImportLive(
       persisted: false,
       code: live.code,
       runId: resolvedRunId,
-      message: sanitizeImportClientMessage(live.message),
+      message: presentLiveFailure(live.code, live.message),
     };
   }
 
   return {
     ok: true,
     persisted: true,
-    message: sanitizeImportClientMessage(live.message),
+    message: IMPORT_SAVED_MESSAGE,
     runId: resolvedRunId,
+    importedCount: importedCountFrom(live),
+  };
+}
+
+function importedCountFrom(live: ImportMembersBatchLiveResult): number | null {
+  const raw = live.rpcResult;
+  if (raw == null || typeof raw !== "object") return null;
+  const value = (raw as { imported_count?: unknown }).imported_count;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function presentLiveFailure(code: string, message: string): string {
+  if (
+    code === "database_emergency_stop" ||
+    code === "legacy_gate_blocked" ||
+    code === "writes_disabled"
+  ) {
+    return IMPORT_TEMPORARILY_UNAVAILABLE_MESSAGE;
+  }
+  return sanitizeImportClientMessage(message);
+}
+
+export async function reconcileMemberImportRun(runId: string): Promise<
+  | {
+      ok: true;
+      persisted: true;
+      runId: string;
+      importedCount: number | null;
+      message: string;
+    }
+  | { ok: false; code: string; runId: string; message: string }
+> {
+  const client = createMembersAuthClient();
+  const result = await client.rpc(
+    "member_import_run_status" as never,
+    { p_run_id: runId } as never
+  );
+  const error = result.error;
+  if (error) {
+    const missing = /PGRST202|schema cache|Could not find the function/i.test(
+      `${error.code ?? ""} ${error.message}`
+    );
+    return {
+      ok: false,
+      code: missing ? "unavailable" : "forbidden",
+      runId,
+      message: missing
+        ? "The previous import could not be checked. Submit the same import run again."
+        : "The previous import could not be checked.",
+    };
+  }
+  const body =
+    result.data != null && typeof result.data === "object"
+      ? (result.data as {
+          ok?: unknown;
+          code?: unknown;
+          status?: unknown;
+          imported_count?: unknown;
+          message?: unknown;
+        })
+      : null;
+  if (body?.ok !== true) {
+    const code = typeof body?.code === "string" ? body.code : "not_found";
+    return {
+      ok: false,
+      code,
+      runId,
+      message:
+        code === "not_found"
+          ? "This import run is not saved yet."
+          : "The previous import could not be checked.",
+    };
+  }
+  const status = typeof body.status === "string" ? body.status : "";
+  const code = typeof body.code === "string" ? body.code : status;
+  const importedCount =
+    typeof body.imported_count === "number" ? body.imported_count : null;
+  if (status === "completed" && code !== "failed") {
+    return {
+      ok: true,
+      persisted: true,
+      runId,
+      importedCount,
+      message: IMPORT_SAVED_MESSAGE,
+    };
+  }
+  if (status === "pending") {
+    return {
+      ok: false,
+      code: "in_progress",
+      runId,
+      message: "This import is still in progress. Wait before trying again.",
+    };
+  }
+  return {
+    ok: false,
+    code: code || "failed",
+    runId,
+    message:
+      presentLiveFailure(
+        code,
+        typeof body.message === "string" ? body.message : ""
+      ) || "The import did not save members.",
   };
 }
 
