@@ -15,6 +15,10 @@ import {
   executeMemberImportLiveRpc,
 } from "./execute";
 import {
+  evaluateGeneralLiveWindow,
+  generalLiveWindowRefusal,
+  IMPORT_AUTHORIZATION_INACTIVE_MESSAGE,
+  readGeneralLiveWindowEnv,
   readGeneralMemberImportMode,
   resolveMemberImportLiveGate,
 } from "./general-member-import";
@@ -432,16 +436,23 @@ export async function runMemberImportLive(
     ? (runId!.trim() as ImportRunId)
     : createImportRunId();
 
+  const now = new Date();
   const productionDecision = evaluateProductionLiveAuthorization(
     readProductionLiveAuthorizationEnv(process.env),
-    new Date(),
+    now,
     headers()
   );
+  const generalMode = readGeneralMemberImportMode(process.env);
+  const generalWindow = evaluateGeneralLiveWindow(
+    readGeneralLiveWindowEnv(process.env),
+    now
+  );
   const liveGate = resolveMemberImportLiveGate({
-    general: readGeneralMemberImportMode(process.env),
+    general: generalMode,
     trustedHostPassed: productionDecision.trustedHostPassed,
     environmentMatched: productionDecision.environmentMatched,
     legacyActive: productionDecision.active,
+    generalWindowActive: generalWindow === "active",
   });
   const generalAuthorization = liveGate === "general";
   if (liveGate === "emergency_stop") {
@@ -463,20 +474,32 @@ export async function runMemberImportLive(
     };
   }
   if (liveGate === "refused") {
+    const generalRefusal = generalMode.enabled
+      ? (generalLiveWindowRefusal(generalWindow) ?? {
+          code: "authorization_inactive" as const,
+          message: IMPORT_AUTHORIZATION_INACTIVE_MESSAGE,
+        })
+      : null;
     logLiveAuthorizationRefusal({
-      reason: productionDecision.reason,
+      reason:
+        generalMode.enabled && generalWindow === "expired"
+          ? "AUTHORIZATION_EXPIRED"
+          : productionDecision.reason === "authorized"
+            ? "AUTHORIZATION_DISABLED"
+            : productionDecision.reason,
       runId: resolvedRunId,
       trustedHostPassed: productionDecision.trustedHostPassed,
-      expiryPassed: productionDecision.expiryPassed,
+      expiryPassed: generalWindow === "active" && productionDecision.expiryPassed,
       payloadApproved: false,
       rpcReached: false,
     });
     return {
       ok: false,
       persisted: false,
-      code: "writes_disabled",
+      code: generalRefusal?.code ?? "writes_disabled",
       runId: resolvedRunId,
       message:
+        generalRefusal?.message ??
         "Production live authorization is not active (IMPORT_PRODUCTION_WRITES_ENABLED=false). Live RPC was not called.",
     };
   }

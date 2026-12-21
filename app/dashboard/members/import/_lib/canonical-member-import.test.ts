@@ -262,13 +262,14 @@ test("the server keeps a column the file parser still offers", async () => {
   assert.equal(parsed.rows[0]?.mapped.email, "v64");
 });
 
-test("emergency stop beats both live modes and general mode does not need the legacy window", () => {
+test("emergency stop beats both live modes and general mode requires its own window", () => {
   const host = { trustedHostPassed: true, environmentMatched: true };
   assert.equal(
     resolveMemberImportLiveGate({
       general: { enabled: true, emergencyStop: true },
       ...host,
       legacyActive: true,
+      generalWindowActive: true,
     }),
     "emergency_stop"
   );
@@ -277,14 +278,25 @@ test("emergency stop beats both live modes and general mode does not need the le
       general: { enabled: true, emergencyStop: false },
       ...host,
       legacyActive: false,
+      generalWindowActive: true,
     }),
     "general"
+  );
+  assert.equal(
+    resolveMemberImportLiveGate({
+      general: { enabled: true, emergencyStop: false },
+      ...host,
+      legacyActive: false,
+      generalWindowActive: false,
+    }),
+    "refused"
   );
   assert.equal(
     resolveMemberImportLiveGate({
       general: { enabled: false, emergencyStop: false },
       ...host,
       legacyActive: true,
+      generalWindowActive: false,
     }),
     "legacy"
   );
@@ -294,6 +306,7 @@ test("emergency stop beats both live modes and general mode does not need the le
       trustedHostPassed: false,
       environmentMatched: true,
       legacyActive: false,
+      generalWindowActive: true,
     }),
     "refused"
   );
@@ -302,6 +315,7 @@ test("emergency stop beats both live modes and general mode does not need the le
       general: { enabled: false, emergencyStop: false },
       ...host,
       legacyActive: false,
+      generalWindowActive: false,
     }),
     "refused"
   );
