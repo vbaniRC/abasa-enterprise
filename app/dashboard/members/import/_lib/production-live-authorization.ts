@@ -281,7 +281,12 @@ export function isClosedDatabaseImportGate(result: {
   ) {
     return true;
   }
-  if (result.code === "club_not_authorized" || result.code === "database_emergency_stop") {
+  if (
+    result.code === "club_not_authorized" ||
+    result.code === "database_emergency_stop" ||
+    result.code === "club_authorization_expired" ||
+    result.code === "legacy_gate_blocked"
+  ) {
     return true;
   }
   return false;

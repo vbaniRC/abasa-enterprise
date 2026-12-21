@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 
 import { createImportRunId } from "./idempotency";
 import {
+  IMPORT_AUTHORIZATION_EXPIRED_MESSAGE,
   IMPORT_CLIENT_FAILURE_MESSAGE,
   sanitizeImportClientMessage,
 } from "./import-error-text";
@@ -544,6 +545,21 @@ describe("1.6 RPC arg builder + gated invoke", () => {
       error: null,
     });
     assert.equal(inProgress.code, "in_progress");
+
+    const expired = interpretImportMembersBatchRpcResult({
+      data: {
+        ok: false,
+        code: "club_authorization_expired",
+        message: "duplicate key value violates unique constraint \"members_email_key\"",
+        detail: "Key (email)=(hidden@example.test) already exists.",
+      },
+      error: null,
+    });
+    assert.equal(expired.ok, false);
+    assert.equal(expired.persisted, false);
+    assert.equal(expired.code, "club_authorization_expired");
+    assert.equal(expired.message, IMPORT_AUTHORIZATION_EXPIRED_MESSAGE);
+    assert.doesNotMatch(JSON.stringify(expired.rpcResult), /hidden@example\.test/);
 
     const ok = interpretImportMembersBatchRpcResult({
       data: { ok: true, code: "completed", message: "done", inserted: 2 },

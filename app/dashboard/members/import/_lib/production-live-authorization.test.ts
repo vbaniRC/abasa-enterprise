@@ -627,6 +627,20 @@ test("closed database gate is classified without treating it as a host refusal",
     }),
     true
   );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "club_authorization_expired",
+      message: "Member import authorization has expired. No members were inserted.",
+    }),
+    true
+  );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "legacy_gate_blocked",
+      message: "The legacy global import flag cannot authorize a club import. No members were inserted.",
+    }),
+    true
+  );
 });
 
 test("refusal diagnostics omit secrets, payloads, and untrusted host text", () => {

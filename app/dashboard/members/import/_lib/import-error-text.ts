@@ -12,6 +12,9 @@ const UNSAFE_DATABASE_TEXT =
 export const IMPORT_CLIENT_FAILURE_MESSAGE =
   "The import could not be completed. No members were inserted.";
 
+export const IMPORT_AUTHORIZATION_EXPIRED_MESSAGE =
+  "Member import authorization has expired. No members were inserted.";
+
 export function sanitizeImportClientMessage(
   message: string | null | undefined
 ): string {

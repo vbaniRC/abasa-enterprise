@@ -42,6 +42,7 @@ import {
   type ImportRunId,
 } from "./idempotency";
 import {
+  IMPORT_AUTHORIZATION_EXPIRED_MESSAGE,
   IMPORT_CLIENT_FAILURE_MESSAGE,
   sanitizeImportClientMessage,
   stripUnsafeImportRpcFields,
@@ -351,6 +352,16 @@ export function interpretImportMembersBatchRpcResult(params: {
     typeof body?.message === "string" && body.message.trim().length > 0
       ? sanitizeImportClientMessage(body.message)
       : null;
+
+  if (rpcCode === "club_authorization_expired") {
+    return {
+      ok: false,
+      persisted: false,
+      code: rpcCode,
+      message: IMPORT_AUTHORIZATION_EXPIRED_MESSAGE,
+      rpcResult: safeData,
+    };
+  }
 
   return {
     ok,
