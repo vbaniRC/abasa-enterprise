@@ -22,6 +22,10 @@ import {
   readGeneralMemberImportMode,
   resolveMemberImportLiveGate,
 } from "./general-member-import";
+import {
+  decideOneMemberLiveRpc,
+  parseOneMemberGuardStatus,
+} from "./one-member-live-guard";
 import { sanitizeImportClientMessage } from "./import-error-text";
 import { createImportRunId, isValidImportRunId } from "./idempotency";
 import {
@@ -710,6 +714,42 @@ export async function runMemberImportLive(
 
   // User session — NOT getMembersAdminClient() / service_role.
   const sessionClient = createMembersAuthClient();
+  if (generalAuthorization) {
+    const statusResult = await (
+      sessionClient.rpc as unknown as (
+        fn: string
+      ) => Promise<{ data: unknown; error: { message: string } | null }>
+    )("member_import_one_member_guard_status");
+    const oneMember = decideOneMemberLiveRpc({
+      status: parseOneMemberGuardStatus(
+        statusResult.data,
+        statusResult.error != null
+      ),
+      items,
+      clubId,
+      runId: resolvedRunId,
+    });
+    if (oneMember.allow === false) {
+      logLiveAuthorizationRefusal({
+        reason:
+          oneMember.code === "authorization_expired"
+            ? "AUTHORIZATION_EXPIRED"
+            : "PAYLOAD_NOT_APPROVED",
+        runId: resolvedRunId,
+        trustedHostPassed: true,
+        expiryPassed: oneMember.code !== "authorization_expired",
+        payloadApproved: false,
+        rpcReached: false,
+      });
+      return {
+        ok: false,
+        persisted: false,
+        code: oneMember.code,
+        runId: resolvedRunId,
+        message: oneMember.message,
+      };
+    }
+  }
   const live = await executeMemberImportLiveRpc({
     clubId,
     items,

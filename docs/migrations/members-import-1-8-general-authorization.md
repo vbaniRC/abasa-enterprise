@@ -27,3 +27,11 @@ Committed member rows are not deleted by disabling a grant or turning the emerge
 Both must match `YYYY-MM-DDTHH:mm:ss[.sss]Z`. The expiry must be later than the start, and the span must be at most 30 minutes. The server clock must be at or after the start and strictly before the expiry. A missing, invalid, not-yet-started, expired, or longer window fails closed before the RPC. Nothing in the application renews either value. Replacing them requires a new production environment change.
 
 The legacy two-member path still uses only the expiry, and only while the remaining time is within 30 minutes. It does not become General LIVE. PostgreSQL still applies `emergency_stop`, `writes_enabled = false`, and the per-club `expires_at` independently. The import proceeds only while both the application window and the club grant are open.
+
+## Temporary one-member guard
+
+`docs/migrations/members-import-1-8-one-member-live-guard.sql` is a separate manual file. Applying it inserts one disabled row for GK AURA / Maja Testaura / `AURA-LIVE-001` / `2014-06-01`. It does not authorize an import.
+
+While that row is enabled, both the server action and `public.import_members_batch` accept only that member, and only before the row's own expiry. The database consumes the row in the same subtransaction as the successful insert. A failed insert does not consume it. Replaying the completed run stays idempotent. A second new run is rejected. The trigger refuses an expiry more than 20 minutes ahead.
+
+Disabling the row restores the per-club grant path without a deploy and without a permanent Maja exception. A later migration may drop the table, `public.member_import_one_member_guard_status()`, and the guard branch inside `import_members_batch` after the row is disabled. Emergency stop and grant expiry stay in force either way.
