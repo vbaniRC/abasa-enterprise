@@ -165,7 +165,9 @@ revoke all on function private.member_import_one_member_guard_window() from anon
 revoke all on function private.member_import_one_member_guard_window() from authenticated;
 revoke all on function private.member_import_one_member_guard_window() from service_role;
 
-create or replace function private.member_import_assert_one_member_open()
+drop function if exists private.member_import_assert_one_member_open();
+
+create or replace function private.member_import_assert_one_member_open(p_identity_checked boolean)
 returns void
 language plpgsql
 security definer
@@ -184,6 +186,11 @@ begin
   if not found or not coalesce(v_enabled, false) then
     return;
   end if;
+  -- Enabled after this call already decided the row was off. The payload
+  -- was not checked, so the insert cannot continue.
+  if not coalesce(p_identity_checked, false) then
+    raise exception 'one_member_rejected' using errcode = 'P0010';
+  end if;
   if v_consumed is not null then
     raise exception 'one_member_consumed' using errcode = 'P0010';
   end if;
@@ -193,10 +200,10 @@ begin
 end;
 $guard_assert$;
 
-revoke all on function private.member_import_assert_one_member_open() from public;
-revoke all on function private.member_import_assert_one_member_open() from anon;
-revoke all on function private.member_import_assert_one_member_open() from authenticated;
-revoke all on function private.member_import_assert_one_member_open() from service_role;
+revoke all on function private.member_import_assert_one_member_open(boolean) from public;
+revoke all on function private.member_import_assert_one_member_open(boolean) from anon;
+revoke all on function private.member_import_assert_one_member_open(boolean) from authenticated;
+revoke all on function private.member_import_assert_one_member_open(boolean) from service_role;
 
 create or replace function public.member_import_one_member_guard_status()
 returns jsonb
@@ -561,39 +568,33 @@ begin
 
   -- Temporary one-member authorization. A missing or disabled row does not
   -- narrow imports, so a later general club import needs no Maja exception.
-  -- The row is locked only while it is enabled, and only before a new claim.
-  select g.enabled
-  into v_guard_enabled
+  -- The row is locked for the whole call, including when it is disabled, so
+  -- an enable cannot land between this read and the insert.
+  select
+    g.enabled,
+    g.club_id,
+    g.first_name,
+    g.last_name,
+    g.external_code,
+    g.date_of_birth,
+    g.expires_at,
+    g.consumed_at,
+    g.consumed_run_id
+  into
+    v_guard_enabled,
+    v_guard_club_id,
+    v_guard_first_name,
+    v_guard_last_name,
+    v_guard_external_code,
+    v_guard_dob,
+    v_guard_expires_at,
+    v_guard_consumed_at,
+    v_guard_consumed_run_id
   from private.member_import_one_member_guard as g
-  where g.id;
+  where g.id
+  for update;
   v_guard_found := found;
-
-  if v_guard_found and coalesce(v_guard_enabled, false) then
-    select
-      g.enabled,
-      g.club_id,
-      g.first_name,
-      g.last_name,
-      g.external_code,
-      g.date_of_birth,
-      g.expires_at,
-      g.consumed_at,
-      g.consumed_run_id
-    into
-      v_guard_enabled,
-      v_guard_club_id,
-      v_guard_first_name,
-      v_guard_last_name,
-      v_guard_external_code,
-      v_guard_dob,
-      v_guard_expires_at,
-      v_guard_consumed_at,
-      v_guard_consumed_run_id
-    from private.member_import_one_member_guard as g
-    where g.id
-    for update;
-    v_guard_found := found;
-  end if;
+  v_guard_enabled := coalesce(v_guard_enabled, false);
 
   if v_guard_found and v_guard_enabled then
     v_guard_block := null;
@@ -776,12 +777,12 @@ begin
     -- Re-check wall-clock expiry after the claim and before every insert.
     -- clock_timestamp() moves during this transaction; now() does not.
     perform private.member_import_assert_club_import_open(v_club_id);
-    perform private.member_import_assert_one_member_open();
+    perform private.member_import_assert_one_member_open(v_guard_enabled);
     for v_elem in
       select value from jsonb_array_elements(p_rows)
     loop
       perform private.member_import_assert_club_import_open(v_club_id);
-      perform private.member_import_assert_one_member_open();
+      perform private.member_import_assert_one_member_open(v_guard_enabled);
       v_row_number := nullif(v_elem->>'row_number', '')::integer;
       v_first_name := nullif(btrim(coalesce(v_elem->>'first_name', '')), '');
       v_last_name := nullif(btrim(coalesce(v_elem->>'last_name', '')), '');
@@ -880,7 +881,7 @@ begin
     end loop;
 
     perform private.member_import_assert_club_import_open(v_club_id);
-    perform private.member_import_assert_one_member_open();
+    perform private.member_import_assert_one_member_open(v_guard_enabled);
     if v_guard_found and v_guard_enabled then
       update private.member_import_one_member_guard as g
       set

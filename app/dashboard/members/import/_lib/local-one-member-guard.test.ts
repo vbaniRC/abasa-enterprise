@@ -75,6 +75,34 @@ test(
       assert.equal(count("select count(*)::text from public.members"), beforeMembers);
       setGrant(CLUB_A, false);
 
+      setGrant(CLUB_A, true);
+      installTrigger(
+        "enable",
+        `update private.member_import_one_member_guard
+         set enabled = true,
+             expires_at = clock_timestamp() + interval '19 minutes'
+         where id;
+         return new;`
+      );
+      const enabledMidFlight = call(
+        MANAGER_A,
+        rowArgs(createImportRunId(), CLUB_A, {
+          first_name: "Local",
+          last_name: "Other",
+          external_code: "LOCAL18ONE-RACE-001",
+          date_of_birth: null,
+        })
+      );
+      assert.equal(enabledMidFlight.code, "one_member_rejected");
+      assert.equal(memberCount("LOCAL18ONE-RACE-001"), "0");
+      assert.equal(count("select enabled::text from private.member_import_one_member_guard"), "false");
+      assert.equal(
+        count("select (consumed_at is null)::text from private.member_import_one_member_guard"),
+        "true"
+      );
+      dropTrigger("enable");
+      setGrant(CLUB_A, false);
+
       queryLocalImport(
         db,
         `insert into public.club (id, name)
@@ -302,6 +330,7 @@ test(
       dropTrigger("expire");
       dropTrigger("stop");
       dropTrigger("fail");
+      dropTrigger("enable");
       queryLocalImport(
         db,
         `update private.member_import_one_member_guard
