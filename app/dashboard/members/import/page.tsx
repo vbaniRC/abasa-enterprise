@@ -9,6 +9,13 @@ import { getClubContext } from "@/app/dashboard/club/_lib/data";
 import { getMembers } from "@/app/dashboard/members/_lib/actions";
 import { ImportWizard } from "@/app/dashboard/members/import/_components/ImportWizard";
 import {
+  evaluateGeneralLiveWindow,
+  readGeneralLiveWindowEnv,
+  readGeneralMemberImportMode,
+  resolveMemberImportLiveGate,
+} from "@/app/dashboard/members/import/_lib/general-member-import";
+import { IMPORT_AUTHORIZATION_EXPIRED_MESSAGE } from "@/app/dashboard/members/import/_lib/import-error-text";
+import {
   evaluateProductionLiveAuthorization,
   readProductionLiveAuthorizationEnv,
 } from "@/app/dashboard/members/import/_lib/production-live-authorization";
@@ -28,11 +35,24 @@ export default async function MembersImportPage() {
   const testLiveWritesEnabled = isTestOnlyApplicationGateEnabled(
     readTestLiveImportServerEnv(process.env)
   );
-  const productionLiveAuthorized = evaluateProductionLiveAuthorization(
+  const now = new Date();
+  const productionDecision = evaluateProductionLiveAuthorization(
     readProductionLiveAuthorizationEnv(process.env),
-    new Date(),
+    now,
     headers()
-  ).active;
+  );
+  const generalWindow = evaluateGeneralLiveWindow(
+    readGeneralLiveWindowEnv(process.env),
+    now
+  );
+  const liveGate = resolveMemberImportLiveGate({
+    general: readGeneralMemberImportMode(process.env),
+    trustedHostPassed: productionDecision.trustedHostPassed,
+    environmentMatched: productionDecision.environmentMatched,
+    legacyActive: productionDecision.active,
+    generalWindowActive: generalWindow === "active",
+  });
+  const productionLiveAuthorized = liveGate === "general" || liveGate === "legacy";
   const directory = await getMembers({
     page: 1,
     search: "",
@@ -55,6 +75,9 @@ export default async function MembersImportPage() {
       <ModuleAlert tone="warning">
         Members Import 1.7. Production writes are disabled. Dry-run only.
       </ModuleAlert>
+      {generalWindow === "expired" && !productionLiveAuthorized ? (
+        <ModuleAlert tone="warning">{IMPORT_AUTHORIZATION_EXPIRED_MESSAGE}</ModuleAlert>
+      ) : null}
 
       <MembersCard
         title="Club members"

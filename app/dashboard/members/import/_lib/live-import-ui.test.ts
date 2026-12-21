@@ -32,6 +32,20 @@ describe("live import wizard interpretation", () => {
     assert.notEqual(result.kind, "persisted");
   });
 
+  it("shows an expired authorization without a retry path", () => {
+    const result = interpretLiveImportResponse({
+      ok: false,
+      persisted: false,
+      code: "authorization_expired",
+      message: "Member import authorization has expired. No members were inserted.",
+      runId: RUN,
+    });
+    assert.equal(result.kind, "closed_gate");
+    assert.match(result.message, /expired/);
+    assert.doesNotMatch(result.message, /ABASA_|process\.env/);
+    assert.notEqual(result.kind, "unknown");
+  });
+
   it("keeps a closed write gate off the success screen", () => {
     const result = interpretLiveImportResponse({
       ok: false,

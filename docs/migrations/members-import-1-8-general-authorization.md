@@ -16,3 +16,14 @@ The database boundary is separate:
 Platform superadmins can still update profiles, including `club_id`, through the existing `profiles_update_superadmin` policy. That update does not authorize an import. The profile's club at execution time still needs its own grant, and the emergency stop still applies.
 
 Committed member rows are not deleted by disabling a grant or turning the emergency stop on.
+
+## Application window for General LIVE
+
+`ABASA_GENERAL_MEMBER_IMPORT=1` does not authorize an import by itself. General LIVE also requires two server environment values:
+
+- `ABASA_PRODUCTION_LIVE_IMPORT_AUTHORIZED_AT` is the trusted start. The operator sets this absolute UTC timestamp when authorizing the window. The application does not derive it from the expiry, from the client, or from the database.
+- `ABASA_PRODUCTION_LIVE_IMPORT_EXPIRES_AT` is the existing absolute UTC expiry.
+
+Both must match `YYYY-MM-DDTHH:mm:ss[.sss]Z`. The expiry must be later than the start, and the span must be at most 30 minutes. The server clock must be at or after the start and strictly before the expiry. A missing, invalid, not-yet-started, expired, or longer window fails closed before the RPC. Nothing in the application renews either value. Replacing them requires a new production environment change.
+
+The legacy two-member path still uses only the expiry, and only while the remaining time is within 30 minutes. It does not become General LIVE. PostgreSQL still applies `emergency_stop`, `writes_enabled = false`, and the per-club `expires_at` independently. The import proceeds only while both the application window and the club grant are open.
