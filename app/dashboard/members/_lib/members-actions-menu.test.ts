@@ -29,7 +29,9 @@ test("members header moves Add member and Import Excel into the Actions menu", (
   assert.match(actions, /printHref\(filters\)/);
   assert.match(actions, /exportMembersWorkbook/);
   assert.doesNotMatch(actions, /createPortal/);
+  assert.match(actions, /className="relative inline-flex"/);
   assert.match(actions, /absolute right-0 top-full z-30/);
+  assert.ok(actions.indexOf('role="alert"') > actions.indexOf("top-full"));
   assert.match(actions, /w-\[min\(18rem,calc\(100vw-5rem\)\)\]/);
   assert.match(actions, /bg-surface-overlay/);
   const membersShell = readFileSync(
