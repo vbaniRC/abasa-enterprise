@@ -19,6 +19,8 @@ import {
   memberExportStatus,
   membersExportDate,
   membersExportFilename,
+  membersPrintGroupLabel,
+  membersPrintProgramLabel,
   type MembersExportRow,
 } from "@/app/dashboard/members/_lib/members-export";
 import type {
@@ -411,9 +413,25 @@ const EXPORT_PAGE_SIZE = 1000;
 
 export type MembersExportPayload = {
   clubName: string;
+  programName: string;
+  groupName: string;
   exportedOn: string;
   rows: MembersExportRow[];
 };
+
+function membersPrintFilterNames(scope: MembersListScope): {
+  programName: string;
+  groupName: string;
+} {
+  return {
+    programName: membersPrintProgramLabel(
+      scope.programs.find((program) => program.id === scope.selectedProgramId)?.name
+    ),
+    groupName: membersPrintGroupLabel(
+      scope.groups.find((group) => group.id === scope.selectedGroupId)?.name
+    ),
+  };
+}
 
 /**
  * All members of the signed-in manager's club that match the active filters.
@@ -428,6 +446,7 @@ export async function listMembersForExport(
   if (!scope.clubId || scope.empty) {
     return {
       clubName: scope.clubId ? await loadClubName(scope.supabase, scope.clubId) : "Club",
+      ...membersPrintFilterNames(scope),
       exportedOn,
       rows: [],
     };
@@ -471,6 +490,7 @@ export async function listMembersForExport(
 
   return {
     clubName: await loadClubName(scope.supabase, scope.clubId),
+    ...membersPrintFilterNames(scope),
     exportedOn,
     rows,
   };
