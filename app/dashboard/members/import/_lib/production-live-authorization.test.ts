@@ -21,6 +21,8 @@ import {
   isApprovedProductionLivePayload,
   isClosedDatabaseImportGate,
   isProductionLiveAuthorizationActive,
+  productionImportDeploymentAllowed,
+  resolveProductionLiveHost,
   productionLiveRefusalRecord,
   readTrustedRequestHost,
   PRODUCTION_LIVE_MAX_WINDOW_MS,
@@ -201,7 +203,6 @@ test("non-canonical, deployment, and missing hosts are rejected", () => {
   const now = new Date("2026-12-20T14:00:00.000Z");
   const env = openEnv("2026-12-20T14:10:00.000Z");
   const rejected = [
-    "www.a-basa.com",
     "abasa-enterprise-p02qfp1t4-robert-crevatinis-projects.vercel.app",
     "abasa-enterprise-libv.vercel.app",
     "localhost",
@@ -253,7 +254,7 @@ test("host validation failure does not call the live RPC", async () => {
   const allowed = isProductionLiveAuthorizationActive(
     env,
     now,
-    "www.a-basa.com"
+    "import.a-basa.com"
   );
   const result = await executeMemberImportLiveRpc({
     clubId: "00000000-0000-4000-8000-000000000101",
@@ -418,6 +419,118 @@ function decide(values: Record<string, string | null>, env = openEnv(OPEN_UNTIL)
   return evaluateProductionLiveAuthorization(env, now, headerList(values));
 }
 
+test("both production hosts are accepted only when host, forwarded host, and origin agree", () => {
+  const now = new Date("2026-12-20T14:00:00.000Z");
+  const expiresAt = "2026-12-20T14:10:00.000Z";
+  const apex = {
+    host: "a-basa.com",
+    "x-forwarded-host": "a-basa.com",
+    origin: "https://a-basa.com",
+  };
+  const www = {
+    host: "WWW.A-BASA.COM",
+    "x-forwarded-host": "www.a-basa.com",
+    origin: "https://www.a-basa.com",
+  };
+  assert.equal(resolveProductionLiveHost(headerList(apex)).reason, "ok");
+  assert.equal(resolveProductionLiveHost(headerList(apex)).trustedHost, "a-basa.com");
+  assert.equal(decide(apex).active, true);
+  assert.equal(decide(apex).reason, "authorized");
+  assert.equal(resolveProductionLiveHost(headerList(www)).reason, "ok");
+  assert.equal(resolveProductionLiveHost(headerList(www)).trustedHost, "www.a-basa.com");
+  assert.equal(decide(www).active, true);
+  assert.equal(decide(www).reason, "authorized");
+  assert.equal(
+    isProductionLiveAuthorizationActive(openEnv(expiresAt), now, "www.a-basa.com"),
+    true
+  );
+  assert.equal(
+    productionImportDeploymentAllowed(openEnv(expiresAt), true),
+    true
+  );
+
+  const rejected = [
+    {
+      name: "unauthorized host",
+      headers: { host: "example.com", "x-forwarded-host": "example.com", origin: "https://example.com" },
+      reason: "HOST_MISMATCH",
+    },
+    {
+      name: "preview host",
+      headers: {
+        host: "abasa-enterprise-p02qfp1t4-robert-crevatinis-projects.vercel.app",
+      },
+      reason: "HOST_MISMATCH",
+    },
+    {
+      name: "www forwarded host does not match apex",
+      headers: {
+        host: "a-basa.com",
+        "x-forwarded-host": "www.a-basa.com",
+        origin: "https://a-basa.com",
+      },
+      reason: "HOST_UNTRUSTED",
+    },
+    {
+      name: "apex forwarded host does not match www",
+      headers: {
+        host: "www.a-basa.com",
+        "x-forwarded-host": "a-basa.com",
+        origin: "https://www.a-basa.com",
+      },
+      reason: "HOST_UNTRUSTED",
+    },
+    {
+      name: "www origin does not match apex",
+      headers: {
+        host: "a-basa.com",
+        "x-forwarded-host": "a-basa.com",
+        origin: "https://www.a-basa.com",
+      },
+      reason: "HOST_AMBIGUOUS",
+    },
+    {
+      name: "apex origin does not match www",
+      headers: {
+        host: "www.a-basa.com",
+        "x-forwarded-host": "www.a-basa.com",
+        origin: "https://a-basa.com",
+      },
+      reason: "HOST_AMBIGUOUS",
+    },
+  ];
+  for (const entry of rejected) {
+    const decision = decide(entry.headers);
+    assert.equal(decision.active, false, entry.name);
+    assert.equal(decision.reason, entry.reason, entry.name);
+  }
+
+  const wwwPreview = decide(www, openEnv(expiresAt, { vercelEnv: "preview" }));
+  assert.equal(wwwPreview.active, false);
+  assert.equal(wwwPreview.reason, "AUTHORIZATION_DISABLED");
+  assert.equal(
+    productionImportDeploymentAllowed(
+      openEnv(expiresAt, { vercelEnv: "preview" }),
+      true
+    ),
+    false
+  );
+  assert.equal(
+    productionImportDeploymentAllowed(
+      openEnv(expiresAt, { vercelProjectId: "prj_other" }),
+      true
+    ),
+    false
+  );
+  assert.equal(
+    isClosedDatabaseImportGate({
+      code: "database_emergency_stop",
+      message: "Member import is stopped. No members were inserted.",
+    }),
+    true
+  );
+});
+
 test("aligned canonical host is the same decision for visibility and execution", async () => {
   const values = {
     host: "a-basa.com",
@@ -486,7 +599,7 @@ test("host disagreements and unlisted names fail closed before the RPC", async (
         "x-forwarded-host": "www.a-basa.com",
         origin: "https://a-basa.com",
       },
-      reason: "HOST_AMBIGUOUS",
+      reason: "HOST_UNTRUSTED",
     },
     {
       name: "unauthorized origin",
@@ -513,7 +626,6 @@ test("host disagreements and unlisted names fail closed before the RPC", async (
       reason: "HOST_MISMATCH",
     },
     { name: "localhost", headers: { host: "localhost" }, reason: "HOST_MISMATCH" },
-    { name: "www", headers: { host: "www.a-basa.com", "x-forwarded-host": "www.a-basa.com", origin: "https://www.a-basa.com" }, reason: "HOST_MISMATCH" },
     { name: "subdomain", headers: { host: "import.a-basa.com" }, reason: "HOST_MISMATCH" },
     { name: "unrelated domain", headers: { host: "example.com" }, reason: "HOST_MISMATCH" },
   ];

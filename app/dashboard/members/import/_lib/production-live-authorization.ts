@@ -13,6 +13,19 @@ import { parseExplicitUtcExpiration } from "./test-live-import";
 export const PRODUCTION_LIVE_PROJECT_ID = "prj_VPuVrAsGtUJHM5b25eejXbtJAvDY";
 export const PRODUCTION_SUPABASE_HOST = "grvomwpejsgokxcandkr.supabase.co";
 export const CANONICAL_PRODUCTION_HOST = "a-basa.com";
+export const WWW_PRODUCTION_HOST = "www.a-basa.com";
+
+const AUTHORIZED_PRODUCTION_HOSTS = new Set([
+  CANONICAL_PRODUCTION_HOST,
+  WWW_PRODUCTION_HOST,
+]);
+
+export function isAuthorizedProductionHost(
+  host: string | null | undefined
+): boolean {
+  return typeof host === "string" && AUTHORIZED_PRODUCTION_HOSTS.has(host);
+}
+
 export const PRODUCTION_LIVE_MAX_WINDOW_MS = 30 * 60 * 1000;
 
 const APPROVED_PRODUCTION_LIVE_MEMBERS = [
@@ -155,16 +168,15 @@ export function resolveProductionLiveHost(headerList: HeaderList): {
   if (forwarded.kind === "host" && forwarded.value !== host.value) {
     return {
       trustedHost: null,
-      reason:
-        forwarded.value === CANONICAL_PRODUCTION_HOST
-          ? "HOST_UNTRUSTED"
-          : "HOST_AMBIGUOUS",
+      reason: isAuthorizedProductionHost(forwarded.value)
+        ? "HOST_UNTRUSTED"
+        : "HOST_AMBIGUOUS",
     };
   }
   if (origin.kind === "host" && origin.value !== host.value) {
     return { trustedHost: null, reason: "HOST_AMBIGUOUS" };
   }
-  if (host.value !== CANONICAL_PRODUCTION_HOST) {
+  if (!isAuthorizedProductionHost(host.value)) {
     return { trustedHost: null, reason: "HOST_MISMATCH" };
   }
   return { trustedHost: host.value, reason: "ok" };
@@ -172,7 +184,7 @@ export function resolveProductionLiveHost(headerList: HeaderList): {
 
 /**
  * Trusted public host, or null when the header set is missing, malformed,
- * contradictory, or not the canonical production hostname.
+ * contradictory, or not an authorized production hostname.
  */
 export function readTrustedRequestHost(headerList: HeaderList): string | null {
   return resolveProductionLiveHost(headerList).trustedHost;
@@ -200,9 +212,9 @@ export function memberImportWriteDatabaseUrl(
 
 /**
  * Ordinary imports against the production database are accepted only from the
- * production deployment on a-basa.com. Any other database host is a local or
- * auxiliary target. This check has no time window and no member allowlist.
- * `env.supabaseUrl` must be the URL the write client will use.
+ * production deployment on a-basa.com or www.a-basa.com. Any other database
+ * host is a local or auxiliary target. This check has no time window and no
+ * member allowlist. `env.supabaseUrl` must be the URL the write client will use.
  */
 export function productionImportDeploymentAllowed(
   env: ProductionLiveAuthorizationEnv,
@@ -292,7 +304,7 @@ export function isProductionLiveAuthorizationActive(
   now: Date = new Date(),
   requestHost: string | null = null
 ): boolean {
-  if (requestHost !== CANONICAL_PRODUCTION_HOST) return false;
+  if (!isAuthorizedProductionHost(requestHost)) return false;
   return (
     productionEnvironmentMatches(env) &&
     productionLiveExpiryState(env, now) === "passed"
