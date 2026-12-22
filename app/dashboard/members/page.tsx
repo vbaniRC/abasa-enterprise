@@ -10,6 +10,7 @@ import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
 import { ClearMembersFilters } from "@/app/dashboard/members/_components/ClearMembersFilters";
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
+import { MembersDirectoryActions } from "@/app/dashboard/members/_components/MembersDirectoryActions";
 import { MembersFilterSummary } from "@/app/dashboard/members/_components/MembersFilterSummary";
 import { MembersToolbar } from "@/app/dashboard/members/_components/MembersToolbar";
 import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
@@ -144,11 +145,17 @@ export default async function MembersPage({ searchParams }: PageProps) {
       title="Members"
       description="Search, filter, and review members assigned to your authenticated club."
       action={
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center">
           <ModuleChip>
             <p className="font-semibold text-heading">{result.count} members</p>
             <p className="mt-1">Single-club member directory</p>
           </ModuleChip>
+          <MembersDirectoryActions
+            search={result.search}
+            status={result.status}
+            program={result.program}
+            group={result.group}
+          />
           <Link href="/dashboard/members/import" className={ui.btnSecondary}>
             Import Excel
           </Link>

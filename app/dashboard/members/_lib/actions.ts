@@ -13,6 +13,14 @@ import {
   removeMemberPhotoObject,
 } from "@/app/dashboard/members/_lib/photos";
 import { buildMembersSearchOrFilter } from "@/app/dashboard/members/_lib/member-search";
+import {
+  buildMembersExportWorkbook,
+  memberExportName,
+  memberExportStatus,
+  membersExportDate,
+  membersExportFilename,
+  type MembersExportRow,
+} from "@/app/dashboard/members/_lib/members-export";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -225,14 +233,36 @@ function toMemberRecord(member: {
   };
 }
 
-export async function getMembers(query: MembersQuery): Promise<MembersResult> {
+type MembersListScope = {
+  parsed: z.infer<typeof membersQuerySchema>;
+  supabase: MembersAdminClient;
+  clubId: string | null;
+  programs: MembersFilterOption[];
+  groups: MembersGroupFilterOption[];
+  selectedProgramId: string | null;
+  selectedGroupId: string | null;
+  filteredMemberIds: number[] | null;
+  empty: boolean;
+};
+
+async function resolveMembersListScope(
+  query: MembersQuery
+): Promise<MembersListScope> {
   const parsed = membersQuerySchema.parse(query);
   const { supabase, clubId } = await requireMembersManagerContext();
-  const from = (parsed.page - 1) * PAGE_SIZE;
-  const to = from + PAGE_SIZE - 1;
 
   if (!clubId) {
-    return emptyMembersResult(parsed, false);
+    return {
+      parsed,
+      supabase,
+      clubId: null,
+      programs: [],
+      groups: [],
+      selectedProgramId: null,
+      selectedGroupId: null,
+      filteredMemberIds: null,
+      empty: true,
+    };
   }
 
   // Programs and full club Groups are independent after club_id is known.
@@ -260,9 +290,15 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
 
   if (parsed.status === "pending") {
     return {
-      ...emptyMembersResult(parsed, true, programs, groups),
-      program: selectedProgramId ?? "",
-      group: selectedGroupId ?? "",
+      parsed,
+      supabase,
+      clubId,
+      programs,
+      groups,
+      selectedProgramId,
+      selectedGroupId,
+      filteredMemberIds: [],
+      empty: true,
     };
   }
 
@@ -274,38 +310,76 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     selectedProgramId ? groups : undefined
   );
 
-  if (filteredMemberIds && filteredMemberIds.length === 0) {
+  return {
+    parsed,
+    supabase,
+    clubId,
+    programs,
+    groups,
+    selectedProgramId,
+    selectedGroupId,
+    filteredMemberIds,
+    empty: Boolean(filteredMemberIds && filteredMemberIds.length === 0),
+  };
+}
+
+function applyMembersListFilters<Query>(
+  membersQuery: Query,
+  scope: MembersListScope
+): Query {
+  let next = membersQuery as Query & {
+    in: (column: "id", values: number[]) => Query;
+    or: (filters: string) => Query;
+    eq: (column: "active", value: boolean) => Query;
+  };
+  if (scope.filteredMemberIds) {
+    next = next.in("id", scope.filteredMemberIds) as typeof next;
+  }
+
+  const searchFilter = buildMembersSearchOrFilter(scope.parsed.search);
+  if (searchFilter) {
+    next = next.or(searchFilter) as typeof next;
+  }
+
+  if (scope.parsed.status === "active") {
+    next = next.eq("active", true) as typeof next;
+  }
+
+  if (scope.parsed.status === "inactive") {
+    next = next.eq("active", false) as typeof next;
+  }
+
+  return next;
+}
+
+export async function getMembers(query: MembersQuery): Promise<MembersResult> {
+  const scope = await resolveMembersListScope(query);
+  const { parsed } = scope;
+  const from = (parsed.page - 1) * PAGE_SIZE;
+  const to = from + PAGE_SIZE - 1;
+
+  if (!scope.clubId) {
+    return emptyMembersResult(parsed, false);
+  }
+
+  if (scope.empty) {
     return {
-      ...emptyMembersResult(parsed, true, programs, groups),
-      program: selectedProgramId ?? "",
-      group: selectedGroupId ?? "",
+      ...emptyMembersResult(parsed, true, scope.programs, scope.groups),
+      program: scope.selectedProgramId ?? "",
+      group: scope.selectedGroupId ?? "",
     };
   }
 
-  let membersQuery = supabase
-    .from("members")
-    .select(
-      "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path, external_code, oib, gender, address",
-      { count: "exact" }
-    )
-    .eq("club_id", clubId);
-
-  if (filteredMemberIds) {
-    membersQuery = membersQuery.in("id", filteredMemberIds);
-  }
-
-  const searchFilter = buildMembersSearchOrFilter(parsed.search);
-  if (searchFilter) {
-    membersQuery = membersQuery.or(searchFilter);
-  }
-
-  if (parsed.status === "active") {
-    membersQuery = membersQuery.eq("active", true);
-  }
-
-  if (parsed.status === "inactive") {
-    membersQuery = membersQuery.eq("active", false);
-  }
+  const membersQuery = applyMembersListFilters(
+    scope.supabase
+      .from("members")
+      .select(
+        "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path, external_code, oib, gender, address",
+        { count: "exact" }
+      )
+      .eq("club_id", scope.clubId),
+    scope
+  );
 
   const { data, error, count } = await membersQuery
     .order("created_at", { ascending: false })
@@ -326,11 +400,109 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     totalPages: Math.max(1, Math.ceil(totalCount / PAGE_SIZE)),
     search: parsed.search,
     status: parsed.status,
-    program: selectedProgramId ?? "",
-    group: selectedGroupId ?? "",
-    programs,
-    groups,
+    program: scope.selectedProgramId ?? "",
+    group: scope.selectedGroupId ?? "",
+    programs: scope.programs,
+    groups: scope.groups,
   };
+}
+
+const EXPORT_PAGE_SIZE = 1000;
+
+export type MembersExportPayload = {
+  clubName: string;
+  exportedOn: string;
+  rows: MembersExportRow[];
+};
+
+/**
+ * All members of the signed-in manager's club that match the active filters.
+ * Pagination is ignored so the export is not limited to the current page.
+ */
+export async function listMembersForExport(
+  query: MembersQuery
+): Promise<MembersExportPayload> {
+  const scope = await resolveMembersListScope(query);
+  const exportedOn = membersExportDate();
+
+  if (!scope.clubId || scope.empty) {
+    return {
+      clubName: scope.clubId ? await loadClubName(scope.supabase, scope.clubId) : "Club",
+      exportedOn,
+      rows: [],
+    };
+  }
+
+  const rows: MembersExportRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const membersQuery = applyMembersListFilters(
+      scope.supabase
+        .from("members")
+        .select("id, first_name, last_name, email, phone, active")
+        .eq("club_id", scope.clubId),
+      scope
+    );
+    const { data, error } = await membersQuery
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + EXPORT_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const page = data ?? [];
+    for (const member of page) {
+      rows.push({
+        name: memberExportName(member.first_name, member.last_name),
+        email: member.email ?? "",
+        phone: member.phone ?? "",
+        status: memberExportStatus(member.active),
+      });
+    }
+
+    if (page.length < EXPORT_PAGE_SIZE) {
+      break;
+    }
+    from += EXPORT_PAGE_SIZE;
+  }
+
+  return {
+    clubName: await loadClubName(scope.supabase, scope.clubId),
+    exportedOn,
+    rows,
+  };
+}
+
+export async function exportMembersWorkbook(query: MembersQuery): Promise<{
+  filename: string;
+  base64: string;
+}> {
+  const payload = await listMembersForExport(query);
+  const bytes = await buildMembersExportWorkbook(payload.rows);
+  return {
+    filename: membersExportFilename(payload.exportedOn),
+    base64: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+async function loadClubName(
+  supabase: MembersAdminClient,
+  clubId: string
+): Promise<string> {
+  const { data, error } = await supabase
+    .from("club")
+    .select("name")
+    .eq("id", clubId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data?.name?.trim() || "Club";
 }
 
 export async function getMemberById(memberId: number | string) {
