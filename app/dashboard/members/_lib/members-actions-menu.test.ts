@@ -28,8 +28,17 @@ test("members header moves Add member and Import Excel into the Actions menu", (
   assert.match(actions, /href="\/dashboard\/members\/import"/);
   assert.match(actions, /printHref\(filters\)/);
   assert.match(actions, /exportMembersWorkbook/);
-  assert.match(actions, /createPortal/);
-  assert.match(actions, /document\.body/);
+  assert.doesNotMatch(actions, /createPortal/);
+  assert.match(actions, /absolute right-0 z-30/);
+  assert.match(actions, /bg-surface-overlay/);
+  const membersShell = readFileSync(
+    "app/dashboard/members/_components/member-ui.tsx",
+    "utf8"
+  );
+  const shell = readFileSync("app/dashboard/_components/ModuleShell.tsx", "utf8");
+  assert.match(membersShell, /heroOverflowVisible/);
+  assert.match(shell, /module-hero relative z-20 overflow-visible/);
+  assert.match(shell, /module-hero overflow-hidden rounded-3xl/);
 });
 
 test("add and import destinations keep their existing permission gates", () => {
