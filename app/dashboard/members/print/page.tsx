@@ -40,6 +40,10 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
           .members-print-toolbar { display: none !important; }
           .members-print { max-width: none; padding: 0; }
         }
+        .members-print-meta { margin: 16px 0 0; }
+        .members-print-meta div { display: flex; gap: 8px; margin: 0 0 2px; font-size: 13px; }
+        .members-print-meta dt { font-weight: 700; min-width: 7.5rem; }
+        .members-print-meta dd { margin: 0; }
         .members-print table { width: 100%; border-collapse: collapse; }
         .members-print thead { display: table-header-group; }
         .members-print tr { break-inside: avoid; page-break-inside: avoid; }
@@ -56,8 +60,29 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
         </a>
         <PrintMembersButton />
       </div>
-      <h1 className="text-2xl font-semibold">{payload.clubName}</h1>
-      <p className="mt-1 text-sm text-neutral-600">Members · {payload.exportedOn}</p>
+      <h1 className="text-2xl font-semibold">Members</h1>
+      <dl className="members-print-meta">
+        <div>
+          <dt>Club</dt>
+          <dd>{payload.clubName}</dd>
+        </div>
+        <div>
+          <dt>Program</dt>
+          <dd>{payload.programName}</dd>
+        </div>
+        <div>
+          <dt>Group</dt>
+          <dd>{payload.groupName}</dd>
+        </div>
+        <div>
+          <dt>Date</dt>
+          <dd>{payload.exportedOn}</dd>
+        </div>
+        <div>
+          <dt>Total Members</dt>
+          <dd>{payload.rows.length}</dd>
+        </div>
+      </dl>
       <table className="mt-6">
         <thead>
           <tr>
