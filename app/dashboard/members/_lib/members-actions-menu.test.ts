@@ -28,6 +28,8 @@ test("members header moves Add member and Import Excel into the Actions menu", (
   assert.match(actions, /href="\/dashboard\/members\/import"/);
   assert.match(actions, /printHref\(filters\)/);
   assert.match(actions, /exportMembersWorkbook/);
+  assert.match(actions, /createPortal/);
+  assert.match(actions, /document\.body/);
 });
 
 test("add and import destinations keep their existing permission gates", () => {
