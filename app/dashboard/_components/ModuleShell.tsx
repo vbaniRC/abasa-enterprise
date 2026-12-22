@@ -9,6 +9,7 @@ type ModuleShellProps = {
   backHref?: string;
   backLabel?: string;
   action?: ReactNode;
+  heroOverflowVisible?: boolean;
   children: ReactNode;
 };
 
@@ -19,14 +20,31 @@ export function ModuleShell({
   backHref,
   backLabel = "Back",
   action,
+  heroOverflowVisible = false,
   children,
 }: ModuleShellProps) {
   return (
     <main className="module-page min-h-screen bg-background px-4 py-6 text-content sm:px-6 lg:px-10">
       <div className="module-stack mx-auto flex w-full max-w-7xl flex-col gap-8">
-        <section className="module-hero overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel">
-          <div className="module-hero-inner relative p-6 sm:p-8 lg:p-10">
-            <div className="absolute inset-0 bg-hero-wash" />
+        <section
+          className={
+            heroOverflowVisible
+              ? "module-hero relative z-20 overflow-visible rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel"
+              : "module-hero overflow-hidden rounded-3xl border border-panel bg-panel-soft shadow-hero backdrop-panel"
+          }
+        >
+          {heroOverflowVisible ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+            >
+              <div className="absolute inset-0 bg-hero-wash" />
+            </div>
+          ) : null}
+          <div className="module-hero-inner relative z-10 p-6 sm:p-8 lg:p-10">
+            {heroOverflowVisible ? null : (
+              <div className="absolute inset-0 bg-hero-wash" />
+            )}
             <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div>
                 {backHref ? (

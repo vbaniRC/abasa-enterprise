@@ -1,11 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { exportMembersWorkbook } from "@/app/dashboard/members/_lib/actions";
 import type { MembersQuery } from "@/app/dashboard/members/_lib/types";
+
+const menuItemClassName =
+  "block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading";
 
 type MembersDirectoryActionsProps = {
   search: string;
@@ -95,47 +99,65 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
   }
 
   return (
-    <div ref={rootRef} className="relative inline-flex flex-col items-stretch sm:items-end">
-      <button
-        type="button"
-        className={ui.btnSecondary}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
-      >
-        Actions
-        <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
-      </button>
-
-      {open ? (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label="Members actions"
-          className="absolute right-0 z-30 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-panel bg-panel p-1 shadow-panel"
+    <div ref={rootRef} className="inline-flex flex-col items-end">
+      <div className="relative inline-flex">
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen((current) => !current)}
         >
-          <a
-            role="menuitem"
-            href={printHref(filters)}
-            className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading"
-            onClick={() => setOpen(false)}
+          Actions
+          <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        {open ? (
+          <div
+            id={menuId}
+            role="menu"
+            aria-label="Members actions"
+            className="absolute right-0 top-full z-30 mt-2 w-[min(18rem,calc(100vw-5rem))] rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel"
           >
-            Print Members to PDF
-          </a>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={busy}
-            className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading disabled:opacity-60"
-            onClick={() => {
-              void exportExcel();
-            }}
-          >
-            {busy ? "Exporting…" : "Export Members to Excel"}
-          </button>
-        </div>
-      ) : null}
+            <Link
+              role="menuitem"
+              href="/dashboard/members/add"
+              className={menuItemClassName}
+              onClick={() => setOpen(false)}
+            >
+              + Add member
+            </Link>
+            <Link
+              role="menuitem"
+              href="/dashboard/members/import"
+              className={menuItemClassName}
+              onClick={() => setOpen(false)}
+            >
+              Import Excel
+            </Link>
+            <a
+              role="menuitem"
+              href={printHref(filters)}
+              className={menuItemClassName}
+              onClick={() => setOpen(false)}
+            >
+              Print Members to PDF
+            </a>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy}
+              className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading disabled:opacity-60"
+              onClick={() => {
+                void exportExcel();
+              }}
+            >
+              {busy ? "Exporting…" : "Export Members to Excel"}
+            </button>
+          </div>
+        ) : null}
+      </div>
 
       {error ? (
         <p className="mt-2 text-sm text-danger" role="alert">

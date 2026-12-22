@@ -29,6 +29,7 @@ export function MembersShell({
       backHref={backHref}
       backLabel="Back to members"
       action={action}
+      heroOverflowVisible
     >
       {children}
     </ModuleShell>
