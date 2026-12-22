@@ -29,6 +29,7 @@ test("members header moves Add member and Import Excel into the Actions menu", (
   assert.match(actions, /printHref\(filters\)/);
   assert.match(actions, /exportMembersWorkbook/);
   assert.doesNotMatch(actions, /createPortal/);
+  assert.match(actions, /inline-flex flex-col items-end/);
   assert.match(actions, /className="relative inline-flex"/);
   assert.match(actions, /absolute right-0 top-full z-30/);
   assert.ok(actions.indexOf('role="alert"') > actions.indexOf("top-full"));

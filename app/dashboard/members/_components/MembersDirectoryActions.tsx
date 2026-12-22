@@ -99,7 +99,7 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
   }
 
   return (
-    <div ref={rootRef} className="inline-flex flex-col items-stretch sm:items-end">
+    <div ref={rootRef} className="inline-flex flex-col items-end">
       <div className="relative inline-flex">
         <button
           type="button"
