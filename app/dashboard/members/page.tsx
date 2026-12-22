@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
-  PlusIcon,
 } from "@heroicons/react/24/outline";
 
 import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -156,13 +155,6 @@ export default async function MembersPage({ searchParams }: PageProps) {
             program={result.program}
             group={result.group}
           />
-          <Link href="/dashboard/members/import" className={ui.btnSecondary}>
-            Import Excel
-          </Link>
-          <Link href="/dashboard/members/add" className={ui.btnPrimary}>
-            <PlusIcon className="h-5 w-5" />
-            Add Member
-          </Link>
         </div>
       }
     >

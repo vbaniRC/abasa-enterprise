@@ -318,10 +318,12 @@ pass("pipeline composes real sibling modules (parse/validate/dupes/parents/execu
   assert.match(pipeline, /\*\* \*\*\* \*\*/);
 });
 
-pass("members page exposes tiny Import Members CTA", () => {
-  assert.match(membersPage, /href="\/dashboard\/members\/import"/);
-  assert.match(membersPage, /Import Excel/);
-  assert.match(membersPage, /ui\.btnSecondary/);
+pass("members page exposes Import Excel through the Actions menu", () => {
+  const actions = read("app/dashboard/members/_components/MembersDirectoryActions.tsx");
+  assert.match(membersPage, /MembersDirectoryActions/);
+  assert.doesNotMatch(membersPage, /href="\/dashboard\/members\/import"/);
+  assert.match(actions, /href="\/dashboard\/members\/import"/);
+  assert.match(actions, /Import Excel/);
 });
 
 console.log("Import UI contract tests complete.");

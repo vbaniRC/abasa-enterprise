@@ -1,11 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { exportMembersWorkbook } from "@/app/dashboard/members/_lib/actions";
 import type { MembersQuery } from "@/app/dashboard/members/_lib/types";
+
+const menuItemClassName =
+  "block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading";
 
 type MembersDirectoryActionsProps = {
   search: string;
@@ -115,10 +119,26 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
           aria-label="Members actions"
           className="absolute right-0 z-30 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-panel bg-panel p-1 shadow-panel"
         >
+          <Link
+            role="menuitem"
+            href="/dashboard/members/add"
+            className={menuItemClassName}
+            onClick={() => setOpen(false)}
+          >
+            + Add member
+          </Link>
+          <Link
+            role="menuitem"
+            href="/dashboard/members/import"
+            className={menuItemClassName}
+            onClick={() => setOpen(false)}
+          >
+            Import Excel
+          </Link>
           <a
             role="menuitem"
             href={printHref(filters)}
-            className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading"
+            className={menuItemClassName}
             onClick={() => setOpen(false)}
           >
             Print Members to PDF
