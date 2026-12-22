@@ -117,7 +117,7 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
           id={menuId}
           role="menu"
           aria-label="Members actions"
-          className="absolute right-0 z-30 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel"
+          className="absolute right-0 top-full z-30 mt-2 w-[min(18rem,calc(100vw-5rem))] rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel"
         >
           <Link
             role="menuitem"
