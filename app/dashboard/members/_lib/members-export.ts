@@ -64,13 +64,16 @@ export async function buildMembersExportWorkbook(
   ];
   sheet.getRow(1).font = { bold: true };
 
+  sheet.getColumn("phone").numFmt = "@";
+
   for (const row of rows) {
-    sheet.addRow({
+    const added = sheet.addRow({
       name: sanitizeMembersExportCell(row.name),
       email: sanitizeMembersExportCell(row.email),
-      phone: sanitizeMembersExportCell(row.phone),
+      phone: row.phone,
       status: row.status,
     });
+    added.getCell("phone").numFmt = "@";
   }
 
   const buffer = await workbook.xlsx.writeBuffer();

@@ -440,12 +440,13 @@ export async function listMembersForExport(
     const membersQuery = applyMembersListFilters(
       scope.supabase
         .from("members")
-        .select("first_name, last_name, email, phone, active")
+        .select("id, first_name, last_name, email, phone, active")
         .eq("club_id", scope.clubId),
       scope
     );
     const { data, error } = await membersQuery
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, from + EXPORT_PAGE_SIZE - 1);
 
     if (error) {

@@ -23,7 +23,7 @@ test("workbook keeps Croatian characters and the four directory columns", async 
     {
       name: memberExportName("Ana", "Kovač"),
       email: "ana.kovac@example.com",
-      phone: "091 111 222",
+      phone: "+385 91 111 222",
       status: "Active",
     },
     {
@@ -43,6 +43,7 @@ test("workbook keeps Croatian characters and the four directory columns", async 
     ["Name", "Email", "Phone", "Status"]
   );
   assert.equal(sheet.getRow(2).getCell(1).value, "Ana Kovač");
+  assert.equal(sheet.getRow(2).getCell(3).value, "+385 91 111 222");
   assert.equal(sheet.getRow(3).getCell(1).value, "Šime Đurić");
   assert.equal(sheet.rowCount, 3);
 });
@@ -75,6 +76,7 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   assert.match(exportFn, /resolveMembersListScope/);
   assert.match(exportFn, /\.eq\("club_id", scope\.clubId\)/);
   assert.match(exportFn, /EXPORT_PAGE_SIZE/);
+  assert.match(exportFn, /\.order\("id", \{ ascending: false \}\)/);
   assert.doesNotMatch(exportFn, /parsed\.page/);
   const page = readFileSync("app/dashboard/members/page.tsx", "utf8");
   assert.match(page, /MembersDirectoryActions/);

@@ -87,6 +87,7 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
       URL.revokeObjectURL(url);
       setOpen(false);
     } catch {
+      setOpen(false);
       setError("Members could not be exported.");
     } finally {
       setBusy(false);
