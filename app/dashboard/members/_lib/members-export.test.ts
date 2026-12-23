@@ -206,6 +206,7 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   assert.match(actions, /\.in\("group_id", groupIds\)/);
   assert.match(actions, /MEMBERSHIP_PAGE_SIZE/);
   assert.match(actions, /MEMBER_ID_FILTER_CHUNK/);
+  assert.match(actions, /if \(left\.created_at === null\) return -1/);
   assert.match(exportFn, /loadMembersForIdChunks/);
   assert.match(actions, /retainClubGroupIds/);
   assert.match(actions, /uniqueMemberIds/);

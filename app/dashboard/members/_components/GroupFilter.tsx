@@ -39,11 +39,13 @@ export function GroupFilter({
 
   if (value !== seenValue) {
     const nextUrlGroup = serializeMembersGroupFilter(parseMembersGroupFilter(value));
-    const latestPending = pendingGroups[pendingGroups.length - 1];
+    const arrivedIndex = pendingGroups.indexOf(nextUrlGroup);
     setSeenValue(value);
-    if (nextUrlGroup === latestPending || !pendingGroups.includes(nextUrlGroup)) {
+    if (arrivedIndex === -1 || arrivedIndex === pendingGroups.length - 1) {
       setDraftIds(null);
       setPendingGroups([]);
+    } else {
+      setPendingGroups(pendingGroups.slice(arrivedIndex + 1));
     }
   }
 
@@ -63,9 +65,7 @@ export function GroupFilter({
     const serialized = serializeMembersGroupFilter(nextIds);
     const nextSelected = parseMembersGroupFilter(serialized);
     selectedIdsRef.current = nextSelected;
-    setPendingGroups((current) =>
-      current.includes(serialized) ? current : [...current, serialized]
-    );
+    setPendingGroups((current) => [...current, serialized]);
     setDraftIds(nextSelected);
     router.push(
       buildMembersHref({

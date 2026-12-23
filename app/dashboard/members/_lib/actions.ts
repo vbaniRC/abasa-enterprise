@@ -408,10 +408,10 @@ function compareMembersByCreatedAtDesc(
   left: { created_at: string | null },
   right: { created_at: string | null }
 ): number {
-  const leftTime = left.created_at ?? "";
-  const rightTime = right.created_at ?? "";
-  if (leftTime === rightTime) return 0;
-  return leftTime < rightTime ? 1 : -1;
+  if (left.created_at === right.created_at) return 0;
+  if (left.created_at === null) return -1;
+  if (right.created_at === null) return 1;
+  return left.created_at < right.created_at ? 1 : -1;
 }
 
 function toExportRow(member: MembersListRow): MembersPrintRow {
