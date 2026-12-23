@@ -130,6 +130,16 @@ export function ParentImportWizard() {
     });
   }
 
+  function updateParentChoice(
+    rowNumber: number,
+    slot: 1 | 2,
+    patch: Partial<ParentSlotResolution>
+  ) {
+    const current = resolutionFor(rowNumber);
+    const existing = (slot === 1 ? current.parent1 : current.parent2) ?? {};
+    updateResolution(rowNumber, slot === 1 ? { parent1: { ...existing, ...patch } } : { parent2: { ...existing, ...patch } });
+  }
+
   function earlierParentChoices(rowNumber: number) {
     if (!preview) {
       return [];
@@ -416,6 +426,73 @@ export function ParentImportWizard() {
                       <p className="text-sm">
                         Parent {slot.slot}: {slot.fullName || "Incomplete"} {slot.invalid ? `— ${slot.invalid}` : ""}
                       </p>
+                      <p className="text-sm text-content-muted">
+                        Original name: {slot.fullName || "Incomplete"}
+                      </p>
+                      {slot.needsNameResolution ? (
+                        <div className="space-y-2">
+                          {slot.nameCandidates.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {slot.nameCandidates.map((candidate) => (
+                                <button
+                                  key={`${candidate.order}:${candidate.firstName}:${candidate.lastName}`}
+                                  type="button"
+                                  className={ui.btnSecondary}
+                                  onClick={() =>
+                                    updateParentChoice(row.rowNumber, slot.slot, {
+                                      firstName: candidate.firstName,
+                                      lastName: candidate.lastName,
+                                      nameConfirmed: false,
+                                    })
+                                  }
+                                >
+                                  {candidate.order === "surname-first"
+                                    ? `Surname first: ${candidate.lastName} ${candidate.firstName}`
+                                    : `Given name first: ${candidate.firstName} ${candidate.lastName}`}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          <label className="block space-y-1 text-sm">
+                            <span>Parent first name</span>
+                            <input
+                              className={ui.input}
+                              value={choice?.firstName ?? ""}
+                              onChange={(event) =>
+                                updateParentChoice(row.rowNumber, slot.slot, {
+                                  firstName: event.target.value,
+                                  nameConfirmed: false,
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="block space-y-1 text-sm">
+                            <span>Parent last name</span>
+                            <input
+                              className={ui.input}
+                              value={choice?.lastName ?? ""}
+                              onChange={(event) =>
+                                updateParentChoice(row.rowNumber, slot.slot, {
+                                  lastName: event.target.value,
+                                  nameConfirmed: false,
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(choice?.nameConfirmed)}
+                              onChange={(event) =>
+                                updateParentChoice(row.rowNumber, slot.slot, {
+                                  nameConfirmed: event.target.checked,
+                                })
+                              }
+                            />
+                            Confirm corrected parent name
+                          </label>
+                        </div>
+                      ) : null}
                       <select
                         className={ui.input}
                         value={
@@ -427,7 +504,7 @@ export function ParentImportWizard() {
                         }
                         onChange={(event) => {
                           const value = event.target.value;
-                          let next: ParentSlotResolution;
+                          let next: Partial<ParentSlotResolution>;
                           if (value === "create") {
                             next = { action: "create" };
                           } else if (value === "skip") {
@@ -439,13 +516,12 @@ export function ParentImportWizard() {
                               fromRow: Number(fromRow),
                               fromSlot: Number(fromSlot) === 2 ? 2 : 1,
                             };
-                          } else {
+                          } else if (value.startsWith("link:")) {
                             next = { action: "link", parentId: Number(value.replace("link:", "")) };
+                          } else {
+                            next = { action: undefined };
                           }
-                          updateResolution(
-                            row.rowNumber,
-                            slot.slot === 1 ? { parent1: next } : { parent2: next }
-                          );
+                          updateParentChoice(row.rowNumber, slot.slot, next);
                         }}
                       >
                         <option value="">Choose an action</option>

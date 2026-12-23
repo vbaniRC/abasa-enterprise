@@ -6,6 +6,14 @@ import {
   type ParentRelation,
 } from "./parent-input";
 
+export type ParentNameOrder = "given-first" | "surname-first";
+
+export type ParentNameCandidate = {
+  order: ParentNameOrder;
+  firstName: string;
+  lastName: string;
+};
+
 export type ParentImportChild = {
   id: number;
   firstName: string;
@@ -61,6 +69,8 @@ export type ParentSlotPlan = {
   relation: ParentRelation | null;
   existingCandidates: ParentImportParent[];
   duplicateWarning: boolean;
+  needsNameResolution: boolean;
+  nameCandidates: ParentNameCandidate[];
 };
 
 export type ParentImportRowPlan = {
@@ -86,10 +96,13 @@ export type ParentImportPreview = {
 };
 
 export type ParentSlotResolution = {
-  action: "skip" | "link" | "create" | "reuse";
+  action?: "skip" | "link" | "create" | "reuse";
   parentId?: number;
   fromRow?: number;
   fromSlot?: 1 | 2;
+  firstName?: string;
+  lastName?: string;
+  nameConfirmed?: boolean;
 };
 
 export type ParentImportResolution = {
@@ -105,24 +118,87 @@ function clean(value: string) {
 }
 
 const MULTI_PARENT_SEPARATOR = /\s+i\s+|[,;/&]|\s+and\s+/i;
+const NAME_CONTROL = /[\u0000-\u001F]/;
 
-function splitSurnameFirstParentName(fullName: string):
-  | { ok: true; firstName: string; lastName: string }
-  | { ok: false; message: string } {
-  const tokens = fullName.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+export const PARENT_NAME_SINGLE_MESSAGE =
+  "Enter the parent first name and last name, or skip this row.";
+export const PARENT_NAME_CONFIRM_MESSAGE =
+  "Confirm which part of the parent name is the surname.";
 
-  if (tokens.length !== 2) {
-    return {
-      ok: false,
-      message: "Enter the parent surname and first name.",
-    };
+function nameTokens(fullName: string) {
+  return clean(fullName).split(" ").filter(Boolean);
+}
+
+function uniqueCandidates(candidates: ParentNameCandidate[]) {
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    const key = `${candidate.firstName.toLowerCase()}\n${candidate.lastName.toLowerCase()}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+export function parentNameCandidates(fullName: string): ParentNameCandidate[] {
+  const tokens = nameTokens(fullName);
+
+  if (tokens.length === 2) {
+    const first = tokens[0] ?? "";
+    const second = tokens[1] ?? "";
+    return uniqueCandidates([
+      { order: "given-first", firstName: first, lastName: second },
+      { order: "surname-first", firstName: second, lastName: first },
+    ]);
   }
 
-  return {
-    ok: true,
-    firstName: tokens[1] ?? "",
-    lastName: tokens[0] ?? "",
-  };
+  if (tokens.length === 3) {
+    const first = tokens[0] ?? "";
+    const second = tokens[1] ?? "";
+    const third = tokens[2] ?? "";
+    return uniqueCandidates([
+      { order: "given-first", firstName: `${first} ${second}`, lastName: third },
+      { order: "surname-first", firstName: `${second} ${third}`, lastName: first },
+    ]);
+  }
+
+  return [];
+}
+
+function orderedNameCandidates(fullName: string, surnameFirst: boolean) {
+  const candidates = parentNameCandidates(fullName);
+  if (!surnameFirst) {
+    return candidates;
+  }
+
+  return [...candidates].sort(
+    (left, right) =>
+      Number(right.order === "surname-first") - Number(left.order === "surname-first")
+  );
+}
+
+function confirmedParentName(choice: ParentSlotResolution | undefined) {
+  if (!choice?.nameConfirmed) {
+    return null;
+  }
+
+  const firstName = clean(choice.firstName ?? "");
+  const lastName = clean(choice.lastName ?? "");
+
+  if (!firstName || !lastName) {
+    return null;
+  }
+
+  if (firstName.length > 80 || lastName.length > 80) {
+    return null;
+  }
+
+  if (NAME_CONTROL.test(firstName) || NAME_CONTROL.test(lastName)) {
+    return null;
+  }
+
+  return { firstName, lastName };
 }
 
 function childName(row: ParentImportRowInput) {
@@ -222,32 +298,45 @@ function planSlot(
       relation: null,
       existingCandidates: [],
       duplicateWarning: false,
+      needsNameResolution: false,
+      nameCandidates: [],
     };
   }
 
-  const split = surnameFirst ? splitSurnameFirstParentName(name) : splitParentFullName(name);
+  const tokens = name ? nameTokens(name) : [];
+  const nameCandidates = name ? orderedNameCandidates(name, surnameFirst) : [];
   const relation = parseParentRelation(relationText);
   let invalid: string | null = null;
+  let needsNameResolution = false;
 
   if (!name) {
     invalid = "Parent name is missing.";
   } else if (MULTI_PARENT_SEPARATOR.test(name)) {
     invalid = "Parent cell contains more than one name.";
-  } else if (split.ok === false) {
-    invalid = split.message;
   } else if (!relation) {
     invalid = "Choose Mother, Father, Legal Guardian, or Other Guardian.";
   } else if (emailText && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailText)) {
     invalid = "Enter a valid parent email or leave it blank.";
+  } else if (tokens.length < 2) {
+    needsNameResolution = true;
+    invalid = PARENT_NAME_SINGLE_MESSAGE;
+  } else {
+    needsNameResolution = true;
+    invalid = PARENT_NAME_CONFIRM_MESSAGE;
   }
 
   const planned = {
-    firstName: split.ok ? split.firstName : null,
-    lastName: split.ok ? split.lastName : null,
+    firstName: null as string | null,
+    lastName: null as string | null,
     email: emailText || null,
     phone: phoneText || null,
   };
-  const existingCandidates = invalid ? [] : parentCandidates(planned, parents);
+  const contactReady =
+    Boolean(relation) &&
+    !(emailText && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailText)) &&
+    Boolean(name) &&
+    !MULTI_PARENT_SEPARATOR.test(name);
+  const existingCandidates = contactReady ? parentCandidates(planned, parents) : [];
 
   return {
     slot,
@@ -261,6 +350,8 @@ function planSlot(
     relation,
     existingCandidates,
     duplicateWarning: existingCandidates.length > 1,
+    needsNameResolution,
+    nameCandidates,
   };
 }
 
@@ -345,8 +436,13 @@ export function planParentImportRows(
     newParentCandidates: planned.reduce(
       (count, row) =>
         count +
-        row.parents.filter((slot) => !slot.empty && !slot.invalid && slot.existingCandidates.length === 0)
-          .length,
+        row.parents.filter(
+          (slot) =>
+            !slot.empty &&
+            !slot.needsNameResolution &&
+            !slot.invalid &&
+            slot.existingCandidates.length === 0
+        ).length,
       0
     ),
     existingParentCandidates: planned.reduce(
@@ -441,16 +537,24 @@ export function buildParentImportWrites(
         continue;
       }
 
-      if (slot.invalid || !slot.firstName || !slot.lastName || !slot.relation) {
+      const choice = slot.slot === 1 ? resolution?.parent1 : resolution?.parent2;
+      const confirmedName = confirmedParentName(choice);
+
+      if (slot.invalid && !slot.needsNameResolution) {
         return {
           ok: false,
           message: `Correct the parent details on row ${row.rowNumber}.`,
         };
       }
 
-      const choice = slot.slot === 1 ? resolution?.parent1 : resolution?.parent2;
+      if (!slot.relation) {
+        return {
+          ok: false,
+          message: `Correct the parent details on row ${row.rowNumber}.`,
+        };
+      }
 
-      if (!choice) {
+      if (!choice?.action) {
         return {
           ok: false,
           message: `Confirm Parent ${slot.slot} on row ${row.rowNumber}.`,
@@ -560,6 +664,13 @@ export function buildParentImportWrites(
         continue;
       }
 
+      if (!confirmedName) {
+        return {
+          ok: false,
+          message: `Confirm the parent first name and last name on row ${row.rowNumber}.`,
+        };
+      }
+
       const email = normalizeParentEmail(slot.email);
       const emailTaken =
         email != null &&
@@ -589,8 +700,8 @@ export function buildParentImportWrites(
         kind: "create_and_link",
         memberId,
         batchKey,
-        firstName: slot.firstName,
-        lastName: slot.lastName,
+        firstName: confirmedName.firstName,
+        lastName: confirmedName.lastName,
         email: slot.email,
         phone: slot.phone,
         relation: slot.relation,
@@ -635,10 +746,13 @@ function canonicalSlot(slot: ParentSlotResolution | undefined) {
   }
 
   return {
-    action: slot.action,
+    action: slot.action ?? null,
     parentId: slot.parentId ?? null,
     fromRow: slot.fromRow ?? null,
     fromSlot: slot.fromSlot ?? null,
+    firstName: slot.firstName ?? null,
+    lastName: slot.lastName ?? null,
+    nameConfirmed: slot.nameConfirmed === true,
   };
 }
 
