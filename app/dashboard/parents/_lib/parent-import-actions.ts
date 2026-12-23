@@ -23,6 +23,7 @@ import {
 import {
   buildParentImportWrites,
   canonicalParentImportKey,
+  summarizeParentImportWrites,
   planParentImportRows,
   type ParentImportChild,
   type ParentImportLink,
@@ -276,7 +277,11 @@ export async function dryRunParentImport(input: {
   rows: ParentImportRowInput[];
   resolutions: ParentImportResolution[];
 }): Promise<
-  | { ok: true; writes: import("./parent-import-plan").ParentImportWrite[] }
+  | {
+      ok: true;
+      writes: import("./parent-import-plan").ParentImportWrite[];
+      summary: ReturnType<typeof summarizeParentImportWrites>;
+    }
   | { ok: false; message: string }
 > {
   const { clubId } = await managerClubId();
@@ -308,7 +313,11 @@ export async function dryRunParentImport(input: {
     return planned;
   }
 
-  return { ok: true, writes: planned.writes };
+  return {
+    ok: true,
+    writes: planned.writes,
+    summary: summarizeParentImportWrites(planned.writes),
+  };
 }
 
 export async function confirmParentImport(input: {
@@ -357,7 +366,10 @@ export async function confirmParentImport(input: {
   );
 
   if (planned.ok === false) {
-    return planned;
+    return {
+      ok: false,
+      message: `${planned.message} Run preview and resolve again. Nothing was saved.`,
+    };
   }
 
   const supabase = getMembersAdminClient();
