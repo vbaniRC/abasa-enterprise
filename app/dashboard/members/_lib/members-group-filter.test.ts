@@ -197,6 +197,7 @@ test("group multiselect stays keyboard accessible and usable on a narrow screen"
   assert.match(filter, /draftIds/);
   assert.match(filter, /pendingGroups/);
   assert.match(filter, /groupSeq=\$\{seq\}/);
+  assert.match(filter, /crypto\.randomUUID\(\)/);
   assert.match(filter, /item\.seq === groupSeq/);
   assert.match(filter, /pendingGroups\.slice\(arrivedIndex \+ 1\)/);
   const page = readFileSync("app/dashboard/members/page.tsx", "utf8");

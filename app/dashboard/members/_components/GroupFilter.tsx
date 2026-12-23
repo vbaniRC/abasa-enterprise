@@ -40,7 +40,6 @@ export function GroupFilter({
   const [pendingGroups, setPendingGroups] = useState<PendingGroupNav[]>([]);
   const [seenValue, setSeenValue] = useState(value);
   const [seenNav, setSeenNav] = useState(groupSeq);
-  const navSeqRef = useRef(Number(groupSeq) || 0);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -73,8 +72,7 @@ export function GroupFilter({
     const serialized = serializeMembersGroupFilter(nextIds);
     const nextSelected = parseMembersGroupFilter(serialized);
     selectedIdsRef.current = nextSelected;
-    navSeqRef.current += 1;
-    const seq = String(navSeqRef.current);
+    const seq = crypto.randomUUID();
     setPendingGroups((current) => [...current, { seq }]);
     setDraftIds(nextSelected);
     const href = buildMembersHref({
