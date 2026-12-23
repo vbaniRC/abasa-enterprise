@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { ParentsDirectoryActions } from "@/app/dashboard/parents/_components/ParentsDirectoryActions";
 import { listClubParentDirectory } from "@/app/dashboard/parents/_lib/parent-management-actions";
 import { PARENT_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/parents/_lib/parent-management-gate";
 import { isFailure } from "@/app/dashboard/parents/_lib/parent-input";
@@ -22,16 +23,8 @@ export default async function ParentsPage({ searchParams }: PageProps) {
       eyebrow="Parents & Guardians"
       title="Parents & Guardians"
       description="Parent and guardian contacts for this club. A contact is not a login."
-      action={
-        <div className="flex flex-wrap gap-3">
-          <Link href="/dashboard/parents/import" className={ui.btnSecondary}>
-            Import Excel
-          </Link>
-          <Link href="/dashboard/parents/new" className={ui.btnPrimary}>
-            Add Parent
-          </Link>
-        </div>
-      }
+      heroOverflowVisible
+      action={<ParentsDirectoryActions search={query} />}
     >
       {isFailure(directory) ? (
         <ModuleCard title="Parent management">
