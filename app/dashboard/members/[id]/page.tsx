@@ -16,6 +16,8 @@ import {
   StatusBadge,
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMemberById } from "@/app/dashboard/members/_lib/actions";
+import { listMemberParents } from "@/app/dashboard/members/_lib/member-parents-actions";
+import { parentRelationLabel } from "@/app/dashboard/parents/_lib/parent-input";
 import { getMemberPhotoViewerAccess } from "@/app/dashboard/members/_lib/photo-actions";
 import { withMemberPhotoUrl } from "@/app/dashboard/members/_lib/photo-display";
 import { MemberAvatar } from "@/components/member/MemberAvatar";
@@ -64,9 +66,10 @@ export default async function MemberDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [memberWithPhoto, access] = await Promise.all([
+  const [memberWithPhoto, access, linkedParents] = await Promise.all([
     withMemberPhotoUrl(member),
     getMemberPhotoViewerAccess(),
+    listMemberParents(member.id),
   ]);
   const fullName = `${member.first_name} ${member.last_name}`;
 
@@ -168,6 +171,35 @@ export default async function MemberDetailPage({ params }: PageProps) {
           ) : null}
         </MembersCard>
       </section>
+
+      <MembersCard
+        title="Parents & Guardians"
+        description="Parent contacts linked to this member in the current club."
+      >
+        {linkedParents.ok === false ? (
+          <p className="text-sm text-content-muted">{linkedParents.message}</p>
+        ) : linkedParents.parents.length === 0 ? (
+          <p className="text-sm text-content-subtle">No parents linked.</p>
+        ) : (
+          <ul className="space-y-3">
+            {linkedParents.parents.slice(0, 2).map((parent, index) => (
+              <li key={parent.parentId}>
+                <p className="font-medium text-heading">
+                  Parent {index + 1}: {parent.firstName} {parent.lastName}
+                </p>
+                <p className="text-sm text-content-muted">
+                  {parentRelationLabel(parent.relation)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-4">
+          <Link href={`/dashboard/members/${member.id}/parents`} className={ui.link}>
+            Manage parents
+          </Link>
+        </p>
+      </MembersCard>
 
       <MembersCard
         title="Member photo"

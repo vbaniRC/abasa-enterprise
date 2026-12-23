@@ -64,7 +64,7 @@ pass("member parents page no longer uses browser supabaseClient", () => {
   assert.match(memberParentsPage, /listMemberParents/);
   assert.match(memberParentsPanel, /unlinkMemberParent/);
   assert.match(memberParentsPanel, /PARENT_MANAGEMENT_PREPARED_MESSAGE/);
-  assert.match(memberParentsPage, /canCreate=\{false\}/);
+  assert.match(memberParentsPage, /canCreate=\{status.canCreate\}/);
   assert.match(
     read("app/dashboard/members/[id]/page.tsx"),
     /\/dashboard\/members\/\$\{member\.id\}\/parents/

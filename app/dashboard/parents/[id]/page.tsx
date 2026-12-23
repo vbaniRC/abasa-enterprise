@@ -1,17 +1,14 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
+import { ParentChildrenManager } from "@/app/dashboard/parents/_components/ParentChildrenManager";
 import { ParentEditor } from "@/app/dashboard/parents/_components/ParentEditor";
 import {
   getClubParent,
   getParentManagementStatus,
 } from "@/app/dashboard/parents/_lib/parent-management-actions";
 import { PARENT_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/parents/_lib/parent-management-gate";
-import {
-  isFailure,
-  PARENT_RELATION_OPTIONS,
-} from "@/app/dashboard/parents/_lib/parent-input";
+import { isFailure } from "@/app/dashboard/parents/_lib/parent-input";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -19,13 +16,6 @@ export const revalidate = 0;
 type PageProps = {
   params: { id: string };
 };
-
-function relationLabel(relation: string | null) {
-  return (
-    PARENT_RELATION_OPTIONS.find((option) => option.value === relation)?.label ??
-    "Parent"
-  );
-}
 
 export default async function EditParentPage({ params }: PageProps) {
   const [loaded, status] = await Promise.all([
@@ -77,33 +67,14 @@ export default async function EditParentPage({ params }: PageProps) {
           />
         </ModuleCard>
         <ModuleCard
-          title="Linked members"
-          description="Unlink a member from that member's Parents page. The parent contact stays."
+          title="Linked children"
+          description="Relationships stay inside this club. Unlinking keeps the parent profile."
         >
-          {parent.linkedMembers.length === 0 ? (
-            <p className="text-sm text-content-subtle">No linked members.</p>
-          ) : (
-            <ul className="space-y-3">
-              {parent.linkedMembers.map((member) => (
-                <li key={member.memberId}>
-                  <Link
-                    href={`/dashboard/members/${member.memberId}`}
-                    className={ui.link}
-                  >
-                    {member.firstName} {member.lastName}
-                  </Link>
-                  <p className="text-sm text-content-muted">
-                    {relationLabel(member.relation)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-4 text-sm">
-            <Link href={`/dashboard/parents/${parent.id}/children`} className={ui.link}>
-              Open linked members
-            </Link>
-          </p>
+          <ParentChildrenManager
+            parentId={parent.id}
+            linkedMembers={parent.linkedMembers}
+            canWrite={status.canWrite}
+          />
         </ModuleCard>
       </div>
     </ModuleShell>

@@ -9,18 +9,29 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 type PageProps = {
-  searchParams?: { q?: string };
+  searchParams?: { q?: string; page?: string };
 };
 
 export default async function ParentsPage({ searchParams }: PageProps) {
   const query = searchParams?.q ?? "";
-  const directory = await listClubParentDirectory(query);
+  const page = searchParams?.page ?? "1";
+  const directory = await listClubParentDirectory(query, page);
 
   return (
     <ModuleShell
-      eyebrow="Parents"
-      title="Parents"
-      description="Parent contacts for this club."
+      eyebrow="Parents & Guardians"
+      title="Parents & Guardians"
+      description="Parent and guardian contacts for this club. A contact is not a login."
+      action={
+        <div className="flex flex-wrap gap-3">
+          <Link href="/dashboard/parents/import" className={ui.btnSecondary}>
+            Import Excel
+          </Link>
+          <Link href="/dashboard/parents/new" className={ui.btnPrimary}>
+            Add Parent
+          </Link>
+        </div>
+      }
     >
       {isFailure(directory) ? (
         <ModuleCard title="Parent management">
@@ -58,35 +69,61 @@ export default async function ParentsPage({ searchParams }: PageProps) {
               <table className={ui.table}>
                 <thead className={ui.thead}>
                   <tr>
-                    <th className={ui.th}>Name</th>
-                    <th className={ui.th}>Contact</th>
-                    <th className={ui.th}>Linked members</th>
+                    <th className={ui.th}>Parent name</th>
+                    <th className={ui.th}>Email</th>
+                    <th className={ui.th}>Phone</th>
+                    <th className={ui.th}>Linked children</th>
+                    <th className={ui.th}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {directory.parents.map((parent) => (
                     <tr key={parent.id} className={ui.tr}>
                       <td className={ui.td}>
-                        <Link
-                          href={`/dashboard/parents/${parent.id}`}
-                          className={ui.link}
-                        >
-                          {parent.firstName} {parent.lastName}
-                        </Link>
+                        {parent.firstName} {parent.lastName}
                       </td>
+                      <td className={ui.td}>{parent.email || "No email"}</td>
+                      <td className={ui.td}>{parent.phone || "No phone"}</td>
+                      <td className={ui.td}>{parent.linkedMemberCount}</td>
                       <td className={ui.td}>
-                        <div>{parent.email || "No email"}</div>
-                        <div className="text-content-muted">
-                          {parent.phone || "No phone"}
+                        <div className="flex flex-wrap gap-3">
+                          <Link href={`/dashboard/parents/${parent.id}`} className={ui.link}>
+                            View
+                          </Link>
+                          <Link href={`/dashboard/parents/${parent.id}`} className={ui.link}>
+                            Edit
+                          </Link>
                         </div>
                       </td>
-                      <td className={ui.td}>{parent.linkedMemberCount}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          <div className="mt-4 flex items-center justify-between text-sm text-content-muted">
+            <span>
+              Page {directory.page} of {directory.totalPages}
+            </span>
+            <div className="flex gap-3">
+              {directory.page > 1 ? (
+                <Link
+                  href={`/dashboard/parents?q=${encodeURIComponent(query)}&page=${directory.page - 1}`}
+                  className={ui.link}
+                >
+                  Previous
+                </Link>
+              ) : null}
+              {directory.page < directory.totalPages ? (
+                <Link
+                  href={`/dashboard/parents?q=${encodeURIComponent(query)}&page=${directory.page + 1}`}
+                  className={ui.link}
+                >
+                  Next
+                </Link>
+              ) : null}
+            </div>
+          </div>
         </ModuleCard>
       )}
     </ModuleShell>

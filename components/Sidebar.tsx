@@ -41,7 +41,7 @@ type SidebarItemProps = Omit<SidebarLink, "key"> & {
 export const ALL_SIDEBAR_LINKS: SidebarLink[] = [
   { key: "dashboard", name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { key: "members", name: "Members", href: "/dashboard/members", icon: Users },
-  { key: "parents", name: "Parents", href: "/dashboard/parents", icon: UserRound },
+  { key: "parents", name: "Parents & Guardians", href: "/dashboard/parents", icon: UserRound },
   { key: "groups", name: "Groups", href: "/dashboard/groups", icon: Layers },
   { key: "programs", name: "Programs", href: "/dashboard/programs", icon: BookOpen },
   { key: "locations", name: "Locations", href: "/dashboard/locations", icon: MapPin },

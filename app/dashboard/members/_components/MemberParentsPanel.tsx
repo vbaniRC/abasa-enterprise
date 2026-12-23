@@ -17,7 +17,7 @@ type MemberParentsPanelProps = {
   initialParents: LinkedParentRecord[];
   canWrite: boolean;
   canSearch: boolean;
-  canCreate: false;
+  canCreate: boolean;
 };
 
 function relationLabel(relation: string | null) {

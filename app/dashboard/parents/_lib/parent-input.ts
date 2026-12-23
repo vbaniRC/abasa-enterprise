@@ -1,8 +1,23 @@
 export const PARENT_RELATION_OPTIONS = [
+  { value: "mother", label: "Mother" },
+  { value: "father", label: "Father" },
+  { value: "legal_guardian", label: "Legal Guardian" },
+  { value: "other_guardian", label: "Other Guardian" },
   { value: "parent", label: "Parent" },
   { value: "guardian", label: "Guardian" },
   { value: "other", label: "Other contact" },
 ] as const;
+
+export const PARENT_RELATION_FORM_OPTIONS = PARENT_RELATION_OPTIONS.filter(
+  (option) =>
+    option.value === "mother" ||
+    option.value === "father" ||
+    option.value === "legal_guardian" ||
+    option.value === "other_guardian"
+);
+
+/** Version 1.0 default. The database rule table can raise this later. */
+export const MAX_ACTIVE_PARENTS_PER_CHILD = 2;
 
 export type ParentRelation = (typeof PARENT_RELATION_OPTIONS)[number]["value"];
 
@@ -42,16 +57,93 @@ function cleanText(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+const RELATION_ALIASES: Record<string, ParentRelation> = {
+  mother: "mother",
+  majka: "mother",
+  father: "father",
+  otac: "father",
+  "legal guardian": "legal_guardian",
+  legal_guardian: "legal_guardian",
+  guardian: "guardian",
+  "other guardian": "other_guardian",
+  other_guardian: "other_guardian",
+  parent: "parent",
+  other: "other",
+};
+
 export function parseParentRelation(value: unknown): ParentRelation | null {
   if (value == null || value === "") {
     return "parent";
   }
 
-  if (typeof value !== "string" || !RELATION_VALUES.has(value)) {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  const alias = RELATION_ALIASES[normalized] ?? RELATION_ALIASES[value.trim()];
+
+  if (alias) {
+    return alias;
+  }
+
+  if (!RELATION_VALUES.has(value)) {
     return null;
   }
 
   return value as ParentRelation;
+}
+
+export function parentRelationLabel(relation: string | null) {
+  return (
+    PARENT_RELATION_OPTIONS.find((option) => option.value === relation)?.label ??
+    "Parent"
+  );
+}
+
+export function splitParentFullName(fullName: string):
+  | { ok: true; firstName: string; lastName: string }
+  | { ok: false; message: string } {
+  const tokens = fullName.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+
+  if (tokens.length < 2) {
+    return {
+      ok: false,
+      message: "Enter the parent first name and last name.",
+    };
+  }
+
+  return {
+    ok: true,
+    firstName: tokens.slice(0, -1).join(" "),
+    lastName: tokens[tokens.length - 1] ?? "",
+  };
+}
+
+export function normalizeParentEmail(value: string | null | undefined) {
+  const email = (value ?? "").trim().toLowerCase();
+  return email || null;
+}
+
+export function normalizeParentPhone(value: string | null | undefined) {
+  const raw = (value ?? "").trim();
+
+  if (!raw) {
+    return null;
+  }
+
+  const plus = raw.startsWith("+") ? "+" : "";
+  const digits = raw.replace(/\D/g, "");
+
+  if (!digits) {
+    return null;
+  }
+
+  return `${plus}${digits}`;
+}
+
+export function activeParentLimitReached(activeCount: number, limit = MAX_ACTIVE_PARENTS_PER_CHILD) {
+  return activeCount >= limit;
 }
 
 export function parseParentContact(

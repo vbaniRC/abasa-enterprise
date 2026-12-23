@@ -14,6 +14,7 @@ import {
   readParentManagementWritesEnabled,
 } from "./parent-management-gate";
 import {
+  activeParentLimitReached,
   isFailure,
   parentsVisibleToClub,
   parentSearchOrFilter,
@@ -21,14 +22,21 @@ import {
   parseParentRelation,
   type ParentDirectoryRow,
 } from "./parent-input";
-import { probeParentsClubSchemaLive } from "./parent-schema";
+import {
+  probeParentCreateRpcLive,
+  probeParentImportSchemaLive,
+  probeParentsClubSchemaLive,
+} from "./parent-schema";
 
 export type ParentManagementStatus = {
   schemaReady: boolean;
   canWrite: boolean;
   canSearch: boolean;
-  canCreate: false;
+  canCreate: boolean;
+  canImport: boolean;
 };
+
+const DIRECTORY_PAGE_SIZE = 10;
 
 export type ParentSearchResult =
   | { ok: true; parents: ParentDirectoryRow[] }
@@ -111,12 +119,15 @@ export async function getParentManagementStatus(): Promise<ParentManagementStatu
   await requireClubManager();
   const schemaReady = await probeParentsClubSchemaLive();
   const writesEnabled = readParentManagementWritesEnabled();
+  const rpcReady = schemaReady ? await probeParentCreateRpcLive() : false;
+  const importReady = schemaReady ? await probeParentImportSchemaLive() : false;
 
   return {
     schemaReady,
     canWrite: writesEnabled && schemaReady,
     canSearch: schemaReady,
-    canCreate: false,
+    canCreate: writesEnabled && schemaReady && rpcReady,
+    canImport: writesEnabled && schemaReady && importReady,
   };
 }
 
@@ -250,38 +261,105 @@ async function linkedMembersForParents(clubId: string, parentIds: number[]) {
 }
 
 export async function listClubParentDirectory(
-  rawQuery = ""
+  rawQuery = "",
+  rawPage: string | number = 1
 ): Promise<
-  | { ok: true; parents: Array<ParentDirectoryRow & { linkedMemberCount: number }> }
+  | {
+      ok: true;
+      parents: Array<ParentDirectoryRow & { linkedMemberCount: number }>;
+      page: number;
+      totalPages: number;
+      totalCount: number;
+    }
   | { ok: false; message: string }
 > {
-  const found = await searchClubParents(rawQuery, { allowEmpty: true });
-
-  if (isFailure(found)) {
-    return { ok: false, message: found.message };
-  }
-
   const clubId = await managerClub();
 
   if (!clubId) {
     return { ok: false, message: "Club not found." };
   }
 
+  const schemaReady = await probeParentsClubSchemaLive();
+
+  if (!schemaReady) {
+    return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
+  }
+
+  const term = typeof rawQuery === "string" ? rawQuery : "";
+  const filter = parentSearchOrFilter(term);
+  const pageNumber = Math.max(1, Number(rawPage) || 1);
+
+  if (!filter && term.trim()) {
+    return {
+      ok: true,
+      parents: [],
+      page: 1,
+      totalPages: 1,
+      totalCount: 0,
+    };
+  }
+
+  const supabase = getMembersAdminClient();
+  let countQuery = supabase
+    .from("parents")
+    .select("id", { count: "exact", head: true })
+    .eq("club_id", clubId);
+  let query = supabase
+    .from("parents")
+    .select("id, club_id, first_name, last_name, email, phone")
+    .eq("club_id", clubId)
+    .order("last_name", { ascending: true })
+    .order("first_name", { ascending: true });
+
+  if (filter) {
+    countQuery = countQuery.or(filter);
+    query = query.or(filter);
+  }
+
+  const from = (pageNumber - 1) * DIRECTORY_PAGE_SIZE;
+  const [{ count, error: countError }, { data, error }] = await Promise.all([
+    countQuery,
+    query.range(from, from + DIRECTORY_PAGE_SIZE - 1),
+  ]);
+
+  if (countError || error) {
+    console.error("[parents] directory failed", {
+      code: countError?.code ?? error?.code,
+    });
+    return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
+  }
+
+  const visible = parentsVisibleToClub(
+    (data ?? []).map((row) => ({
+      id: row.id,
+      clubId: row.club_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      email: row.email,
+      phone: row.phone,
+    })),
+    clubId
+  );
   const counts = await linkedMembersForParents(
     clubId,
-    found.parents.map((parent) => parent.id)
+    visible.map((parent) => parent.id)
   );
 
   if (!counts) {
     return { ok: false, message: "Unable to load linked members." };
   }
 
+  const totalCount = count ?? 0;
+
   return {
     ok: true,
-    parents: found.parents.map((parent) => ({
+    parents: visible.map((parent) => ({
       ...parent,
       linkedMemberCount: counts.get(parent.id) ?? 0,
     })),
+    page: pageNumber,
+    totalPages: Math.max(1, Math.ceil(totalCount / DIRECTORY_PAGE_SIZE)),
+    totalCount,
   };
 }
 
@@ -482,7 +560,150 @@ export async function createParentAndLink(input: {
     return { ok: false, message: "Choose Parent, Guardian, or Other contact." };
   }
 
-  const blocked = decideCreateAndLink();
+  const rpcReady = await probeParentCreateRpcLive();
+  const blocked = decideCreateAndLink({ rpcReady });
 
-  return { ok: false, message: parentMutationMessage(blocked.block) };
+  if (blocked.ok === false) {
+    return { ok: false, message: parentMutationMessage(blocked.block) };
+  }
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const supabase = getMembersAdminClient();
+  const { data: member, error: memberError } = await supabase
+    .from("members")
+    .select("id, club_id")
+    .eq("id", memberId)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (memberError || !member) {
+    return { ok: false, message: "Member not found." };
+  }
+
+  const { count, error: countError } = await supabase
+    .from("members_parents")
+    .select("parent_id", { count: "exact", head: true })
+    .eq("member_id", memberId);
+
+  if (countError) {
+    return { ok: false, message: "Unable to verify existing parent links." };
+  }
+
+  if (activeParentLimitReached(count ?? 0)) {
+    return {
+      ok: false,
+      message: "This child already has the maximum number of active parents.",
+    };
+  }
+
+  const { data: createdId, error: rpcError } = await supabase.rpc(
+    "create_parent_contact_and_link",
+    {
+      p_club_id: clubId,
+      p_member_id: memberId,
+      p_first_name: contact.contact.firstName,
+      p_last_name: contact.contact.lastName,
+      p_email: contact.contact.email,
+      p_phone: contact.contact.phone,
+      p_relation: relation,
+    }
+  );
+
+  if (rpcError || !createdId) {
+    console.error("[parents] create and link failed", { code: rpcError?.code });
+    return { ok: false, message: "Unable to save parent." };
+  }
+
+  revalidateParent(createdId, [memberId]);
+  return { ok: true, message: "Parent created and linked." };
+}
+
+export async function createParentContact(input: {
+  firstName: unknown;
+  lastName: unknown;
+  email?: unknown;
+  phone?: unknown;
+  clientClubId?: unknown;
+}): Promise<MemberActionResult & { parentId?: number }> {
+  const clubId = await managerClub();
+  const closed = await rejectClosedWrites(clubId);
+
+  if (closed) {
+    return closed;
+  }
+
+  const contact = parseParentContact(input, clubId ?? "");
+
+  if (isFailure(contact)) {
+    return { ok: false, message: contact.message };
+  }
+
+  const supabase = getMembersAdminClient();
+  const { data, error } = await supabase
+    .from("parents")
+    .insert({
+      club_id: contact.contact.clubId,
+      first_name: contact.contact.firstName,
+      last_name: contact.contact.lastName,
+      email: contact.contact.email,
+      phone: contact.contact.phone,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (error || !data) {
+    console.error("[parents] create failed", { code: error?.code });
+    return { ok: false, message: "Unable to save parent." };
+  }
+
+  revalidateParent(data.id);
+  return { ok: true, message: "Parent saved.", parentId: data.id };
+}
+
+export async function searchClubMembersForParent(rawQuery: string): Promise<
+  | {
+      ok: true;
+      members: Array<{ id: number; firstName: string; lastName: string }>;
+    }
+  | { ok: false; message: string }
+> {
+  const clubId = await managerClub();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const term = typeof rawQuery === "string" ? rawQuery.trim().slice(0, 80) : "";
+
+  if (!term || /[,"()\\]/.test(term)) {
+    return { ok: true, members: [] };
+  }
+
+  const visible = term.replace(/[%_]/g, "");
+  const quoted = `"%${visible}%"`;
+  const supabase = getMembersAdminClient();
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, first_name, last_name")
+    .eq("club_id", clubId)
+    .or(`first_name.ilike.${quoted},last_name.ilike.${quoted}`)
+    .order("last_name", { ascending: true })
+    .limit(20);
+
+  if (error) {
+    console.error("[parents] member search failed", { code: error.code });
+    return { ok: false, message: "Unable to search members." };
+  }
+
+  return {
+    ok: true,
+    members: (data ?? []).map((member) => ({
+      id: member.id,
+      firstName: member.first_name,
+      lastName: member.last_name,
+    })),
+  };
 }

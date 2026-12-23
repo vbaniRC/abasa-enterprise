@@ -72,13 +72,13 @@ pass("13. search always constrains club_id and fails closed without schema", () 
   assert.match(body, /parentsVisibleToClub/);
 });
 
-pass("17. create-and-link performs no insert and no rpc", () => {
+pass("17. create-and-link stays gated and uses the reviewed function", () => {
   const body = functionBody(actions, "createParentAndLink");
+  assert.match(body, /rejectClosedWrites/);
   assert.match(body, /decideCreateAndLink/);
-  assert.doesNotMatch(body, /\.insert\(/);
-  assert.doesNotMatch(body, /\.rpc\(/);
-  assert.doesNotMatch(body, /\.from\("parents"\)/);
-  assert.doesNotMatch(body, /\.from\("members_parents"\)/);
+  assert.match(body, /create_parent_contact_and_link/);
+  assert.doesNotMatch(body, /\.from\("parents"\)\s*\.insert/);
+  assert.ok(body.indexOf("rejectClosedWrites") < body.indexOf(".rpc("));
 });
 
 pass("18. draft function has both writes and no exception handler", () => {
@@ -87,7 +87,11 @@ pass("18. draft function has both writes and no exception handler", () => {
   assert.match(draft, /DO NOT APPLY/);
   assert.doesNotMatch(draft, /exception\s+when/i);
   assert.doesNotMatch(migrationsDir, /create_parent_contact_and_link/);
-  assert.doesNotMatch(actions, /create_parent_contact_and_link/);
+  const guardians = read("supabase/migrations/20261223110000_parents_guardians_v1.sql");
+  assert.match(guardians, /PREPARED ONLY/);
+  assert.match(guardians, /create_parent_contact_and_link/);
+  assert.match(guardians, /apply_parent_import_batch/);
+  assert.doesNotMatch(guardians, /USING \(true\)/);
 });
 
 pass("22. parent update does not include club_id or member writes", () => {

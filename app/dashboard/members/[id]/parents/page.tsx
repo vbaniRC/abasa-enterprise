@@ -67,7 +67,7 @@ export default async function MemberParentsPage({ params }: PageProps) {
         initialParents={result.parents}
         canWrite={status.canWrite}
         canSearch={status.canSearch}
-        canCreate={false}
+        canCreate={status.canCreate}
       />
     </MembersShell>
   );

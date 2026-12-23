@@ -243,8 +243,11 @@ pass("16. duplicate parent-member link prevented", () => {
 });
 
 pass("17. create-and-link stays closed until the reviewed function exists", () => {
-  assert.equal(decideCreateAndLink().ok, false);
-  assert.equal(decideCreateAndLink().block, "create_not_atomic");
+  const closedCreate = decideCreateAndLink();
+  assert.equal(closedCreate.ok, false);
+  if (closedCreate.ok === false) {
+    assert.equal(closedCreate.block, "create_not_atomic");
+  }
 });
 
 pass("18. failed link cannot leave an orphan through the application path", () => {
@@ -375,7 +378,9 @@ pass("invalid email is rejected and a blank email is kept empty", () => {
 });
 
 pass("unknown relationship is rejected", () => {
-  assert.equal(parseParentRelation("legal_guardian"), null);
+  assert.equal(parseParentRelation("coach"), null);
+  assert.equal(parseParentRelation("legal_guardian"), "legal_guardian");
+  assert.equal(parseParentRelation("Mother"), "mother");
 });
 
 console.log("\nAll parent management checks passed.");

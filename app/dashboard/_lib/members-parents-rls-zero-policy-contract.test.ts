@@ -19,6 +19,10 @@ const FORBIDDEN_TABLES = new Set([
   "members",
   "parents",
   "members_parents",
+  "parent_identities",
+  "parent_relationship_rules",
+  "parent_relationship_audit",
+  "parent_import_batches",
 ]);
 
 const schema = readFileSync(resolve("schema.sql"), "utf8");

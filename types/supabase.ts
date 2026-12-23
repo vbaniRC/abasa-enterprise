@@ -677,6 +677,48 @@ export type Database = {
           },
         ]
       }
+      parent_import_batches: {
+        Row: {
+          actor_profile_id: string | null
+          club_id: string
+          completed_at: string | null
+          created_at: string
+          created_parent_count: number
+          id: string
+          idempotency_key: string
+          linked_count: number
+          row_count: number
+          skipped_count: number
+          status: string
+        }
+        Insert: {
+          actor_profile_id?: string | null
+          club_id: string
+          completed_at?: string | null
+          created_at?: string
+          created_parent_count?: number
+          id?: string
+          idempotency_key: string
+          linked_count?: number
+          row_count?: number
+          skipped_count?: number
+          status: string
+        }
+        Update: {
+          actor_profile_id?: string | null
+          club_id?: string
+          completed_at?: string | null
+          created_at?: string
+          created_parent_count?: number
+          id?: string
+          idempotency_key?: string
+          linked_count?: number
+          row_count?: number
+          skipped_count?: number
+          status?: string
+        }
+        Relationships: []
+      }
       parents: {
         Row: {
           club_id: string
@@ -1126,6 +1168,27 @@ export type Database = {
     }
     Functions: {
       create_club: { Args: { club_name: string }; Returns: string }
+      create_parent_contact_and_link: {
+        Args: {
+          p_club_id: string
+          p_member_id: number
+          p_first_name: string
+          p_last_name: string
+          p_email: string | null
+          p_phone: string | null
+          p_relation: string
+        }
+        Returns: number
+      }
+      apply_parent_import_batch: {
+        Args: {
+          p_club_id: string
+          p_idempotency_key: string
+          p_actor_profile_id: string
+          p_writes: Json
+        }
+        Returns: Json
+      }
       prepare_training_session_roster: {
         Args: { p_session_id: string }
         Returns: {

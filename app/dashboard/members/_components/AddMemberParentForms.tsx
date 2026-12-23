@@ -5,7 +5,10 @@ import { useRef, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { linkMemberParent } from "@/app/dashboard/members/_lib/member-parents-actions";
-import { searchClubParents } from "@/app/dashboard/parents/_lib/parent-management-actions";
+import {
+  createParentAndLink,
+  searchClubParents,
+} from "@/app/dashboard/parents/_lib/parent-management-actions";
 import {
   CREATE_AND_LINK_BLOCKED_MESSAGE,
   PARENT_MANAGEMENT_PREPARED_MESSAGE,
@@ -20,7 +23,7 @@ type AddMemberParentFormsProps = {
   memberId: number;
   canWrite: boolean;
   canSearch: boolean;
-  canCreate: false;
+  canCreate: boolean;
 };
 
 export function AddMemberParentForms({
@@ -30,7 +33,7 @@ export function AddMemberParentForms({
   canCreate,
 }: AddMemberParentFormsProps) {
   const [query, setQuery] = useState("");
-  const [relation, setRelation] = useState<ParentRelation>("parent");
+  const [relation, setRelation] = useState<ParentRelation>("mother");
   const [results, setResults] = useState<
     Array<{
       id: number;
@@ -197,44 +200,69 @@ export function AddMemberParentForms({
             ? CREATE_AND_LINK_BLOCKED_MESSAGE
             : PARENT_MANAGEMENT_PREPARED_MESSAGE}
         </p>
-        <fieldset disabled={!canCreate} className="mt-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={ui.label} htmlFor="new-parent-first">
-                First name
-              </label>
-              <input id="new-parent-first" className={ui.input} autoComplete="off" />
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!canCreate) {
+              return;
+            }
+            const form = new FormData(event.currentTarget);
+            void createParentAndLink({
+              memberId,
+              firstName: form.get("firstName"),
+              lastName: form.get("lastName"),
+              email: form.get("email"),
+              phone: form.get("phone"),
+              relation,
+            }).then((result) => {
+              setMessage(result.message);
+              if (result.ok) {
+                router.refresh();
+              }
+            });
+          }}
+        >
+          <fieldset disabled={!canCreate} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={ui.label} htmlFor="new-parent-first">
+                  First name
+                </label>
+                <input id="new-parent-first" name="firstName" className={ui.input} autoComplete="off" />
+              </div>
+              <div>
+                <label className={ui.label} htmlFor="new-parent-last">
+                  Last name
+                </label>
+                <input id="new-parent-last" name="lastName" className={ui.input} autoComplete="off" />
+              </div>
             </div>
-            <div>
-              <label className={ui.label} htmlFor="new-parent-last">
-                Last name
-              </label>
-              <input id="new-parent-last" className={ui.input} autoComplete="off" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={ui.label} htmlFor="new-parent-email">
+                  Email (optional)
+                </label>
+                <input
+                  id="new-parent-email"
+                  name="email"
+                  type="email"
+                  className={ui.input}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label className={ui.label} htmlFor="new-parent-phone">
+                  Phone (optional)
+                </label>
+                <input id="new-parent-phone" name="phone" className={ui.input} autoComplete="off" />
+              </div>
             </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={ui.label} htmlFor="new-parent-email">
-                Email (optional)
-              </label>
-              <input
-                id="new-parent-email"
-                type="email"
-                className={ui.input}
-                autoComplete="off"
-              />
-            </div>
-            <div>
-              <label className={ui.label} htmlFor="new-parent-phone">
-                Phone (optional)
-              </label>
-              <input id="new-parent-phone" className={ui.input} autoComplete="off" />
-            </div>
-          </div>
-          <button type="button" className={ui.btnPrimary} disabled={!canCreate}>
-            Save parent
-          </button>
-        </fieldset>
+            <button type="submit" className={ui.btnPrimary} disabled={!canCreate}>
+              Save parent
+            </button>
+          </fieldset>
+        </form>
       </section>
 
       {message ? (
