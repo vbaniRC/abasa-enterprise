@@ -21,7 +21,7 @@ import {
   membersExportFilename,
   membersPrintGroupLabel,
   membersPrintProgramLabel,
-  type MembersExportRow,
+  type MembersPrintRow,
 } from "@/app/dashboard/members/_lib/members-export";
 import type {
   MemberActionResult,
@@ -416,7 +416,7 @@ export type MembersExportPayload = {
   programName: string;
   groupName: string;
   exportedOn: string;
-  rows: MembersExportRow[];
+  rows: MembersPrintRow[];
 };
 
 function membersPrintFilterNames(scope: MembersListScope): {
@@ -452,14 +452,16 @@ export async function listMembersForExport(
     };
   }
 
-  const rows: MembersExportRow[] = [];
+  const rows: MembersPrintRow[] = [];
   let from = 0;
 
   while (true) {
     const membersQuery = applyMembersListFilters(
       scope.supabase
         .from("members")
-        .select("id, first_name, last_name, email, phone, active")
+        .select(
+          "id, first_name, last_name, email, phone, active, created_at, external_code, date_of_birth, gender, address"
+        )
         .eq("club_id", scope.clubId),
       scope
     );
@@ -479,6 +481,11 @@ export async function listMembersForExport(
         email: member.email ?? "",
         phone: member.phone ?? "",
         status: memberExportStatus(member.active),
+        joined: member.created_at ?? "",
+        code: member.external_code ?? "",
+        birthdate: member.date_of_birth ?? "",
+        gender: member.gender ?? "",
+        address: member.address ?? "",
       });
     }
 

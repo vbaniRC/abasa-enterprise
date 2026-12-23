@@ -65,22 +65,23 @@ test("print document includes club, date, columns, and escapes member text", () 
       },
     ],
   });
-  assert.match(html, /<dt>Club<\/dt><dd>GK &lt;Aura&gt;<\/dd>/);
+  assert.match(html, /GK &lt;Aura&gt;/);
   assert.match(html, /<dt>Program<\/dt><dd>Natjecatelji<\/dd>/);
-  assert.match(html, /<dt>Group<\/dt><dd>U14<\/dd>/);
-  assert.match(html, /<dt>Date<\/dt><dd>2026-12-22<\/dd>/);
-  assert.match(html, /<dt>Total Members<\/dt><dd>1<\/dd>/);
-  assert.match(html, /<th>Name<\/th><th>Email<\/th><th>Phone<\/th><th>Status<\/th>/);
+  assert.match(html, /<dt>Grupa<\/dt><dd>U14<\/dd>/);
+  assert.match(html, /<dt>Datum izrade<\/dt><dd>2026-12-22<\/dd>/);
+  assert.match(html, /<dt>Ukupno članova<\/dt><dd>1<\/dd>/);
+  assert.match(html, /<th>Ime i prezime<\/th><th>E-mail<\/th><th>Telefon<\/th><th>Status članstva<\/th>/);
   assert.match(html, /Ana Kovač/);
-  assert.match(html, /@page \{ size: A4;/);
+  assert.match(html, /Aktivan/);
+  assert.match(html, /size: A4 portrait/);
   assert.equal(escapeMembersExportHtml(`A&B`), "A&amp;B");
   assert.equal(sanitizeMembersExportCell("=1+1"), "'=1+1");
 });
 
-test("print header uses All Programs and All Groups when filters are empty", () => {
-  assert.equal(membersPrintProgramLabel(""), "All Programs");
+test("print header uses Svi programi and Sve grupe when filters are empty", () => {
+  assert.equal(membersPrintProgramLabel(""), "Svi programi");
   assert.equal(membersPrintProgramLabel("  Škola gimnastike  "), "Škola gimnastike");
-  assert.equal(membersPrintGroupLabel(null), "All Groups");
+  assert.equal(membersPrintGroupLabel(null), "Sve grupe");
   assert.equal(membersPrintGroupLabel("Početnici"), "Početnici");
 
   const html = buildMembersPrintHtml({
@@ -88,9 +89,9 @@ test("print header uses All Programs and All Groups when filters are empty", () 
     exportedOn: "2026-12-22",
     rows: [],
   });
-  assert.match(html, /<dt>Program<\/dt><dd>All Programs<\/dd>/);
-  assert.match(html, /<dt>Group<\/dt><dd>All Groups<\/dd>/);
-  assert.match(html, /<dt>Total Members<\/dt><dd>0<\/dd>/);
+  assert.match(html, /<dt>Program<\/dt><dd>Svi programi<\/dd>/);
+  assert.match(html, /<dt>Grupa<\/dt><dd>Sve grupe<\/dd>/);
+  assert.match(html, /<dt>Ukupno članova<\/dt><dd>0<\/dd>/);
 });
 
 test("export actions stay on the signed-in club and ignore the current page", () => {
@@ -114,5 +115,6 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   assert.match(printPage, /payload\.programName/);
   assert.match(printPage, /payload\.groupName/);
   assert.match(printPage, /payload\.rows\.length/);
-  assert.match(printPage, /Total Members/);
+  assert.match(printPage, /Ukupno članova/);
+  assert.match(printPage, /POPIS ČLANOVA/);
 });
