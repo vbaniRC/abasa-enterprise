@@ -9,6 +9,7 @@ import {
   matchParentCreateDuplicates,
   PARENT_EMAIL_EXISTS_MESSAGE,
   PARENT_PHONE_CONFIRM_MESSAGE,
+  sharedPhoneConfirmationAccepted,
 } from "./parent-create-duplicates";
 import {
   PARENT_CREATION_UNAVAILABLE_MESSAGE,
@@ -141,6 +142,32 @@ pass("shared family phone can be confirmed without merging by name", () => {
   );
 });
 
+pass("shared phone confirmation is tied to the submitted phone", () => {
+  assert.equal(
+    sharedPhoneConfirmationAccepted({
+      phone: "091 111 1111",
+      sharedPhoneConfirmed: true,
+      sharedPhoneConfirmedPhone: "+385 91 111 1111",
+    }),
+    true
+  );
+  assert.equal(
+    sharedPhoneConfirmationAccepted({
+      phone: "091 222 2222",
+      sharedPhoneConfirmed: true,
+      sharedPhoneConfirmedPhone: "091 111 1111",
+    }),
+    false
+  );
+  assert.equal(
+    sharedPhoneConfirmationAccepted({
+      phone: "091 111 1111",
+      sharedPhoneConfirmed: true,
+    }),
+    false
+  );
+});
+
 pass("same name alone does not match an existing parent", () => {
   const match = matchParentCreateDuplicates(
     { email: null, phone: null },
@@ -196,7 +223,15 @@ pass("create actions check the write gate before insert or RPC", () => {
   assert.match(create, /PARENT_CREATION_UNAVAILABLE_MESSAGE|creation: true/);
   assert.match(create, /rejectDuplicateCreate/);
   assert.match(createAndLink, /rejectDuplicateCreate/);
+  assert.match(create, /sharedPhoneConfirmedPhone/);
+  assert.match(createAndLink, /sharedPhoneConfirmedPhone/);
   assert.doesNotMatch(create, /NEXT_PUBLIC_PARENT_MANAGEMENT/);
+  const candidates = actions.slice(
+    actions.indexOf("async function loadClubParentCandidates"),
+    actions.indexOf("async function rejectDuplicateCreate")
+  );
+  assert.match(candidates, /QUERY_PAGE_SIZE|\.range\(/);
+  assert.match(candidates, /\.order\("id"/);
 });
 
 pass("add parent form stays usable when writes are closed", () => {
@@ -206,10 +241,14 @@ pass("add parent form stays usable when writes are closed", () => {
   );
   assert.match(form, /PARENT_CREATION_UNAVAILABLE_MESSAGE/);
   assert.match(form, /Save Parent/);
-  assert.match(form, /disabled=\{!canWrite \|\| isPending\}/);
+  assert.match(form, /disabled=\{!canWrite \|\| isPending \|\| savedParentId !== null\}/);
   assert.match(form, /Use existing profile/);
   assert.match(form, /shared family phone/);
   assert.match(form, /parseParentContact/);
+  assert.match(form, /resetDuplicateState/);
+  assert.match(form, /previewParentCreateChildren/);
+  assert.match(form, /Open saved parent profile/);
+  assert.doesNotMatch(form, /router\.push\(`\/dashboard\/parents\/\$\{created\.parentId\}`\);\s*return;/);
   assert.doesNotMatch(form, /disabled=\{!canWrite \|\| isPending\}[\s\S]*First Name/);
 });
 

@@ -66,6 +66,25 @@ export function matchParentCreateDuplicates(
   return { kind: "new", emailMatches, phoneMatches };
 }
 
+export function sharedPhoneConfirmationAccepted(input: {
+  phone: string | null;
+  sharedPhoneConfirmed?: unknown;
+  sharedPhoneConfirmedPhone?: unknown;
+}): boolean {
+  if (input.sharedPhoneConfirmed !== true) {
+    return false;
+  }
+
+  const submitted = reliableParentPhoneKey(input.phone);
+  const confirmed = reliableParentPhoneKey(
+    typeof input.sharedPhoneConfirmedPhone === "string"
+      ? input.sharedPhoneConfirmedPhone
+      : null
+  );
+
+  return submitted !== null && submitted === confirmed;
+}
+
 export function decideParentCreateDuplicates(input: {
   match: ParentCreateDuplicateMatch;
   sharedPhoneConfirmed?: boolean;

@@ -9,15 +9,20 @@ import { linkMemberParent } from "@/app/dashboard/members/_lib/member-parents-ac
 import {
   createParentAndLink,
   createParentContact,
+  previewParentCreateChildren,
   previewParentCreateDuplicates,
   searchClubMembersForParent,
 } from "@/app/dashboard/parents/_lib/parent-management-actions";
-import type { ParentCreateCandidate } from "@/app/dashboard/parents/_lib/parent-create-duplicates";
+import type {
+  ParentCreateCandidate,
+  ParentCreateDuplicateKind,
+} from "@/app/dashboard/parents/_lib/parent-create-duplicates";
 import { PARENT_CREATION_UNAVAILABLE_MESSAGE } from "@/app/dashboard/parents/_lib/parent-management-gate";
 import {
   PARENT_RELATION_FORM_OPTIONS,
   isFailure,
   parseParentContact,
+  reliableParentPhoneKey,
   type ParentRelation,
 } from "@/app/dashboard/parents/_lib/parent-input";
 
@@ -46,13 +51,25 @@ export function ParentCreateForm({
     Array<{ id: number; firstName: string; lastName: string }>
   >([]);
   const [selectedChildren, setSelectedChildren] = useState<SelectedChild[]>([]);
-  const [sharedPhoneConfirmed, setSharedPhoneConfirmed] = useState(false);
+  const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<ParentCreateCandidate[]>([]);
+  const [duplicateKind, setDuplicateKind] = useState<ParentCreateDuplicateKind>("new");
+  const [savedParentId, setSavedParentId] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(
     canWrite ? null : PARENT_CREATION_UNAVAILABLE_MESSAGE
   );
+  const sharedPhoneConfirmed =
+    confirmedPhone !== null &&
+    reliableParentPhoneKey(confirmedPhone) === reliableParentPhoneKey(phone);
+
   const [fieldErrors, setFieldErrors] = useState<string[]>([]);
   const [isPending, startTransition] = useTransition();
+
+  function resetDuplicateState() {
+    setConfirmedPhone(null);
+    setCandidates([]);
+    setDuplicateKind("new");
+  }
 
   function validateFields() {
     const parsed = parseParentContact(
@@ -108,6 +125,11 @@ export function ParentCreateForm({
       return;
     }
 
+    if (savedParentId) {
+      setMessage("Parent already saved. Open the saved parent profile to finish linking.");
+      return;
+    }
+
     if (isPending || submitting.current) {
       return;
     }
@@ -128,6 +150,7 @@ export function ParentCreateForm({
           }
 
           setCandidates(preview.candidates);
+          setDuplicateKind(preview.kind);
 
           if (preview.kind === "existing" || preview.kind === "identity_conflict") {
             setMessage(preview.message);
@@ -139,6 +162,16 @@ export function ParentCreateForm({
             return;
           }
 
+          if (selectedChildren.length > 0) {
+            const childrenReady = await previewParentCreateChildren(
+              selectedChildren.map((child) => child.id)
+            );
+            if (isFailure(childrenReady)) {
+              setMessage(childrenReady.message);
+              return;
+            }
+          }
+
           if (selectedChildren.length === 1 && canCreateAndLink) {
             const created = await createParentAndLink({
               memberId: selectedChildren[0].id,
@@ -148,8 +181,13 @@ export function ParentCreateForm({
               phone: contact.phone,
               relation: selectedChildren[0].relation,
               sharedPhoneConfirmed,
+              sharedPhoneConfirmedPhone: confirmedPhone,
             });
             setMessage(created.message);
+            if (created.candidates) {
+              setCandidates(created.candidates);
+              setDuplicateKind(created.duplicateKind ?? "possible_duplicate");
+            }
             if (created.ok && created.parentId) {
               router.push(`/dashboard/parents/${created.parentId}`);
               router.refresh();
@@ -163,11 +201,15 @@ export function ParentCreateForm({
             email: contact.email,
             phone: contact.phone,
             sharedPhoneConfirmed,
+            sharedPhoneConfirmedPhone: confirmedPhone,
           });
           setMessage(created.message);
 
           if (!created.ok || !created.parentId) {
-            if (created.candidates) setCandidates(created.candidates);
+            if (created.candidates) {
+              setCandidates(created.candidates);
+              setDuplicateKind(created.duplicateKind ?? "possible_duplicate");
+            }
             return;
           }
 
@@ -177,10 +219,10 @@ export function ParentCreateForm({
               selectedChildren
             );
             if (linkError) {
+              setSavedParentId(created.parentId);
               setMessage(
                 `Parent saved. Linking a child did not finish: ${linkError}`
               );
-              router.push(`/dashboard/parents/${created.parentId}`);
               return;
             }
           }
@@ -258,7 +300,10 @@ export function ParentCreateForm({
             inputMode="email"
             className={ui.input}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              resetDuplicateState();
+            }}
             autoComplete="email"
             disabled={isPending}
           />
@@ -272,7 +317,10 @@ export function ParentCreateForm({
             name="phone"
             className={ui.input}
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            onChange={(event) => {
+              setPhone(event.target.value);
+              resetDuplicateState();
+            }}
             autoComplete="tel"
             disabled={isPending}
           />
@@ -393,18 +441,20 @@ export function ParentCreateForm({
               </li>
             ))}
           </ul>
-          {sharedPhoneConfirmed || candidates.length === 0 ? null : (
+          {duplicateKind === "possible_duplicate" ? (
             <label className="flex items-start gap-2 text-sm text-content">
               <input
                 type="checkbox"
                 checked={sharedPhoneConfirmed}
-                onChange={(event) => setSharedPhoneConfirmed(event.target.checked)}
+                onChange={(event) =>
+                  setConfirmedPhone(event.target.checked ? phone : null)
+                }
               />
               <span>
                 This is a shared family phone. Create a new parent profile.
               </span>
             </label>
-          )}
+          ) : null}
         </section>
       ) : null}
 
@@ -420,7 +470,7 @@ export function ParentCreateForm({
         <button
           type="submit"
           className={ui.btnPrimary}
-          disabled={!canWrite || isPending}
+          disabled={!canWrite || isPending || savedParentId !== null}
         >
           Save Parent
         </button>
@@ -429,6 +479,13 @@ export function ParentCreateForm({
         </Link>
       </div>
       {message ? <p className="text-sm text-content-muted">{message}</p> : null}
+      {savedParentId ? (
+        <p className="text-sm">
+          <Link href={`/dashboard/parents/${savedParentId}`} className={ui.link}>
+            Open saved parent profile
+          </Link>
+        </p>
+      ) : null}
     </form>
   );
 }

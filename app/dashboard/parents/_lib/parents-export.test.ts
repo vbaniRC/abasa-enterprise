@@ -129,6 +129,12 @@ test("print and export actions stay on the signed-in club and ignore pagination"
   assert.match(exportFn, /\.eq\("club_id", clubId\)/);
   assert.match(exportFn, /EXPORT_PAGE_SIZE/);
   assert.doesNotMatch(exportFn, /DIRECTORY_PAGE_SIZE/);
+  const linked = actions.slice(
+    actions.indexOf("async function linkedChildrenForExport"),
+    actions.indexOf("export async function listParentsForExport")
+  );
+  assert.match(linked, /chunkIds/);
+  assert.match(linked, /\.range\(/);
   assert.match(workbookFn, /parseParentsExportColumns/);
   const printPage = readFileSync("app/dashboard/parents/print/page.tsx", "utf8");
   assert.match(printPage, /requireClubManager/);

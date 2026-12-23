@@ -61,6 +61,7 @@ pass("7. every parent mutation asks for a club manager", () => {
     "listParentsForExport",
     "exportParentsWorkbook",
     "previewParentCreateDuplicates",
+    "previewParentCreateChildren",
   ]) {
     assert.match(functionBody(actions, name), /managerClub|requireClubManager/);
   }
@@ -163,6 +164,13 @@ pass("parent export stays on the session club and ignores pagination", () => {
   assert.match(body, /EXPORT_PAGE_SIZE/);
   assert.doesNotMatch(body, /DIRECTORY_PAGE_SIZE/);
   assert.doesNotMatch(body, /oib/i);
+  const linked = actions.slice(
+    actions.indexOf("async function linkedChildrenForExport"),
+    actions.indexOf("export async function listParentsForExport")
+  );
+  assert.match(linked, /chunkIds/);
+  assert.match(linked, /\.range\(/);
+  assert.doesNotMatch(linked, /oib/i);
 });
 
 pass("schema probe is not cached", () => {
