@@ -72,6 +72,7 @@ test("select all and clear selection serialize the available club groups", () =>
   assert.match(filter, /Clear Selection/);
   assert.match(filter, /navigate\(groups\.map\(\(group\) => group\.id\)\)/);
   assert.match(filter, /navigate\(\[\]\)/);
+  assert.match(filter, /buttonRef\.current\?\.focus\(\)/);
 });
 
 test("a member in several selected groups is listed once", () => {

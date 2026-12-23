@@ -177,7 +177,10 @@ export function GroupFilter({
               type="button"
               className="rounded-full border border-panel px-3 py-1.5 text-xs font-semibold text-content-muted transition hover:border-panel-strong hover:text-heading disabled:opacity-60"
               disabled={selectedIds.length === 0}
-              onClick={() => navigate([])}
+              onClick={() => {
+                navigate([]);
+                buttonRef.current?.focus();
+              }}
             >
               Clear Selection
             </button>
