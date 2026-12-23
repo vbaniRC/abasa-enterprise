@@ -80,6 +80,10 @@ test("a member in several selected groups is listed once", () => {
   const actions = readFileSync("app/dashboard/members/_lib/actions.ts", "utf8");
   assert.match(actions, /uniqueMemberIds/);
   assert.match(actions, /\.in\("group_id", groupIds\)/);
+  assert.match(actions, /MEMBERSHIP_PAGE_SIZE/);
+  assert.match(actions, /\.range\(from, from \+ MEMBERSHIP_PAGE_SIZE - 1\)/);
+  assert.match(actions, /\.order\("member_id", \{ ascending: true \}\)/);
+  assert.match(actions, /\.order\("group_id", \{ ascending: true \}\)/);
 });
 
 test("search, program, and status stay in the group filter URL", () => {
@@ -186,6 +190,10 @@ test("group multiselect stays keyboard accessible and usable on a narrow screen"
   assert.match(filter, /event\.key === "ArrowUp"/);
   assert.match(filter, /event\.key === "Enter" \|\| event\.key === " "/);
   assert.match(filter, /type="checkbox"/);
+  assert.match(filter, /pointer-events-none/);
+  assert.match(filter, /selectedIdsRef/);
+  assert.match(filter, /pendingGroupRef/);
+  assert.match(filter, /option\.contains\(active\)/);
   assert.match(filter, /max-h-72/);
   assert.match(filter, /overflow-y-auto/);
   assert.match(filter, /w-full/);

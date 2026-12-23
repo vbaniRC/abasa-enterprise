@@ -41,6 +41,7 @@ import type {
   MemberStatus,
 } from "@/app/dashboard/members/_lib/types";
 const PAGE_SIZE = 10;
+const MEMBERSHIP_PAGE_SIZE = 1000;
 const statusSchema = z.enum(["all", "active", "inactive", "pending"]);
 const memberIdSchema = z.coerce.number().int().positive();
 const filterIdSchema = z.string().uuid();
@@ -149,6 +150,43 @@ function parseFilterId(value: string): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+async function loadMemberIdsForGroups(
+  supabase: MembersAdminClient,
+  groupIds: string[]
+): Promise<number[]> {
+  const memberIds: number[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("members_groups")
+      .select("member_id")
+      .in("group_id", groupIds)
+      .order("member_id", { ascending: true })
+      .order("group_id", { ascending: true })
+      .range(from, from + MEMBERSHIP_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const page = data ?? [];
+    for (const row of page) {
+      if (row.member_id) {
+        memberIds.push(row.member_id);
+      }
+    }
+
+    if (page.length < MEMBERSHIP_PAGE_SIZE) {
+      break;
+    }
+
+    from += MEMBERSHIP_PAGE_SIZE;
+  }
+
+  return uniqueMemberIds(memberIds);
+}
+
 async function resolveFilteredMemberIds(
   supabase: MembersAdminClient,
   clubId: string,
@@ -161,18 +199,7 @@ async function resolveFilteredMemberIds(
   }
 
   if (groupIds.length > 0) {
-    const { data, error } = await supabase
-      .from("members_groups")
-      .select("member_id")
-      .in("group_id", groupIds);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return uniqueMemberIds(
-      (data ?? []).map((row) => row.member_id).filter(Boolean)
-    );
+    return loadMemberIdsForGroups(supabase, groupIds);
   }
 
   // Prefer already-loaded Program Groups from the options query to avoid a
@@ -197,18 +224,7 @@ async function resolveFilteredMemberIds(
     return [];
   }
 
-  const { data: memberships, error: membershipsError } = await supabase
-    .from("members_groups")
-    .select("member_id")
-    .in("group_id", programGroupIds);
-
-  if (membershipsError) {
-    throw new Error(membershipsError.message);
-  }
-
-  return uniqueMemberIds(
-    (memberships ?? []).map((row) => row.member_id).filter(Boolean)
-  );
+  return loadMemberIdsForGroups(supabase, programGroupIds);
 }
 
 function toMemberStatus(active: boolean): MemberStatus {

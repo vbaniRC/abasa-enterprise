@@ -30,32 +30,53 @@ export function GroupFilter({
 }: GroupFilterProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [draftIds, setDraftIds] = useState<string[] | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const selectedIds = parseMembersGroupFilter(value);
+  const selectedIds = draftIds ?? parseMembersGroupFilter(value);
+  const selectedIdsRef = useRef(selectedIds);
+  const pendingGroupRef = useRef<string | null>(null);
   const selectedSet = new Set(selectedIds);
   const selectedNames = groups
     .filter((group) => selectedSet.has(group.id))
     .map((group) => group.name);
   const label = membersGroupFilterLabel(selectedNames);
 
+  useEffect(() => {
+    selectedIdsRef.current = selectedIds;
+  }, [selectedIds]);
+
+  useEffect(() => {
+    const urlGroup = serializeMembersGroupFilter(parseMembersGroupFilter(value));
+    if (pendingGroupRef.current === null || pendingGroupRef.current === urlGroup) {
+      pendingGroupRef.current = null;
+      setDraftIds(null);
+    }
+  }, [value]);
+
   function navigate(nextIds: readonly string[]) {
+    const serialized = serializeMembersGroupFilter(nextIds);
+    const nextSelected = parseMembersGroupFilter(serialized);
+    selectedIdsRef.current = nextSelected;
+    pendingGroupRef.current = serialized;
+    setDraftIds(nextSelected);
     router.push(
       buildMembersHref({
         search,
         status,
         program,
-        group: serializeMembersGroupFilter(nextIds),
+        group: serialized,
         page: 1,
       })
     );
   }
 
   function toggleGroup(groupId: string) {
-    const next = selectedSet.has(groupId)
-      ? selectedIds.filter((id) => id !== groupId)
-      : [...selectedIds, groupId];
+    const current = selectedIdsRef.current;
+    const next = current.includes(groupId)
+      ? current.filter((id) => id !== groupId)
+      : [...current, groupId];
     navigate(next);
   }
 
@@ -96,7 +117,10 @@ export function GroupFilter({
     );
     if (options.length === 0) return;
 
-    const currentIndex = options.findIndex((option) => option === document.activeElement);
+    const active = document.activeElement;
+    const currentIndex = options.findIndex(
+      (option) => option === active || option.contains(active)
+    );
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -206,7 +230,10 @@ export function GroupFilter({
                     data-group-id={group.id}
                     aria-selected={checked}
                     className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading focus:bg-panel-inset focus:outline-none"
-                    onClick={() => toggleGroup(group.id)}
+                    onClick={(event) => {
+                      event.currentTarget.focus();
+                      toggleGroup(group.id);
+                    }}
                   >
                     <input
                       type="checkbox"
@@ -214,7 +241,7 @@ export function GroupFilter({
                       checked={checked}
                       readOnly
                       aria-hidden="true"
-                      className="h-4 w-4 rounded border-panel bg-panel text-accent focus:ring-accent/50"
+                      className="pointer-events-none h-4 w-4 rounded border-panel bg-panel text-accent focus:ring-accent/50"
                     />
                     <span className="min-w-0 break-words">{group.name}</span>
                   </div>
