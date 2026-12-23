@@ -207,12 +207,27 @@ export function writeMembersPrintPreference(
   preference: MembersPrintPreference
 ): void {
   if (!storage) return;
-  const normalized = normalizeMembersPrintPreference(preference);
-  storage.setItem(
-    MEMBERS_PRINT_STORAGE_KEY,
-    JSON.stringify({
-      order: normalized.order,
-      selected: normalized.selected,
-    })
-  );
+  try {
+    const normalized = normalizeMembersPrintPreference(preference);
+    storage.setItem(
+      MEMBERS_PRINT_STORAGE_KEY,
+      JSON.stringify({
+        order: normalized.order,
+        selected: normalized.selected,
+      })
+    );
+  } catch {
+    // A blocked or full store must not stop the print flow.
+  }
+}
+
+export function browserMembersPrintStorage(): Pick<
+  Storage,
+  "getItem" | "setItem"
+> | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }

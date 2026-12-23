@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
+  browserMembersPrintStorage,
   defaultMembersPrintPreference,
   membersPrintColumnLabel,
   moveMembersPrintColumn,
@@ -22,7 +23,7 @@ type MembersPrintDialogProps = {
 
 function initialPreference(): MembersPrintPreference {
   if (typeof window === "undefined") return defaultMembersPrintPreference();
-  return readMembersPrintPreference(window.localStorage);
+  return readMembersPrintPreference(browserMembersPrintStorage());
 }
 
 export function MembersPrintDialog({
@@ -91,7 +92,7 @@ export function MembersPrintDialog({
 
   function printSelected() {
     if (!canPrint) return;
-    writeMembersPrintPreference(window.localStorage, preference);
+    writeMembersPrintPreference(browserMembersPrintStorage(), preference);
     onPrint(selected);
   }
 

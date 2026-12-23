@@ -18,6 +18,7 @@ import {
   type MembersPrintRow,
 } from "./members-print-columns";
 
+
 const sample: MembersPrintRow = {
   name: "Šime Đurić",
   email: "sime.djuric.with.a.very.long.address@example-club.hr",
@@ -152,6 +153,33 @@ test("print document keeps Croatian characters, long values, header, and footer"
   assert.match(html, /counter\(page\)/);
   assert.match(html, /charset="utf-8"/);
   assert.equal(membersPrintCell(sample, "status"), "Aktivan");
+});
+
+test("a failed preference write does not throw", () => {
+  const storage = {
+    setItem() {
+      throw new Error("QuotaExceededError");
+    },
+  };
+  assert.doesNotThrow(() =>
+    writeMembersPrintPreference(storage, defaultMembersPrintPreference())
+  );
+  const dialog = readFileSync(
+    "app/dashboard/members/_components/MembersPrintDialog.tsx",
+    "utf8"
+  );
+  assert.match(dialog, /browserMembersPrintStorage/);
+  assert.doesNotMatch(dialog, /window\.localStorage/);
+});
+
+test("automatic print is consumed once from the print URL", () => {
+  const button = readFileSync(
+    "app/dashboard/members/print/PrintMembersButton.tsx",
+    "utf8"
+  );
+  assert.match(button, /searchParams\.get\("print"\) !== "1"/);
+  assert.match(button, /searchParams\.delete\("print"\)/);
+  assert.match(button, /history\.replaceState/);
 });
 
 test("last column choice is stored without member personal data", () => {
