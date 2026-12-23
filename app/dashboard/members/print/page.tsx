@@ -14,6 +14,7 @@ import {
   membersPrintDateLabel,
   parseMembersPrintColumns,
 } from "@/app/dashboard/members/_lib/members-print-columns";
+import { readMembersGroupSearchParam } from "@/app/dashboard/members/_lib/members-group-filter";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
 import { PrintMembersButton } from "@/app/dashboard/members/print/PrintMembersButton";
 
@@ -42,7 +43,7 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
     search: paramValue(searchParams?.search)?.trim() ?? "",
     status: parseStatus(paramValue(searchParams?.status)),
     program: paramValue(searchParams?.program)?.trim() ?? "",
-    group: paramValue(searchParams?.group)?.trim() ?? "",
+    group: readMembersGroupSearchParam(searchParams?.group).trim(),
   });
 
   return (
