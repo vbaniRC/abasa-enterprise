@@ -10,19 +10,36 @@ import {
   decideCreateAndLink,
   decideParentMutation,
   parentMutationMessage,
+  PARENT_CREATION_UNAVAILABLE_MESSAGE,
   PARENT_MANAGEMENT_PREPARED_MESSAGE,
   readParentManagementWritesEnabled,
 } from "./parent-management-gate";
 import {
+  decideParentCreateDuplicates,
+  matchParentCreateDuplicates,
+  type ParentCreateCandidate,
+  type ParentCreateDuplicateKind,
+} from "./parent-create-duplicates";
+import {
   activeParentLimitReached,
   isFailure,
-  normalizeParentEmail,
   parentsVisibleToClub,
   parentSearchOrFilter,
   parseParentContact,
   parseParentRelation,
   type ParentDirectoryRow,
 } from "./parent-input";
+import {
+  buildParentsExportWorkbook,
+  parentExportName,
+  parentsExportDate,
+  parentsExportFilename,
+} from "./parents-export";
+import {
+  formatParentsLinkedChildren,
+  parseParentsExportColumns,
+  type ParentsPrintRow,
+} from "./parents-print-columns";
 import {
   probeParentCreateRpcLive,
   probeParentImportDuplicateGuardLive,
@@ -39,6 +56,21 @@ export type ParentManagementStatus = {
 };
 
 const DIRECTORY_PAGE_SIZE = 10;
+const EXPORT_PAGE_SIZE = 500;
+
+export type ParentCreateActionResult = MemberActionResult & {
+  parentId?: number;
+  existingParentId?: number;
+  duplicateKind?: Exclude<ParentCreateDuplicateKind, "new">;
+  candidates?: ParentCreateCandidate[];
+};
+
+export type ParentsExportPayload = {
+  clubName: string;
+  search: string;
+  exportedOn: string;
+  rows: ParentsPrintRow[];
+};
 
 export type ParentSearchResult =
   | { ok: true; parents: ParentDirectoryRow[] }
@@ -117,34 +149,6 @@ async function managerClub() {
   return access.clubId;
 }
 
-async function clubParentEmailTaken(
-  supabase: ReturnType<typeof getMembersAdminClient>,
-  clubId: string,
-  email: string | null
-) {
-  const normalized = normalizeParentEmail(email);
-
-  if (!normalized) {
-    return false;
-  }
-
-  const { data, error } = await supabase
-    .from("parents")
-    .select("id, email")
-    .eq("club_id", clubId)
-    .ilike("email", normalized)
-    .limit(20);
-
-  if (error) {
-    console.error("[parents] duplicate email check failed", { code: error.code });
-    return "error";
-  }
-
-  return (data ?? []).some((parent) => normalizeParentEmail(parent.email) === normalized)
-    ? "taken"
-    : "clear";
-}
-
 export async function getParentManagementStatus(): Promise<ParentManagementStatus> {
   await requireClubManager();
   const schemaReady = await probeParentsClubSchemaLive();
@@ -164,7 +168,8 @@ export async function getParentManagementStatus(): Promise<ParentManagementStatu
 }
 
 async function rejectClosedWrites(
-  clubId: string | null
+  clubId: string | null,
+  options?: { creation?: boolean }
 ): Promise<MemberActionResult | null> {
   const decision = decideParentMutation({
     authenticated: true,
@@ -175,7 +180,78 @@ async function rejectClosedWrites(
   });
 
   if (isFailure(decision)) {
+    if (
+      options?.creation &&
+      (decision.block === "writes_disabled" || decision.block === "schema")
+    ) {
+      return { ok: false, message: PARENT_CREATION_UNAVAILABLE_MESSAGE };
+    }
+
     return { ok: false, message: parentMutationMessage(decision.block) };
+  }
+
+  return null;
+}
+
+async function loadClubParentCandidates(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string
+): Promise<ParentCreateCandidate[] | "error"> {
+  const { data, error } = await supabase
+    .from("parents")
+    .select("id, club_id, first_name, last_name, email, phone")
+    .eq("club_id", clubId);
+
+  if (error) {
+    console.error("[parents] duplicate candidate load failed", { code: error.code });
+    return "error";
+  }
+
+  return parentsVisibleToClub(
+    (data ?? []).map((row) => ({
+      id: row.id,
+      clubId: row.club_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      email: row.email,
+      phone: row.phone,
+    })),
+    clubId
+  ).map((row) => ({
+    id: row.id,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    email: row.email,
+    phone: row.phone,
+  }));
+}
+
+async function rejectDuplicateCreate(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string,
+  email: string | null,
+  phone: string | null,
+  sharedPhoneConfirmed: boolean
+): Promise<ParentCreateActionResult | null> {
+  const candidates = await loadClubParentCandidates(supabase, clubId);
+
+  if (candidates === "error") {
+    return { ok: false, message: "Unable to verify existing parent contacts." };
+  }
+
+  const decision = decideParentCreateDuplicates({
+    match: matchParentCreateDuplicates({ email, phone }, candidates),
+    sharedPhoneConfirmed,
+  });
+
+  if (isFailure(decision)) {
+    return {
+      ok: false,
+      message: decision.message,
+      existingParentId: decision.existingParentId,
+      duplicateKind: decision.kind,
+      candidates: decision.candidates,
+    };
   }
 
   return null;
@@ -563,9 +639,10 @@ export async function createParentAndLink(input: {
   phone?: unknown;
   relation?: unknown;
   clientClubId?: unknown;
-}): Promise<MemberActionResult> {
+  sharedPhoneConfirmed?: unknown;
+}): Promise<ParentCreateActionResult> {
   const clubId = await managerClub();
-  const closed = await rejectClosedWrites(clubId);
+  const closed = await rejectClosedWrites(clubId, { creation: true });
 
   if (closed) {
     return closed;
@@ -631,17 +708,16 @@ export async function createParentAndLink(input: {
     };
   }
 
-  const duplicateEmail = await clubParentEmailTaken(supabase, clubId, contact.contact.email);
+  const duplicate = await rejectDuplicateCreate(
+    supabase,
+    clubId,
+    contact.contact.email,
+    contact.contact.phone,
+    input.sharedPhoneConfirmed === true
+  );
 
-  if (duplicateEmail === "error") {
-    return { ok: false, message: "Unable to verify existing parent contacts." };
-  }
-
-  if (duplicateEmail === "taken") {
-    return {
-      ok: false,
-      message: "A parent with this email already exists in this club. Select that parent instead.",
-    };
+  if (duplicate) {
+    return duplicate;
   }
 
   const { data: createdId, error: rpcError } = await supabase.rpc(
@@ -663,7 +739,57 @@ export async function createParentAndLink(input: {
   }
 
   revalidateParent(createdId, [memberId]);
-  return { ok: true, message: "Parent created and linked." };
+  return { ok: true, message: "Parent created and linked.", parentId: createdId };
+}
+
+export async function previewParentCreateDuplicates(input: {
+  email?: unknown;
+  phone?: unknown;
+}): Promise<
+  | {
+      ok: true;
+      kind: ParentCreateDuplicateKind;
+      message: string | null;
+      candidates: ParentCreateCandidate[];
+      existingParentId?: number;
+    }
+  | { ok: false; message: string }
+> {
+  const clubId = await managerClub();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const schemaReady = await probeParentsClubSchemaLive();
+
+  if (!schemaReady) {
+    return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
+  }
+
+  const email = typeof input.email === "string" ? input.email : null;
+  const phone = typeof input.phone === "string" ? input.phone : null;
+  const supabase = getMembersAdminClient();
+  const candidates = await loadClubParentCandidates(supabase, clubId);
+
+  if (candidates === "error") {
+    return { ok: false, message: "Unable to verify existing parent contacts." };
+  }
+
+  const match = matchParentCreateDuplicates({ email, phone }, candidates);
+  const decision = decideParentCreateDuplicates({ match });
+
+  if (isFailure(decision)) {
+    return {
+      ok: true,
+      kind: decision.kind,
+      message: decision.message,
+      candidates: decision.candidates,
+      existingParentId: decision.existingParentId,
+    };
+  }
+
+  return { ok: true, kind: "new", message: null, candidates: [] };
 }
 
 export async function createParentContact(input: {
@@ -672,9 +798,10 @@ export async function createParentContact(input: {
   email?: unknown;
   phone?: unknown;
   clientClubId?: unknown;
-}): Promise<MemberActionResult & { parentId?: number }> {
+  sharedPhoneConfirmed?: unknown;
+}): Promise<ParentCreateActionResult> {
   const clubId = await managerClub();
-  const closed = await rejectClosedWrites(clubId);
+  const closed = await rejectClosedWrites(clubId, { creation: true });
 
   if (closed) {
     return closed;
@@ -687,22 +814,16 @@ export async function createParentContact(input: {
   }
 
   const supabase = getMembersAdminClient();
-
-  const duplicateEmail = await clubParentEmailTaken(
+  const duplicate = await rejectDuplicateCreate(
     supabase,
     contact.contact.clubId,
-    contact.contact.email
+    contact.contact.email,
+    contact.contact.phone,
+    input.sharedPhoneConfirmed === true
   );
 
-  if (duplicateEmail === "error") {
-    return { ok: false, message: "Unable to verify existing parent contacts." };
-  }
-
-  if (duplicateEmail === "taken") {
-    return {
-      ok: false,
-      message: "A parent with this email already exists in this club. Select that parent instead.",
-    };
+  if (duplicate) {
+    return duplicate;
   }
 
   const { data, error } = await supabase
@@ -768,5 +889,204 @@ export async function searchClubMembersForParent(rawQuery: string): Promise<
       firstName: member.first_name,
       lastName: member.last_name,
     })),
+  };
+}
+
+async function loadClubName(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string
+): Promise<string> {
+  const { data, error } = await supabase
+    .from("club")
+    .select("name")
+    .eq("id", clubId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to load club.");
+  }
+
+  return data?.name?.trim() || "Club";
+}
+
+async function linkedChildrenForExport(
+  clubId: string,
+  parentIds: number[]
+): Promise<Map<number, Array<{ firstName: string; lastName: string }>> | null> {
+  const grouped = new Map<number, Array<{ firstName: string; lastName: string }>>();
+
+  if (parentIds.length === 0) {
+    return grouped;
+  }
+
+  const supabase = getMembersAdminClient();
+  const { data: links, error } = await supabase
+    .from("members_parents")
+    .select("parent_id, member_id")
+    .in("parent_id", parentIds);
+
+  if (error) {
+    console.error("[parents] export links failed", { code: error.code });
+    return null;
+  }
+
+  if (!links || links.length === 0) {
+    return grouped;
+  }
+
+  const memberIds = Array.from(new Set(links.map((link) => link.member_id)));
+  const { data: members, error: memberError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name")
+    .eq("club_id", clubId)
+    .in("id", memberIds);
+
+  if (memberError || !members) {
+    console.error("[parents] export linked members failed", {
+      code: memberError?.code,
+    });
+    return null;
+  }
+
+  const membersById = new Map(members.map((member) => [member.id, member]));
+
+  for (const link of links) {
+    const member = membersById.get(link.member_id);
+    if (!member) continue;
+    const current = grouped.get(link.parent_id) ?? [];
+    current.push({
+      firstName: member.first_name,
+      lastName: member.last_name,
+    });
+    grouped.set(link.parent_id, current);
+  }
+
+  return grouped;
+}
+
+export async function listParentsForExport(
+  rawQuery = ""
+): Promise<ParentsExportPayload> {
+  const clubId = await managerClub();
+  const exportedOn = parentsExportDate();
+  const search = typeof rawQuery === "string" ? rawQuery : "";
+
+  if (!clubId) {
+    return { clubName: "Club", search, exportedOn, rows: [] };
+  }
+
+  const schemaReady = await probeParentsClubSchemaLive();
+
+  if (!schemaReady) {
+    return {
+      clubName: await loadClubName(getMembersAdminClient(), clubId),
+      search,
+      exportedOn,
+      rows: [],
+    };
+  }
+
+  const filter = parentSearchOrFilter(search);
+
+  if (!filter && search.trim()) {
+    return {
+      clubName: await loadClubName(getMembersAdminClient(), clubId),
+      search,
+      exportedOn,
+      rows: [],
+    };
+  }
+
+  const supabase = getMembersAdminClient();
+  const parents: Array<{
+    id: number;
+    firstName: string;
+    lastName: string;
+    email: string | null;
+    phone: string | null;
+    createdAt: string;
+  }> = [];
+  let from = 0;
+
+  while (true) {
+    let query = supabase
+      .from("parents")
+      .select("id, club_id, first_name, last_name, email, phone, created_at")
+      .eq("club_id", clubId)
+      .order("last_name", { ascending: true })
+      .order("first_name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + EXPORT_PAGE_SIZE - 1);
+
+    if (filter) {
+      query = query.or(filter);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      throw new Error("Unable to export parents.");
+    }
+
+    const page = parentsVisibleToClub(
+      (data ?? []).map((row) => ({
+        id: row.id,
+        clubId: row.club_id,
+        firstName: row.first_name,
+        lastName: row.last_name,
+        email: row.email,
+        phone: row.phone,
+        createdAt: row.created_at ?? "",
+      })),
+      clubId
+    );
+    parents.push(...page);
+
+    if ((data ?? []).length < EXPORT_PAGE_SIZE) {
+      break;
+    }
+    from += EXPORT_PAGE_SIZE;
+  }
+
+  const children = await linkedChildrenForExport(
+    clubId,
+    parents.map((parent) => parent.id)
+  );
+
+  if (!children) {
+    throw new Error("Unable to export parents.");
+  }
+
+  return {
+    clubName: await loadClubName(supabase, clubId),
+    search,
+    exportedOn,
+    rows: parents.map((parent) => ({
+      name: parentExportName(parent.firstName, parent.lastName),
+      email: parent.email ?? "",
+      phone: parent.phone ?? "",
+      children: formatParentsLinkedChildren(children.get(parent.id) ?? []),
+      created: parent.createdAt,
+    })),
+  };
+}
+
+export async function exportParentsWorkbook(
+  rawQuery = "",
+  columns?: readonly string[]
+): Promise<{
+  filename: string;
+  base64: string;
+}> {
+  await managerClub();
+  const selected = parseParentsExportColumns(columns);
+  if (selected.length === 0) {
+    throw new Error("Select at least one column.");
+  }
+  const payload = await listParentsForExport(rawQuery);
+  const bytes = await buildParentsExportWorkbook(payload.rows, selected);
+  return {
+    filename: parentsExportFilename(payload.exportedOn),
+    base64: Buffer.from(bytes).toString("base64"),
   };
 }

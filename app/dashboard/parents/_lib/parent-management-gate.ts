@@ -10,6 +10,9 @@ export const PARENT_MANAGEMENT_WRITES_ENV = "PARENT_MANAGEMENT_WRITES_ENABLED";
 export const PARENT_MANAGEMENT_PREPARED_MESSAGE =
   "Parent management is being prepared and is not yet available.";
 
+export const PARENT_CREATION_UNAVAILABLE_MESSAGE =
+  "Parent creation is temporarily unavailable.";
+
 export const CREATE_AND_LINK_BLOCKED_MESSAGE =
   "Saving a new parent needs a reviewed database function that is not applied. Nothing was saved.";
 

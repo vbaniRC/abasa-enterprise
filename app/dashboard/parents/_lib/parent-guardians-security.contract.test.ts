@@ -32,7 +32,8 @@ assert.match(migration, /link_batch/);
 assert.match(migration, /enable row level security/);
 assert.doesNotMatch(migration, /USING \(true\)/);
 assert.match(management, /createParentContact/);
-assert.match(management, /clubParentEmailTaken/);
+assert.match(management, /rejectDuplicateCreate/);
+assert.match(management, /matchParentCreateDuplicates/);
 assert.match(management, /\.eq\("club_id", clubId\)/);
 assert.doesNotMatch(management, /identity_id/);
 

@@ -33,7 +33,7 @@ function functionBody(source: string, name: string) {
 }
 
 pass("5. link, unlink, edit, and create check the gate before a write", () => {
-  for (const name of ["updateParentContact", "createParentAndLink"]) {
+  for (const name of ["updateParentContact", "createParentAndLink", "createParentContact"]) {
     const body = functionBody(actions, name);
     const decision = body.indexOf("rejectClosedWrites");
     const write = body.search(/\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
@@ -57,6 +57,10 @@ pass("7. every parent mutation asks for a club manager", () => {
     "getClubParent",
     "updateParentContact",
     "createParentAndLink",
+    "createParentContact",
+    "listParentsForExport",
+    "exportParentsWorkbook",
+    "previewParentCreateDuplicates",
   ]) {
     assert.match(functionBody(actions, name), /managerClub|requireClubManager/);
   }
@@ -149,6 +153,16 @@ pass("28. both import write gates stay disabled in source", () => {
   assert.match(migrationB, /writes_enabled boolean not null default false/);
   assert.match(migrationB, /v_writes_enabled boolean := false/);
   assert.match(migrationB, /DO NOT APPLY/);
+});
+
+pass("parent export stays on the session club and ignores pagination", () => {
+  const body = functionBody(actions, "listParentsForExport");
+  assert.match(body, /managerClub/);
+  assert.match(body, /\.eq\("club_id", clubId\)/);
+  assert.match(body, /parentsVisibleToClub/);
+  assert.match(body, /EXPORT_PAGE_SIZE/);
+  assert.doesNotMatch(body, /DIRECTORY_PAGE_SIZE/);
+  assert.doesNotMatch(body, /oib/i);
 });
 
 pass("schema probe is not cached", () => {

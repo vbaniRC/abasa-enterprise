@@ -17,7 +17,10 @@ export default async function NewParentPage() {
       backLabel="Back to parents"
     >
       <ModuleCard title="Parent contact">
-        <ParentCreateForm canWrite={status.canWrite} />
+        <ParentCreateForm
+          canWrite={status.canWrite}
+          canCreateAndLink={status.canCreate}
+        />
       </ModuleCard>
     </ModuleShell>
   );
