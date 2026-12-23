@@ -79,11 +79,13 @@ function mappedRow(overrides: Partial<ParentImportRowInput> = {}): ParentImportR
     childPhone: "",
     childExternalCode: "1001",
     childOib: "",
-    parent1FullName: "Iva Horvat",
+    parent1FullName: "Horvat Iva",
+    parent1SurnameFirst: true,
     parent1Email: "",
     parent1Phone: "",
     parent1Relationship: "",
     parent2FullName: "",
+    parent2SurnameFirst: false,
     parent2Email: "",
     parent2Phone: "",
     parent2Relationship: "",
@@ -95,7 +97,7 @@ async function main() {
   await pass("Croatian headers map code, child name, and parent name", async () => {
     const buffer = await workbookBuffer(
       ["Šifra", "Prezime i ime", "Ime i prezime roditelja"],
-      [["1001", "Horvat Ana", "Iva Horvat"]]
+      [["1001", "Horvat Ana", "Horvat Iva"]]
     );
     const inspected = await inspectParentImportWorkbook(buffer);
     assert.equal(inspected.ok, true);
@@ -104,7 +106,7 @@ async function main() {
     }
     assert.equal(inspected.mapping["1"], "childExternalCode");
     assert.equal(inspected.mapping["2"], "childSurnameFirstName");
-    assert.equal(inspected.mapping["3"], "parent1FullName");
+    assert.equal(inspected.mapping["3"], "parent1SurnameFirstName");
 
     const parsed = await parseParentImportWorkbook(buffer);
     assert.equal(parsed.ok, true);
@@ -112,7 +114,8 @@ async function main() {
       assert.equal(parsed.rows[0]?.childExternalCode, "1001");
       assert.equal(parsed.rows[0]?.childLastName, "Horvat");
       assert.equal(parsed.rows[0]?.childFirstName, "Ana");
-      assert.equal(parsed.rows[0]?.parent1FullName, "Iva Horvat");
+      assert.equal(parsed.rows[0]?.parent1FullName, "Horvat Iva");
+      assert.equal(parsed.rows[0]?.parent1SurnameFirst, true);
     }
   });
 
@@ -133,7 +136,7 @@ async function main() {
   await pass("Croatian letters and letter case still match headers", async () => {
     const buffer = await workbookBuffer(
       ["ŠIFRA", "prezime i ime", "IME I PREZIME RODITELJA"],
-      [["1002", "Kovač Ivan", "Ana Kovač"]]
+      [["1002", "Kovač Ivan", "Kovač Ana"]]
     );
     const parsed = await parseParentImportWorkbook(buffer);
     assert.equal(parsed.ok, true);
@@ -141,7 +144,8 @@ async function main() {
       assert.equal(parsed.rows[0]?.childExternalCode, "1002");
       assert.equal(parsed.rows[0]?.childLastName, "Kovač");
       assert.equal(parsed.rows[0]?.childFirstName, "Ivan");
-      assert.equal(parsed.rows[0]?.parent1FullName, "Ana Kovač");
+      assert.equal(parsed.rows[0]?.parent1FullName, "Kovač Ana");
+      assert.equal(parsed.rows[0]?.parent1SurnameFirst, true);
     }
   });
 
@@ -158,7 +162,7 @@ async function main() {
   await pass("bare Telefon and E-mail require an explicit contact choice", async () => {
     const buffer = await workbookBuffer(
       ["Šifra", "Prezime i ime", "Ime i prezime roditelja", "Telefon", "E-mail"],
-      [["1001", "Horvat Ana", "Iva Horvat", "0911234567", "iva@example.com"]]
+      [["1001", "Horvat Ana", "Horvat Iva", "0911234567", "iva@example.com"]]
     );
     const inspected = await inspectParentImportWorkbook(buffer);
     assert.equal(inspected.ok, true);
@@ -173,7 +177,7 @@ async function main() {
     const parentOwned = await parseParentImportWorkbook(buffer, {
       "1": "childExternalCode",
       "2": "childSurnameFirstName",
-      "3": "parent1FullName",
+      "3": "parent1SurnameFirstName",
       "4": "parent1Phone",
       "5": "parent1Email",
     });
@@ -188,7 +192,7 @@ async function main() {
     const childOwned = await parseParentImportWorkbook(buffer, {
       "1": "childExternalCode",
       "2": "childSurnameFirstName",
-      "3": "parent1FullName",
+      "3": "parent1SurnameFirstName",
       "4": "childPhone",
       "5": "childEmail",
     });
@@ -204,13 +208,13 @@ async function main() {
     const buffer = await workbookBuffer(
       ["Šifra", "Ime i prezime roditelja", "Telefon"],
       [
-        ["1001", "Iva Horvat", "0911234567"],
-        ["1002", "Ana Kovač", "+385 91 123 4567"],
+        ["1001", "Horvat Iva", "0911234567"],
+        ["1002", "Kovač Ana", "+385 91 123 4567"],
       ]
     );
     const parsed = await parseParentImportWorkbook(buffer, {
       "1": "childExternalCode",
-      "2": "parent1FullName",
+      "2": "parent1SurnameFirstName",
       "3": "parent1Phone",
     });
     assert.equal(parsed.ok, true);
@@ -223,7 +227,7 @@ async function main() {
   await pass("unknown columns stay unrecognized and skipped", async () => {
     const buffer = await workbookBuffer(
       ["Šifra", "Prezime i ime", "Ime i prezime roditelja", "Napomena"],
-      [["1001", "Horvat Ana", "Iva Horvat", "ignore me"]]
+      [["1001", "Horvat Ana", "Horvat Iva", "ignore me"]]
     );
     const inspected = await inspectParentImportWorkbook(buffer);
     assert.equal(inspected.ok, true);
@@ -298,7 +302,7 @@ async function main() {
 
   await pass("a third parent stays blocked by the two-parent limit", () => {
     const preview = planParentImportRows(
-      [mappedRow({ parent1Email: "nova@example.com", parent1FullName: "Nova Horvat" })],
+      [mappedRow({ parent1Email: "nova@example.com", parent1FullName: "Horvat Nova" })],
       children,
       parents
     );
@@ -328,6 +332,31 @@ async function main() {
     assert.match(wizard, /Child contact/);
     assert.match(wizard, /Skip column/);
     assert.match(wizard, /role="alert"/);
+    assert.match(wizard, /clearParsedImport/);
+    assert.match(wizard, /clearImportFile/);
+  });
+
+  await pass("club parent names stay surname first", () => {
+    const preview = planParentImportRows([mappedRow()], children, parents);
+    assert.equal(preview.rows[0]?.parents[0].firstName, "Iva");
+    assert.equal(preview.rows[0]?.parents[0].lastName, "Horvat");
+    assert.equal(preview.rows[0]?.parents[0].invalid, null);
+  });
+
+  await pass("combined parent names are not imported as one person", () => {
+    const preview = planParentImportRows(
+      [mappedRow({ parent1FullName: "Kovač Petra i Kovač Ivan" })],
+      children,
+      parents
+    );
+    assert.equal(preview.rows[0]?.parents[0].invalid, "Parent cell contains more than one name.");
+    assert.equal(preview.newParentCandidates, 0);
+    const planned = buildParentImportWrites(
+      preview,
+      [{ rowNumber: 2, memberId: 1, parent1: { action: "create" } }],
+      []
+    );
+    assert.equal(planned.ok, false);
   });
 
   await pass("surname-first split keeps Croatian letters", () => {

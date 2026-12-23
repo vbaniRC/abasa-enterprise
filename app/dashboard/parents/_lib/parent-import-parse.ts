@@ -15,10 +15,12 @@ export const PARENT_IMPORT_TARGETS = [
   "childPhone",
   "childOib",
   "parent1FullName",
+  "parent1SurnameFirstName",
   "parent1Email",
   "parent1Phone",
   "parent1Relationship",
   "parent2FullName",
+  "parent2SurnameFirstName",
   "parent2Email",
   "parent2Phone",
   "parent2Relationship",
@@ -62,7 +64,7 @@ const HEADER_ALIASES: Record<string, ParentImportTarget> = {
   "telefon djeteta": "childPhone",
   "parent 1 full name": "parent1FullName",
   "parent full name": "parent1FullName",
-  "ime i prezime roditelja": "parent1FullName",
+  "ime i prezime roditelja": "parent1SurnameFirstName",
   "parent 1 email": "parent1Email",
   "parent email": "parent1Email",
   "e-mail roditelja": "parent1Email",
@@ -150,10 +152,12 @@ function emptyRow(rowNumber: number): ParentImportRowInput {
     childExternalCode: "",
     childOib: "",
     parent1FullName: "",
+    parent1SurnameFirst: false,
     parent1Email: "",
     parent1Phone: "",
     parent1Relationship: "",
     parent2FullName: "",
+    parent2SurnameFirst: false,
     parent2Email: "",
     parent2Phone: "",
     parent2Relationship: "",
@@ -315,9 +319,11 @@ function mappingProblem(
     used.has("childOib");
   const hasParent =
     used.has("parent1FullName") ||
+    used.has("parent1SurnameFirstName") ||
     used.has("parent1Email") ||
     used.has("parent1Phone") ||
-    used.has("parent2FullName");
+    used.has("parent2FullName") ||
+    used.has("parent2SurnameFirstName");
 
   if (!hasChild || !hasParent) {
     return "The sheet needs a child name or code column and a parent name or contact column.";
@@ -342,6 +348,30 @@ function assignField(
       row.childFirstName = split.firstName;
       row.childLastName = split.lastName;
     }
+    return;
+  }
+
+  if (target === "parent1SurnameFirstName") {
+    row.parent1FullName = text;
+    row.parent1SurnameFirst = true;
+    return;
+  }
+
+  if (target === "parent2SurnameFirstName") {
+    row.parent2FullName = text;
+    row.parent2SurnameFirst = true;
+    return;
+  }
+
+  if (target === "parent1FullName") {
+    row.parent1FullName = text;
+    row.parent1SurnameFirst = false;
+    return;
+  }
+
+  if (target === "parent2FullName") {
+    row.parent2FullName = text;
+    row.parent2SurnameFirst = false;
     return;
   }
 

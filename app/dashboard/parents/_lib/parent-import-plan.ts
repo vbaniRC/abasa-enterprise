@@ -38,10 +38,12 @@ export type ParentImportRowInput = {
   childExternalCode: string;
   childOib: string;
   parent1FullName: string;
+  parent1SurnameFirst: boolean;
   parent1Email: string;
   parent1Phone: string;
   parent1Relationship: string;
   parent2FullName: string;
+  parent2SurnameFirst: boolean;
   parent2Email: string;
   parent2Phone: string;
   parent2Relationship: string;
@@ -100,6 +102,27 @@ export type ParentImportResolution = {
 
 function clean(value: string) {
   return value.trim().replace(/\s+/g, " ");
+}
+
+const MULTI_PARENT_SEPARATOR = /\s+i\s+|[,;/&]|\s+and\s+/i;
+
+function splitSurnameFirstParentName(fullName: string):
+  | { ok: true; firstName: string; lastName: string }
+  | { ok: false; message: string } {
+  const tokens = fullName.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+
+  if (tokens.length !== 2) {
+    return {
+      ok: false,
+      message: "Enter the parent surname and first name.",
+    };
+  }
+
+  return {
+    ok: true,
+    firstName: tokens[1] ?? "",
+    lastName: tokens[0] ?? "",
+  };
 }
 
 function childName(row: ParentImportRowInput) {
@@ -178,7 +201,8 @@ function planSlot(
   email: string,
   phone: string,
   relationship: string,
-  parents: ParentImportParent[]
+  parents: ParentImportParent[],
+  surnameFirst = false
 ): ParentSlotPlan {
   const name = clean(fullName);
   const emailText = clean(email);
@@ -201,12 +225,14 @@ function planSlot(
     };
   }
 
-  const split = splitParentFullName(name);
+  const split = surnameFirst ? splitSurnameFirstParentName(name) : splitParentFullName(name);
   const relation = parseParentRelation(relationText);
   let invalid: string | null = null;
 
   if (!name) {
     invalid = "Parent name is missing.";
+  } else if (MULTI_PARENT_SEPARATOR.test(name)) {
+    invalid = "Parent cell contains more than one name.";
   } else if (split.ok === false) {
     invalid = split.message;
   } else if (!relation) {
@@ -259,7 +285,8 @@ export function planParentImportRows(
         row.parent1Email,
         row.parent1Phone,
         row.parent1Relationship,
-        clubParents
+        clubParents,
+        row.parent1SurnameFirst
       ),
       planSlot(
         2,
@@ -267,7 +294,8 @@ export function planParentImportRows(
         row.parent2Email,
         row.parent2Phone,
         row.parent2Relationship,
-        clubParents
+        clubParents,
+        row.parent2SurnameFirst
       ),
     ];
     const conflicts: string[] = [];

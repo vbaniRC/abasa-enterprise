@@ -33,10 +33,12 @@ const TARGET_OPTIONS: Array<{ value: ParentImportTarget; label: string }> = [
   { value: "childPhone", label: "Child phone" },
   { value: "childOib", label: "Child OIB" },
   { value: "parent1FullName", label: "Parent 1 full name" },
+  { value: "parent1SurnameFirstName", label: "Parent 1 name, surname first" },
   { value: "parent1Email", label: "Parent contact email" },
   { value: "parent1Phone", label: "Parent contact phone" },
   { value: "parent1Relationship", label: "Parent 1 relationship" },
   { value: "parent2FullName", label: "Parent 2 full name" },
+  { value: "parent2SurnameFirstName", label: "Parent 2 name, surname first" },
   { value: "parent2Email", label: "Parent 2 email" },
   { value: "parent2Phone", label: "Parent 2 phone" },
   { value: "parent2Relationship", label: "Parent 2 relationship" },
@@ -166,6 +168,28 @@ export function ParentImportWizard() {
     return choices;
   }
 
+  function clearParsedImport() {
+    setPreview(null);
+    setRows([]);
+    setResolutions([]);
+    setDryRun(null);
+  }
+
+  function clearImportFile() {
+    setFile(null);
+    setColumns([]);
+    setMapping({});
+    clearParsedImport();
+  }
+
+  function updateMapping(columnIndex: number, target: ParentImportTarget) {
+    setMapping((current) => ({
+      ...current,
+      [String(columnIndex)]: target,
+    }));
+    clearParsedImport();
+  }
+
   async function inspectFile(selected: File) {
     const formData = new FormData();
     formData.set("file", selected);
@@ -173,9 +197,7 @@ export function ParentImportWizard() {
     try {
       const result = await inspectParentImport(formData);
       if (result.ok === false) {
-        setColumns([]);
-        setMapping({});
-        setPreview(null);
+        clearImportFile();
         setMessage(result.message);
         return;
       }
@@ -183,13 +205,10 @@ export function ParentImportWizard() {
       setFile(selected);
       setColumns(result.columns);
       setMapping(result.mapping);
-      setPreview(null);
-      setRows([]);
-      setResolutions([]);
+      clearParsedImport();
       setMessage(null);
-      setDryRun(null);
     } catch {
-      setPreview(null);
+      clearImportFile();
       setMessage("The Excel file could not be read.");
     }
   }
@@ -287,16 +306,13 @@ export function ParentImportWizard() {
                       onChange={(event) => {
                         const choice = event.target.value;
                         if (choice !== "parent" && choice !== "child" && choice !== "skip") {
-                          setMapping((current) => ({
-                            ...current,
-                            [String(column.index)]: "choose",
-                          }));
+                          updateMapping(column.index, "choose");
                           return;
                         }
-                        setMapping((current) => ({
-                          ...current,
-                          [String(column.index)]: contactTarget(headerKind(column.header), choice),
-                        }));
+                        updateMapping(
+                          column.index,
+                          contactTarget(headerKind(column.header), choice)
+                        );
                       }}
                     >
                       <option value="">Choose contact owner</option>
@@ -309,10 +325,7 @@ export function ParentImportWizard() {
                       className={ui.input}
                       value={target}
                       onChange={(event) =>
-                        setMapping((current) => ({
-                          ...current,
-                          [String(column.index)]: event.target.value as ParentImportTarget,
-                        }))
+                        updateMapping(column.index, event.target.value as ParentImportTarget)
                       }
                     >
                       {TARGET_OPTIONS.map((option) => (
