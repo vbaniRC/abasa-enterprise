@@ -231,3 +231,35 @@ export function browserMembersPrintStorage(): Pick<
     return null;
   }
 }
+
+export type MembersAutoPrintPlan = {
+  pending: boolean;
+  replacePath: string | null;
+  schedule: boolean;
+};
+
+export function planMembersAutoPrint(input: {
+  autoPrint: boolean;
+  href: string;
+  pending: boolean;
+}): MembersAutoPrintPlan {
+  if (!input.autoPrint) {
+    return { pending: input.pending, replacePath: null, schedule: false };
+  }
+
+  const url = new URL(input.href, "https://abasa.local");
+  if (url.searchParams.get("print") === "1") {
+    url.searchParams.delete("print");
+    return {
+      pending: true,
+      replacePath: `${url.pathname}${url.search}${url.hash}`,
+      schedule: true,
+    };
+  }
+
+  return {
+    pending: input.pending,
+    replacePath: null,
+    schedule: input.pending,
+  };
+}

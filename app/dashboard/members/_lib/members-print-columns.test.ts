@@ -11,6 +11,7 @@ import {
   membersPrintUsesLandscape,
   moveMembersPrintColumn,
   parseMembersPrintColumns,
+  planMembersAutoPrint,
   readMembersPrintPreference,
   selectedMembersPrintColumns,
   serializeMembersPrintColumns,
@@ -173,13 +174,44 @@ test("a failed preference write does not throw", () => {
 });
 
 test("automatic print is consumed once from the print URL", () => {
+  const first = planMembersAutoPrint({
+    autoPrint: true,
+    href: "https://abasa.local/dashboard/members/print?columns=name&print=1",
+    pending: false,
+  });
+  assert.equal(first.schedule, true);
+  assert.equal(first.pending, true);
+  assert.equal(first.replacePath, "/dashboard/members/print?columns=name");
+
+  const remount = planMembersAutoPrint({
+    autoPrint: true,
+    href: "https://abasa.local/dashboard/members/print?columns=name",
+    pending: first.pending,
+  });
+  assert.equal(remount.schedule, true);
+  assert.equal(remount.replacePath, null);
+
+  const afterPrint = planMembersAutoPrint({
+    autoPrint: true,
+    href: "https://abasa.local/dashboard/members/print?columns=name",
+    pending: false,
+  });
+  assert.equal(afterPrint.schedule, false);
+
+  const refresh = planMembersAutoPrint({
+    autoPrint: false,
+    href: "https://abasa.local/dashboard/members/print?columns=name",
+    pending: false,
+  });
+  assert.equal(refresh.schedule, false);
+
   const button = readFileSync(
     "app/dashboard/members/print/PrintMembersButton.tsx",
     "utf8"
   );
-  assert.match(button, /searchParams\.get\("print"\) !== "1"/);
-  assert.match(button, /searchParams\.delete\("print"\)/);
+  assert.match(button, /planMembersAutoPrint/);
   assert.match(button, /history\.replaceState/);
+  assert.match(button, /membersAutoPrintPending = false/);
 });
 
 test("last column choice is stored without member personal data", () => {
