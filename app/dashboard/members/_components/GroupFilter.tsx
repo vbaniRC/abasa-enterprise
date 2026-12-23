@@ -13,9 +13,14 @@ import {
 } from "@/app/dashboard/members/_lib/members-group-filter";
 import type { MembersGroupFilterOption } from "@/app/dashboard/members/_lib/types";
 
+type PendingGroupNav = {
+  seq: string;
+};
+
 type GroupFilterProps = {
   groups: MembersGroupFilterOption[];
   value: string;
+  groupSeq: string;
   search: string;
   status: string;
   program: string;
@@ -24,6 +29,7 @@ type GroupFilterProps = {
 export function GroupFilter({
   groups,
   value,
+  groupSeq,
   search,
   status,
   program,
@@ -31,16 +37,18 @@ export function GroupFilter({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [draftIds, setDraftIds] = useState<string[] | null>(null);
-  const [pendingGroups, setPendingGroups] = useState<string[]>([]);
+  const [pendingGroups, setPendingGroups] = useState<PendingGroupNav[]>([]);
   const [seenValue, setSeenValue] = useState(value);
+  const [seenNav, setSeenNav] = useState(groupSeq);
+  const navSeqRef = useRef(Number(groupSeq) || 0);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
 
-  if (value !== seenValue) {
-    const nextUrlGroup = serializeMembersGroupFilter(parseMembersGroupFilter(value));
-    const arrivedIndex = pendingGroups.indexOf(nextUrlGroup);
+  if (value !== seenValue || groupSeq !== seenNav) {
+    const arrivedIndex = pendingGroups.findIndex((item) => item.seq === groupSeq);
     setSeenValue(value);
+    setSeenNav(groupSeq);
     if (arrivedIndex === -1 || arrivedIndex === pendingGroups.length - 1) {
       setDraftIds(null);
       setPendingGroups([]);
@@ -65,17 +73,19 @@ export function GroupFilter({
     const serialized = serializeMembersGroupFilter(nextIds);
     const nextSelected = parseMembersGroupFilter(serialized);
     selectedIdsRef.current = nextSelected;
-    setPendingGroups((current) => [...current, serialized]);
+    navSeqRef.current += 1;
+    const seq = String(navSeqRef.current);
+    setPendingGroups((current) => [...current, { seq }]);
     setDraftIds(nextSelected);
-    router.push(
-      buildMembersHref({
-        search,
-        status,
-        program,
-        group: serialized,
-        page: 1,
-      })
-    );
+    const href = buildMembersHref({
+      search,
+      status,
+      program,
+      group: serialized,
+      page: 1,
+    });
+    const separator = href.includes("?") ? "&" : "?";
+    router.push(`${href}${separator}groupSeq=${seq}`);
   }
 
   function toggleGroup(groupId: string) {

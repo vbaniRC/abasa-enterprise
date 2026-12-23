@@ -74,6 +74,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
   const status = parseStatus(rawStatus);
   const program = paramValue(searchParams?.program)?.trim() ?? "";
   const group = readMembersGroupSearchParam(searchParams?.group).trim();
+  const groupSeq = paramValue(searchParams?.groupSeq)?.trim() ?? "";
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
   const result = await getMembers({ page, search, status, program, group });
 
@@ -188,6 +189,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
                   key={`${result.search}|${result.status}|${result.program}`}
                   groups={result.groups}
                   value={result.group}
+                  groupSeq={groupSeq}
                   search={result.search}
                   status={result.status}
                   program={result.program}
