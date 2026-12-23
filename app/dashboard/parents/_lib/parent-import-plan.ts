@@ -382,6 +382,7 @@ export function buildParentImportWrites(
   const clubChildren = new Set(clubChildIds);
   const createdSlots = new Map<string, { parentId?: number; batchKey?: string }>();
   const createdEmails = new Set<string>();
+  const batchLinks = new Set<string>();
 
   for (const row of preview.rows) {
     const resolution = resolutionByRow.get(row.rowNumber);
@@ -391,7 +392,7 @@ export function buildParentImportWrites(
       continue;
     }
 
-    if (row.conflicts.length > 0 && !sameEmailConflictResolved(row, resolution)) {
+    if (unresolvedConflicts(row, resolution).length > 0) {
       return { ok: false, message: `Resolve the conflict on row ${row.rowNumber}.` };
     }
 
@@ -448,14 +449,16 @@ export function buildParentImportWrites(
         }
 
         if (
-          source.parentId &&
-          links.some((link) => link.memberId === memberId && link.parentId === source.parentId)
+          (source.parentId &&
+            links.some((link) => link.memberId === memberId && link.parentId === source.parentId)) ||
+          (source.batchKey && batchLinks.has(`${memberId}:${source.batchKey}`))
         ) {
           writes.push({
             kind: "skip",
             rowNumber: row.rowNumber,
             reason: "Relationship already exists.",
           });
+          createdSlots.set(`${row.rowNumber}:${slot.slot}`, source);
           continue;
         }
 
@@ -476,6 +479,7 @@ export function buildParentImportWrites(
           });
         } else if (source.batchKey) {
           links.push({ memberId, parentId: -1 * (writes.length + 1) });
+          batchLinks.add(`${memberId}:${source.batchKey}`);
           writes.push({
             kind: "link_batch",
             memberId,
@@ -504,6 +508,7 @@ export function buildParentImportWrites(
             rowNumber: row.rowNumber,
             reason: "Relationship already exists.",
           });
+          createdSlots.set(`${row.rowNumber}:${slot.slot}`, { parentId });
           continue;
         }
 
@@ -561,6 +566,7 @@ export function buildParentImportWrites(
         relation: slot.relation,
       });
       createdSlots.set(`${row.rowNumber}:${slot.slot}`, { batchKey });
+      batchLinks.add(`${memberId}:${batchKey}`);
       if (email) {
         createdEmails.add(email);
       }
@@ -570,15 +576,23 @@ export function buildParentImportWrites(
   return { ok: true, writes };
 }
 
-function sameEmailConflictResolved(
+function unresolvedConflicts(
   row: ParentImportRowPlan,
   resolution: ParentImportResolution | undefined
 ) {
-  return (
-    row.conflicts.length === 1 &&
-    row.conflicts[0] === "Parent 1 and Parent 2 use the same email." &&
-    (resolution?.parent1?.action === "skip" || resolution?.parent2?.action === "skip")
-  );
+  return row.conflicts.filter((conflict) => {
+    if (conflict === "Child identification is missing.") {
+      return !resolution?.memberId;
+    }
+
+    if (conflict === "Parent 1 and Parent 2 use the same email.") {
+      return !(
+        resolution?.parent1?.action === "skip" || resolution?.parent2?.action === "skip"
+      );
+    }
+
+    return true;
+  });
 }
 
 function canonicalSlot(slot: ParentSlotResolution | undefined) {

@@ -447,6 +447,130 @@ async function main() {
     }
   });
 
+  await pass("manager can confirm a child when the row has no child identity", () => {
+    const preview = planParentImportRows(
+      [
+        row({
+          childFirstName: "",
+          childLastName: "",
+          childFullName: "",
+          childExternalCode: "",
+          childOib: "",
+          childEmail: "",
+        }),
+      ],
+      children,
+      parents
+    );
+    assert.equal(preview.rows[0]?.childStatus, "invalid");
+    const blocked = buildParentImportWrites(
+      preview,
+      [{ rowNumber: 2, parent1: { action: "link", parentId: 10 }, parent2: { action: "skip" } }],
+      [],
+      2,
+      children.map((child) => child.id)
+    );
+    assert.equal(blocked.ok, false);
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        {
+          rowNumber: 2,
+          memberId: 1,
+          parent1: { action: "link", parentId: 10 },
+          parent2: { action: "skip" },
+        },
+      ],
+      [],
+      2,
+      children.map((child) => child.id)
+    );
+    assert.equal(planned.ok, true);
+  });
+
+  await pass("reusing a new parent skips a repeated child relationship", () => {
+    const preview = planParentImportRows(
+      [
+        row({
+          rowNumber: 2,
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+        row({
+          rowNumber: 3,
+          childExternalCode: "M-1",
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+      ],
+      children,
+      parents
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
+        {
+          rowNumber: 3,
+          memberId: 1,
+          parent1: { action: "reuse", fromRow: 2, fromSlot: 1 },
+        },
+      ],
+      []
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok) {
+      assert.equal(planned.writes[0]?.kind, "create_and_link");
+      assert.equal(planned.writes[1]?.kind, "skip");
+    }
+  });
+
+  await pass("an already linked parent can still be reused on a later row", () => {
+    const preview = planParentImportRows(
+      [
+        row({
+          rowNumber: 2,
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+        row({
+          rowNumber: 3,
+          childExternalCode: "M-2",
+          childFirstName: "Luka",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+      ],
+      children,
+      parents
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 } },
+        {
+          rowNumber: 3,
+          memberId: 2,
+          parent1: { action: "reuse", fromRow: 2, fromSlot: 1 },
+        },
+      ],
+      [{ memberId: 1, parentId: 10 }]
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok) {
+      assert.equal(planned.writes[0]?.kind, "skip");
+      assert.equal(planned.writes[1]?.kind, "link");
+    }
+  });
+
   await pass("zero-padded numeric phone cells keep a leading zero", async () => {
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet("Parents");
