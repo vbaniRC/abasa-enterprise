@@ -82,6 +82,8 @@ test("a member in several selected groups is listed once", () => {
   assert.match(actions, /\.in\("group_id", groupIds\)/);
   assert.match(actions, /MEMBERSHIP_PAGE_SIZE/);
   assert.match(actions, /\.range\(from, from \+ MEMBERSHIP_PAGE_SIZE - 1\)/);
+  assert.match(actions, /MEMBER_ID_FILTER_CHUNK/);
+  assert.match(actions, /chunkMemberIds/);
   assert.match(actions, /\.order\("member_id", \{ ascending: true \}\)/);
   assert.match(actions, /\.order\("group_id", \{ ascending: true \}\)/);
 });
@@ -192,7 +194,13 @@ test("group multiselect stays keyboard accessible and usable on a narrow screen"
   assert.match(filter, /type="checkbox"/);
   assert.match(filter, /pointer-events-none/);
   assert.match(filter, /selectedIdsRef/);
-  assert.match(filter, /pendingGroupRef/);
+  assert.match(filter, /draftIds/);
+  assert.match(filter, /pendingGroups/);
+  const page = readFileSync("app/dashboard/members/page.tsx", "utf8");
+  assert.match(
+    page,
+    /key=\{\`\$\{result\.search\}\|\$\{result\.status\}\|\$\{result\.program\}\`\}/
+  );
   assert.match(filter, /option\.contains\(active\)/);
   assert.match(filter, /max-h-72/);
   assert.match(filter, /overflow-y-auto/);

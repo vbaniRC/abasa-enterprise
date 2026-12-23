@@ -185,6 +185,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
                   group={result.group}
                 />
                 <GroupFilter
+                  key={`${result.search}|${result.status}|${result.program}`}
                   groups={result.groups}
                   value={result.group}
                   search={result.search}

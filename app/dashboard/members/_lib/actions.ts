@@ -42,6 +42,7 @@ import type {
 } from "@/app/dashboard/members/_lib/types";
 const PAGE_SIZE = 10;
 const MEMBERSHIP_PAGE_SIZE = 1000;
+const MEMBER_ID_FILTER_CHUNK = 100;
 const statusSchema = z.enum(["all", "active", "inactive", "pending"]);
 const memberIdSchema = z.coerce.number().int().positive();
 const filterIdSchema = z.string().uuid();
@@ -348,17 +349,26 @@ async function resolveMembersListScope(
   };
 }
 
+function chunkMemberIds(ids: readonly number[], size: number): number[][] {
+  const chunks: number[][] = [];
+  for (let index = 0; index < ids.length; index += size) {
+    chunks.push(ids.slice(index, index + size));
+  }
+  return chunks;
+}
+
 function applyMembersListFilters<Query>(
   membersQuery: Query,
-  scope: MembersListScope
+  scope: MembersListScope,
+  memberIds: readonly number[] | null = scope.filteredMemberIds
 ): Query {
   let next = membersQuery as Query & {
     in: (column: "id", values: number[]) => Query;
     or: (filters: string) => Query;
     eq: (column: "active", value: boolean) => Query;
   };
-  if (scope.filteredMemberIds) {
-    next = next.in("id", scope.filteredMemberIds) as typeof next;
+  if (memberIds) {
+    next = next.in("id", [...memberIds]) as typeof next;
   }
 
   const searchFilter = buildMembersSearchOrFilter(scope.parsed.search);
@@ -375,6 +385,92 @@ function applyMembersListFilters<Query>(
   }
 
   return next;
+}
+
+type MembersListRow = {
+  active: boolean;
+  address?: string | null;
+  club_id?: string;
+  created_at: string | null;
+  date_of_birth?: string | null;
+  email: string | null;
+  external_code?: string | null;
+  first_name: string;
+  gender?: string | null;
+  id: number;
+  last_name: string;
+  oib?: string | null;
+  phone: string | null;
+  photo_path?: string | null;
+};
+
+function compareMembersByCreatedAtDesc(
+  left: { created_at: string | null },
+  right: { created_at: string | null }
+): number {
+  const leftTime = left.created_at ?? "";
+  const rightTime = right.created_at ?? "";
+  if (leftTime === rightTime) return 0;
+  return leftTime < rightTime ? 1 : -1;
+}
+
+function toExportRow(member: MembersListRow): MembersPrintRow {
+  return {
+    name: memberExportName(member.first_name, member.last_name),
+    email: member.email ?? "",
+    phone: member.phone ?? "",
+    status: memberExportStatus(member.active),
+    joined: member.created_at ?? "",
+    code: member.external_code ?? "",
+    birthdate: member.date_of_birth ?? "",
+    gender: member.gender ?? "",
+    address: member.address ?? "",
+  };
+}
+
+async function loadMembersForIdChunks(
+  scope: MembersListScope,
+  columns: string
+): Promise<MembersListRow[]> {
+  const rows: MembersListRow[] = [];
+  const seen = new Set<number>();
+
+  for (const chunk of chunkMemberIds(
+    scope.filteredMemberIds ?? [],
+    MEMBER_ID_FILTER_CHUNK
+  )) {
+    let from = 0;
+
+    while (true) {
+      const membersQuery = applyMembersListFilters(
+        scope.supabase.from("members").select(columns).eq("club_id", scope.clubId!),
+        scope,
+        chunk
+      );
+      const { data, error } = await membersQuery
+        .order("id", { ascending: true })
+        .range(from, from + EXPORT_PAGE_SIZE - 1);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const page = (data ?? []) as unknown as MembersListRow[];
+      for (const member of page) {
+        if (!seen.has(member.id)) {
+          seen.add(member.id);
+          rows.push(member);
+        }
+      }
+
+      if (page.length < EXPORT_PAGE_SIZE) {
+        break;
+      }
+      from += EXPORT_PAGE_SIZE;
+    }
+  }
+
+  return rows;
 }
 
 export async function getMembers(query: MembersQuery): Promise<MembersResult> {
@@ -395,29 +491,40 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     };
   }
 
-  const membersQuery = applyMembersListFilters(
-    scope.supabase
-      .from("members")
-      .select(
-        "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path, external_code, oib, gender, address",
-        { count: "exact" }
-      )
-      .eq("club_id", scope.clubId),
-    scope
-  );
+  const directoryColumns =
+    "id, club_id, first_name, last_name, email, phone, active, created_at, photo_path, external_code, oib, gender, address";
 
-  const { data, error, count } = await membersQuery
-    .order("created_at", { ascending: false })
-    .range(from, to);
+  let members: MemberRecord[] = [];
+  let totalCount = 0;
 
-  if (error) {
-    throw new Error(error.message);
+  if (scope.filteredMemberIds) {
+    const matched = await loadMembersForIdChunks(scope, directoryColumns);
+    matched.sort(compareMembersByCreatedAtDesc);
+    totalCount = matched.length;
+    members = matched.slice(from, to + 1).map(toMemberRecord);
+  } else {
+    const membersQuery = applyMembersListFilters(
+      scope.supabase
+        .from("members")
+        .select(directoryColumns, { count: "exact" })
+        .eq("club_id", scope.clubId),
+      scope
+    );
+
+    const { data, error, count } = await membersQuery
+      .order("created_at", { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    members = (data ?? []).map(toMemberRecord);
+    totalCount = count ?? 0;
   }
 
-  const totalCount = count ?? 0;
-
   return {
-    members: (data ?? []).map(toMemberRecord),
+    members,
     count: totalCount,
     clubFound: true,
     page: parsed.page,
@@ -482,46 +589,48 @@ export async function listMembersForExport(
   }
 
   const rows: MembersPrintRow[] = [];
-  let from = 0;
+  const exportColumns =
+    "id, first_name, last_name, email, phone, active, created_at, external_code, date_of_birth, gender, address";
 
-  while (true) {
-    const membersQuery = applyMembersListFilters(
-      scope.supabase
-        .from("members")
-        .select(
-          "id, first_name, last_name, email, phone, active, created_at, external_code, date_of_birth, gender, address"
-        )
-        .eq("club_id", scope.clubId),
-      scope
-    );
-    const { data, error } = await membersQuery
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, from + EXPORT_PAGE_SIZE - 1);
-
-    if (error) {
-      throw new Error(error.message);
+  if (scope.filteredMemberIds) {
+    const matched = await loadMembersForIdChunks(scope, exportColumns);
+    matched.sort((left, right) => {
+      const created = compareMembersByCreatedAtDesc(left, right);
+      return created !== 0 ? created : right.id - left.id;
+    });
+    for (const member of matched) {
+      rows.push(toExportRow(member));
     }
+  } else {
+    let from = 0;
 
-    const page = data ?? [];
-    for (const member of page) {
-      rows.push({
-        name: memberExportName(member.first_name, member.last_name),
-        email: member.email ?? "",
-        phone: member.phone ?? "",
-        status: memberExportStatus(member.active),
-        joined: member.created_at ?? "",
-        code: member.external_code ?? "",
-        birthdate: member.date_of_birth ?? "",
-        gender: member.gender ?? "",
-        address: member.address ?? "",
-      });
-    }
+    while (true) {
+      const membersQuery = applyMembersListFilters(
+        scope.supabase
+          .from("members")
+          .select(exportColumns)
+          .eq("club_id", scope.clubId),
+        scope
+      );
+      const { data, error } = await membersQuery
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, from + EXPORT_PAGE_SIZE - 1);
 
-    if (page.length < EXPORT_PAGE_SIZE) {
-      break;
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const page = data ?? [];
+      for (const member of page) {
+        rows.push(toExportRow(member));
+      }
+
+      if (page.length < EXPORT_PAGE_SIZE) {
+        break;
+      }
+      from += EXPORT_PAGE_SIZE;
     }
-    from += EXPORT_PAGE_SIZE;
   }
 
   return {

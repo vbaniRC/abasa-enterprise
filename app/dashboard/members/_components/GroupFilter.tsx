@@ -31,12 +31,24 @@ export function GroupFilter({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [draftIds, setDraftIds] = useState<string[] | null>(null);
+  const [pendingGroups, setPendingGroups] = useState<string[]>([]);
+  const [seenValue, setSeenValue] = useState(value);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
+
+  if (value !== seenValue) {
+    const nextUrlGroup = serializeMembersGroupFilter(parseMembersGroupFilter(value));
+    const latestPending = pendingGroups[pendingGroups.length - 1];
+    setSeenValue(value);
+    if (nextUrlGroup === latestPending || !pendingGroups.includes(nextUrlGroup)) {
+      setDraftIds(null);
+      setPendingGroups([]);
+    }
+  }
+
   const selectedIds = draftIds ?? parseMembersGroupFilter(value);
   const selectedIdsRef = useRef(selectedIds);
-  const pendingGroupRef = useRef<string | null>(null);
   const selectedSet = new Set(selectedIds);
   const selectedNames = groups
     .filter((group) => selectedSet.has(group.id))
@@ -47,19 +59,13 @@ export function GroupFilter({
     selectedIdsRef.current = selectedIds;
   }, [selectedIds]);
 
-  useEffect(() => {
-    const urlGroup = serializeMembersGroupFilter(parseMembersGroupFilter(value));
-    if (pendingGroupRef.current === null || pendingGroupRef.current === urlGroup) {
-      pendingGroupRef.current = null;
-      setDraftIds(null);
-    }
-  }, [value]);
-
   function navigate(nextIds: readonly string[]) {
     const serialized = serializeMembersGroupFilter(nextIds);
     const nextSelected = parseMembersGroupFilter(serialized);
     selectedIdsRef.current = nextSelected;
-    pendingGroupRef.current = serialized;
+    setPendingGroups((current) =>
+      current.includes(serialized) ? current : [...current, serialized]
+    );
     setDraftIds(nextSelected);
     router.push(
       buildMembersHref({
