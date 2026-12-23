@@ -24,6 +24,13 @@ import {
   type MembersPrintRow,
 } from "@/app/dashboard/members/_lib/members-export";
 import { parseMembersExportColumns } from "@/app/dashboard/members/_lib/members-print-columns";
+import {
+  membersGroupFilterLabel,
+  parseMembersGroupFilter,
+  retainClubGroupIds,
+  serializeMembersGroupFilter,
+  uniqueMemberIds,
+} from "@/app/dashboard/members/_lib/members-group-filter";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -146,33 +153,33 @@ async function resolveFilteredMemberIds(
   supabase: MembersAdminClient,
   clubId: string,
   programId: string | null,
-  groupId: string | null,
+  groupIds: string[],
   knownProgramGroups?: MembersGroupFilterOption[]
 ): Promise<number[] | null> {
-  if (!programId && !groupId) {
+  if (!programId && groupIds.length === 0) {
     return null;
   }
 
-  if (groupId) {
+  if (groupIds.length > 0) {
     const { data, error } = await supabase
       .from("members_groups")
       .select("member_id")
-      .eq("group_id", groupId);
+      .in("group_id", groupIds);
 
     if (error) {
       throw new Error(error.message);
     }
 
-    return Array.from(
-      new Set((data ?? []).map((row) => row.member_id).filter(Boolean))
+    return uniqueMemberIds(
+      (data ?? []).map((row) => row.member_id).filter(Boolean)
     );
   }
 
   // Prefer already-loaded Program Groups from the options query to avoid a
   // second identical groups round-trip when filtering by Program only.
-  let groupIds = knownProgramGroups?.map((group) => group.id) ?? null;
+  let programGroupIds = knownProgramGroups?.map((group) => group.id) ?? null;
 
-  if (!groupIds) {
+  if (!programGroupIds) {
     const { data: programGroups, error: programGroupsError } = await supabase
       .from("groups")
       .select("id")
@@ -183,24 +190,24 @@ async function resolveFilteredMemberIds(
       throw new Error(programGroupsError.message);
     }
 
-    groupIds = (programGroups ?? []).map((group) => group.id);
+    programGroupIds = (programGroups ?? []).map((group) => group.id);
   }
 
-  if (groupIds.length === 0) {
+  if (programGroupIds.length === 0) {
     return [];
   }
 
   const { data: memberships, error: membershipsError } = await supabase
     .from("members_groups")
     .select("member_id")
-    .in("group_id", groupIds);
+    .in("group_id", programGroupIds);
 
   if (membershipsError) {
     throw new Error(membershipsError.message);
   }
 
-  return Array.from(
-    new Set((memberships ?? []).map((row) => row.member_id).filter(Boolean))
+  return uniqueMemberIds(
+    (memberships ?? []).map((row) => row.member_id).filter(Boolean)
   );
 }
 
@@ -243,7 +250,7 @@ type MembersListScope = {
   programs: MembersFilterOption[];
   groups: MembersGroupFilterOption[];
   selectedProgramId: string | null;
-  selectedGroupId: string | null;
+  selectedGroupIds: string[];
   filteredMemberIds: number[] | null;
   empty: boolean;
 };
@@ -262,7 +269,7 @@ async function resolveMembersListScope(
       programs: [],
       groups: [],
       selectedProgramId: null,
-      selectedGroupId: null,
+      selectedGroupIds: [],
       filteredMemberIds: null,
       empty: true,
     };
@@ -285,11 +292,10 @@ async function resolveMembersListScope(
     ? clubGroups.filter((group) => group.programId === selectedProgramId)
     : clubGroups;
 
-  const requestedGroupId = parseFilterId(parsed.group);
-  const selectedGroupId =
-    requestedGroupId && groups.some((group) => group.id === requestedGroupId)
-      ? requestedGroupId
-      : null;
+  const selectedGroupIds = retainClubGroupIds(
+    parseMembersGroupFilter(parsed.group),
+    new Set(groups.map((group) => group.id))
+  );
 
   if (parsed.status === "pending") {
     return {
@@ -299,7 +305,7 @@ async function resolveMembersListScope(
       programs,
       groups,
       selectedProgramId,
-      selectedGroupId,
+      selectedGroupIds,
       filteredMemberIds: [],
       empty: true,
     };
@@ -309,7 +315,7 @@ async function resolveMembersListScope(
     supabase,
     clubId,
     selectedProgramId,
-    selectedGroupId,
+    selectedGroupIds,
     selectedProgramId ? groups : undefined
   );
 
@@ -320,7 +326,7 @@ async function resolveMembersListScope(
     programs,
     groups,
     selectedProgramId,
-    selectedGroupId,
+    selectedGroupIds,
     filteredMemberIds,
     empty: Boolean(filteredMemberIds && filteredMemberIds.length === 0),
   };
@@ -369,7 +375,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     return {
       ...emptyMembersResult(parsed, true, scope.programs, scope.groups),
       program: scope.selectedProgramId ?? "",
-      group: scope.selectedGroupId ?? "",
+      group: serializeMembersGroupFilter(scope.selectedGroupIds),
     };
   }
 
@@ -404,7 +410,7 @@ export async function getMembers(query: MembersQuery): Promise<MembersResult> {
     search: parsed.search,
     status: parsed.status,
     program: scope.selectedProgramId ?? "",
-    group: scope.selectedGroupId ?? "",
+    group: serializeMembersGroupFilter(scope.selectedGroupIds),
     programs: scope.programs,
     groups: scope.groups,
   };
@@ -429,7 +435,13 @@ function membersPrintFilterNames(scope: MembersListScope): {
       scope.programs.find((program) => program.id === scope.selectedProgramId)?.name
     ),
     groupName: membersPrintGroupLabel(
-      scope.groups.find((group) => group.id === scope.selectedGroupId)?.name
+      scope.selectedGroupIds.length === 0
+        ? null
+        : membersGroupFilterLabel(
+            scope.groups
+              .filter((group) => scope.selectedGroupIds.includes(group.id))
+              .map((group) => group.name)
+          )
     ),
   };
 }

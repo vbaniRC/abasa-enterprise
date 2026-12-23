@@ -201,7 +201,11 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   assert.match(exportFn, /\.order\("id", \{ ascending: false \}\)/);
   assert.match(exportFn, /membersPrintFilterNames/);
   assert.match(filterNames, /selectedProgramId/);
-  assert.match(filterNames, /selectedGroupId/);
+  assert.match(filterNames, /selectedGroupIds/);
+  assert.match(filterNames, /membersGroupFilterLabel/);
+  assert.match(actions, /\.in\("group_id", groupIds\)/);
+  assert.match(actions, /retainClubGroupIds/);
+  assert.match(actions, /uniqueMemberIds/);
   assert.doesNotMatch(exportFn, /parsed\.page/);
   assert.match(workbookFn, /parseMembersExportColumns/);
   assert.match(workbookFn, /Select at least one column/);
@@ -212,6 +216,7 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   const printPage = readFileSync("app/dashboard/members/print/page.tsx", "utf8");
   assert.match(printPage, /requireClubManager/);
   assert.match(printPage, /listMembersForExport/);
+  assert.match(printPage, /readMembersGroupSearchParam/);
   assert.match(printPage, /payload\.programName/);
   assert.match(printPage, /payload\.groupName/);
   assert.match(printPage, /payload\.rows\.length/);

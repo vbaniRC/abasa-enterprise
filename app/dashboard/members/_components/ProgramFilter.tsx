@@ -4,24 +4,31 @@ import { useRouter } from "next/navigation";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
-import type { MembersFilterOption } from "@/app/dashboard/members/_lib/types";
+import {
+  parseMembersGroupFilter,
+  serializeMembersGroupFilter,
+} from "@/app/dashboard/members/_lib/members-group-filter";
+import type {
+  MembersFilterOption,
+  MembersGroupFilterOption,
+} from "@/app/dashboard/members/_lib/types";
 
 type ProgramFilterProps = {
   programs: MembersFilterOption[];
+  groups: MembersGroupFilterOption[];
   value: string;
   search: string;
   status: string;
   group: string;
-  selectedGroupProgramId: string;
 };
 
 export function ProgramFilter({
   programs,
+  groups,
   value,
   search,
   status,
   group,
-  selectedGroupProgramId,
 }: ProgramFilterProps) {
   const router = useRouter();
 
@@ -34,13 +41,16 @@ export function ProgramFilter({
         aria-label="Filter by program"
         onChange={(event) => {
           const nextProgram = event.target.value;
-          const nextGroup =
-            nextProgram &&
-            group &&
-            selectedGroupProgramId &&
-            selectedGroupProgramId !== nextProgram
-              ? ""
-              : group;
+          const selectedIds = parseMembersGroupFilter(group);
+          const nextGroup = serializeMembersGroupFilter(
+            nextProgram
+              ? selectedIds.filter((id) =>
+                  groups.some(
+                    (item) => item.id === id && item.programId === nextProgram
+                  )
+                )
+              : selectedIds
+          );
 
           router.push(
             buildMembersHref({

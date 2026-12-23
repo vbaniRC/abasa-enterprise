@@ -17,6 +17,11 @@ import { SearchBar } from "@/app/dashboard/members/_components/SearchBar";
 import { StatusFilter } from "@/app/dashboard/members/_components/StatusFilter";
 import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
 import {
+  membersGroupFilterLabel,
+  parseMembersGroupFilter,
+  readMembersGroupSearchParam,
+} from "@/app/dashboard/members/_lib/members-group-filter";
+import {
   EmptyMembersState,
   MembersCard,
   MembersShell,
@@ -68,7 +73,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
   const rawStatus = paramValue(searchParams?.status);
   const status = parseStatus(rawStatus);
   const program = paramValue(searchParams?.program)?.trim() ?? "";
-  const group = paramValue(searchParams?.group)?.trim() ?? "";
+  const group = readMembersGroupSearchParam(searchParams?.group).trim();
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
   const result = await getMembers({ page, search, status, program, group });
 
@@ -92,8 +97,10 @@ export default async function MembersPage({ searchParams }: PageProps) {
 
   const members = await withMemberPhotoUrls(result.members);
 
-  const selectedGroupProgramId =
-    result.groups.find((item) => item.id === result.group)?.programId ?? "";
+  const selectedGroupIds = parseMembersGroupFilter(result.group);
+  const selectedGroupNames = result.groups
+    .filter((item) => selectedGroupIds.includes(item.id))
+    .map((item) => item.name);
 
   const filterParams = {
     search: result.search,
@@ -131,10 +138,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
     result.group
       ? {
           key: "group",
-          label: `Group: ${
-            result.groups.find((item) => item.id === result.group)?.name ??
-            result.group
-          }`,
+          label: `Group: ${membersGroupFilterLabel(selectedGroupNames)}`,
         }
       : null,
   ].filter((chip): chip is { key: string; label: string } => Boolean(chip));
@@ -174,11 +178,11 @@ export default async function MembersPage({ searchParams }: PageProps) {
               <>
                 <ProgramFilter
                   programs={result.programs}
+                  groups={result.groups}
                   value={result.program}
                   search={result.search}
                   status={result.status}
                   group={result.group}
-                  selectedGroupProgramId={selectedGroupProgramId}
                 />
                 <GroupFilter
                   groups={result.groups}
