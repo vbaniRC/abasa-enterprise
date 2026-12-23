@@ -20,8 +20,12 @@ VALIDATED_DB_URL=""
 VALIDATED_API_URL=""
 
 fail() {
-  echo "PARENTS_GUARDIANS_FAIL: $1"
+  echo "PARENTS_GUARDIANS_FAIL: $1" >&2
   exit 1
+}
+
+isolation_log() {
+  echo "$1" >&2
 }
 
 unquote() {
@@ -151,11 +155,11 @@ assert_isolated_connection() {
       fail "ISOLATED_SUPABASE_URL failed strict loopback parsing"
     fi
     VALIDATED_API_URL="${api_url}"
-    echo "ISOLATION_OK: API hostname ${api_host}"
+    isolation_log "ISOLATION_OK: API hostname ${api_host}"
   fi
 
   VALIDATED_DB_URL="${db_url}"
-  echo "ISOLATION_OK: DB hostname ${db_host}"
+  isolation_log "ISOLATION_OK: DB hostname ${db_host}"
 }
 
 psql_exec() {
@@ -167,9 +171,20 @@ psql_exec() {
   psql --no-psqlrc -d "${VALIDATED_DB_URL}" -v ON_ERROR_STOP=1 "$@"
 }
 
+# Captured SQL results must contain only the query output.
+# Isolation diagnostics stay on stderr and must not affect comparisons.
+capture_sql_result() {
+  local result
+  result="$(psql_exec -q -tA "$@")"
+  if [[ "${result}" == *"ISOLATION_OK"* || "${result}" == *"ISOLATION_FAIL"* || "${result}" == *"PARENTS_GUARDIANS_FAIL"* ]]; then
+    fail "isolation diagnostics leaked into SQL result capture"
+  fi
+  printf '%s' "${result}"
+}
+
 require_parents_club_id() {
   local present
-  present="$(psql_exec -q -tA -c "
+  present="$(capture_sql_result -c "
     select case
       when exists (
         select 1
@@ -272,9 +287,9 @@ echo "== Seed rows that must survive rollback =="
 psql_exec -f "${CI_DIR}/01_seed_synthetic.sql"
 psql_exec -f "${CI_DIR}/08_seed_rollback_keep.sql"
 
-MEMBER_BEFORE="$(psql_exec -q -tA -c "select count(*) from public.members;")"
-PARENT_BEFORE="$(psql_exec -q -tA -c "select count(*) from public.parents;")"
-LINK_BEFORE="$(psql_exec -q -tA -c "select count(*) from public.members_parents;")"
+MEMBER_BEFORE="$(capture_sql_result -c "select count(*) from public.members;")"
+PARENT_BEFORE="$(capture_sql_result -c "select count(*) from public.parents;")"
+LINK_BEFORE="$(capture_sql_result -c "select count(*) from public.members_parents;")"
 
 echo "== Apply guardians migration on fresh isolated database =="
 psql_exec -f "$(resolve_migration "20261223110000_parents_guardians_v1.sql")"
@@ -283,9 +298,9 @@ echo "== Roll back guardians objects on disposable database =="
 psql_exec -f "${CI_DIR}/06_rollback_disposable.sql"
 psql_exec -f "${CI_DIR}/07_assert_rollback.sql"
 
-MEMBER_AFTER="$(psql_exec -q -tA -c "select count(*) from public.members;")"
-PARENT_AFTER="$(psql_exec -q -tA -c "select count(*) from public.parents;")"
-LINK_AFTER="$(psql_exec -q -tA -c "select count(*) from public.members_parents;")"
+MEMBER_AFTER="$(capture_sql_result -c "select count(*) from public.members;")"
+PARENT_AFTER="$(capture_sql_result -c "select count(*) from public.parents;")"
+LINK_AFTER="$(capture_sql_result -c "select count(*) from public.members_parents;")"
 
 if [[ "${MEMBER_AFTER}" != "${MEMBER_BEFORE}" || "${PARENT_AFTER}" != "${PARENT_BEFORE}" || "${LINK_AFTER}" != "${LINK_BEFORE}" ]]; then
   fail "rollback changed existing members, parents, or relationships"
