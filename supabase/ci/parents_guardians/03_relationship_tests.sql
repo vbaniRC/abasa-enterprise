@@ -69,6 +69,28 @@ begin
     raise exception 'RELATIONSHIP_FAIL: rejected third parent left an orphan contact';
   end if;
 
+  -- child_a already has two parents. Re-inserting an existing pair must reach
+  -- the primary key, not the parent-limit trigger.
+  denied := false;
+  err_msg := null;
+  err_state := null;
+  begin
+    insert into public.members_parents (member_id, parent_id, relation)
+    values (child_a, parent_one, 'mother');
+  exception when others then
+    get stacked diagnostics
+      err_msg = MESSAGE_TEXT,
+      err_state = RETURNED_SQLSTATE;
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'RELATIONSHIP_FAIL: duplicate relationship was allowed at the parent limit';
+  end if;
+  if err_state is distinct from '23505'
+     or err_msg not like '%members_parents_pkey%' then
+    raise exception 'RELATIONSHIP_FAIL: unexpected duplicate-at-limit error % / %', err_state, err_msg;
+  end if;
+
   insert into public.members_parents (member_id, parent_id, relation)
   values (child_a2, parent_one, 'mother');
 

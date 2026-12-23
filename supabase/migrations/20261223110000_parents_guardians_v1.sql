@@ -155,11 +155,51 @@ begin
       using errcode = '23514';
   end if;
 
-  select count(*)
-  into active_count
-  from public.members_parents as links
-  where links.member_id = new.member_id
-    and (tg_op = 'INSERT' or links.parent_id is distinct from old.parent_id);
+  -- An existing pair is not a new active parent. Duplicate handling stays
+  -- on the primary key or ON CONFLICT. The member row lock above serializes
+  -- concurrent inserts for the same child.
+  if tg_op = 'INSERT' then
+    if exists (
+      select 1
+      from public.members_parents as links
+      where links.member_id = new.member_id
+        and links.parent_id = new.parent_id
+    ) then
+      new.updated_at := now();
+      return new;
+    end if;
+
+    select count(*)
+    into active_count
+    from public.members_parents as links
+    where links.member_id = new.member_id;
+  elsif tg_op = 'UPDATE' then
+    if exists (
+      select 1
+      from public.members_parents as links
+      where links.member_id = new.member_id
+        and links.parent_id = new.parent_id
+        and (
+          links.member_id is distinct from old.member_id
+          or links.parent_id is distinct from old.parent_id
+        )
+    ) then
+      new.updated_at := now();
+      return new;
+    end if;
+
+    select count(*)
+    into active_count
+    from public.members_parents as links
+    where links.member_id = new.member_id
+      and (
+        new.member_id is distinct from old.member_id
+        or links.member_id is distinct from old.member_id
+        or links.parent_id is distinct from old.parent_id
+      );
+  else
+    return new;
+  end if;
 
   allowed := public.max_active_parents_for_club(member_club);
 
