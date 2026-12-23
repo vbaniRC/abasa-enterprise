@@ -26,7 +26,9 @@ test("members header moves Add member and Import Excel into the Actions menu", (
   assert.ok(excel > print);
   assert.match(actions, /href="\/dashboard\/members\/add"/);
   assert.match(actions, /href="\/dashboard\/members\/import"/);
-  assert.match(actions, /printHref\(filters\)/);
+  assert.match(actions, /printHref\(filters, columns\)/);
+  assert.match(actions, /MembersPrintDialog/);
+  assert.match(actions, /setPrintOpen\(true\)/);
   assert.match(actions, /exportMembersWorkbook/);
   assert.doesNotMatch(actions, /createPortal/);
   assert.match(actions, /inline-flex flex-col items-end/);

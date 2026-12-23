@@ -5,7 +5,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { MembersPrintDialog } from "@/app/dashboard/members/_components/MembersPrintDialog";
 import { exportMembersWorkbook } from "@/app/dashboard/members/_lib/actions";
+import {
+  serializeMembersPrintColumns,
+  type MembersPrintColumnId,
+} from "@/app/dashboard/members/_lib/members-print-columns";
 import type { MembersQuery } from "@/app/dashboard/members/_lib/types";
 
 const menuItemClassName =
@@ -21,20 +26,23 @@ type MembersDirectoryActionsProps = {
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-function printHref(filters: MembersDirectoryActionsProps): string {
+function printHref(
+  filters: MembersDirectoryActionsProps,
+  columns: MembersPrintColumnId[]
+): string {
   const query = new URLSearchParams();
   if (filters.search) query.set("search", filters.search);
   if (filters.status && filters.status !== "all") query.set("status", filters.status);
   if (filters.program) query.set("program", filters.program);
   if (filters.group) query.set("group", filters.group);
-  const queryString = query.toString();
-  return queryString
-    ? `/dashboard/members/print?${queryString}`
-    : "/dashboard/members/print";
+  query.set("columns", serializeMembersPrintColumns(columns));
+  query.set("print", "1");
+  return `/dashboard/members/print?${query.toString()}`;
 }
 
 export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
   const [open, setOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -136,14 +144,17 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
             >
               Import Excel
             </Link>
-            <a
+            <button
+              type="button"
               role="menuitem"
-              href={printHref(filters)}
-              className={menuItemClassName}
-              onClick={() => setOpen(false)}
+              className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading"
+              onClick={() => {
+                setOpen(false);
+                setPrintOpen(true);
+              }}
             >
               Print Members to PDF
-            </a>
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -163,6 +174,16 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
         <p className="mt-2 text-sm text-danger" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {printOpen ? (
+        <MembersPrintDialog
+          onCancel={() => setPrintOpen(false)}
+          onPrint={(columns) => {
+            setPrintOpen(false);
+            window.location.assign(printHref(filters, columns));
+          }}
+        />
       ) : null}
     </div>
   );
