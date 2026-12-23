@@ -7,9 +7,14 @@
 import ExcelJS from "exceljs";
 
 import {
+  membersExportMessages,
+  type MembersExportLocale,
+} from "@/app/dashboard/members/_lib/members-export-i18n";
+import {
   MEMBERS_PRINT_DEFAULT_COLUMNS,
   membersPrintCell,
   membersPrintColumnLabel,
+  membersPrintDateLabel,
   membersPrintUsesLandscape,
   type MembersPrintColumnId,
   type MembersPrintRow,
@@ -27,6 +32,19 @@ export type MembersExportRow = {
 export type { MembersPrintRow };
 
 const FORMULA_PREFIX = /^[=+\-@|]/;
+const TEXT_COLUMNS = new Set<MembersPrintColumnId>(["phone", "code"]);
+
+const EXCEL_COLUMN_WIDTH: Record<MembersPrintColumnId, number> = {
+  name: 32,
+  email: 32,
+  phone: 20,
+  status: 20,
+  joined: 14,
+  code: 16,
+  birthdate: 16,
+  gender: 12,
+  address: 36,
+};
 
 export function membersExportFilename(exportedOn: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(exportedOn)) {
@@ -47,14 +65,20 @@ export function memberExportStatus(active: boolean): "Active" | "Inactive" {
   return active ? "Active" : "Inactive";
 }
 
-export function membersPrintProgramLabel(name: string | null | undefined): string {
+export function membersPrintProgramLabel(
+  name: string | null | undefined,
+  locale?: MembersExportLocale | string | null
+): string {
   const trimmed = name?.trim() ?? "";
-  return trimmed || "Svi programi";
+  return trimmed || membersExportMessages(locale).allProgrammes;
 }
 
-export function membersPrintGroupLabel(name: string | null | undefined): string {
+export function membersPrintGroupLabel(
+  name: string | null | undefined,
+  locale?: MembersExportLocale | string | null
+): string {
   const trimmed = name?.trim() ?? "";
-  return trimmed || "Sve grupe";
+  return trimmed || membersExportMessages(locale).allGroups;
 }
 
 export function sanitizeMembersExportCell(value: string): string {
@@ -71,30 +95,67 @@ export function escapeMembersExportHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function asMembersPrintRow(row: MembersExportRow | MembersPrintRow): MembersPrintRow {
+  return {
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    status: row.status,
+    joined: "joined" in row ? row.joined : "",
+    code: "code" in row ? row.code : "",
+    birthdate: "birthdate" in row ? row.birthdate : "",
+    gender: "gender" in row ? row.gender : "",
+    address: "address" in row ? row.address : "",
+  };
+}
+
+function excelCellValue(
+  row: MembersPrintRow,
+  column: MembersPrintColumnId,
+  locale?: MembersExportLocale | string | null
+): string {
+  const value = membersPrintCell(row, column, locale);
+  // Phone and member code stay exact text. The @ format already blocks formulas.
+  if (TEXT_COLUMNS.has(column)) return value;
+  return sanitizeMembersExportCell(value);
+}
+
 export async function buildMembersExportWorkbook(
-  rows: MembersExportRow[]
+  rows: Array<MembersExportRow | MembersPrintRow>,
+  columns: readonly MembersPrintColumnId[] = MEMBERS_PRINT_DEFAULT_COLUMNS,
+  locale?: MembersExportLocale | string | null
 ): Promise<Uint8Array> {
+  const selected =
+    columns.length > 0 ? [...columns] : [...MEMBERS_PRINT_DEFAULT_COLUMNS];
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "ABASA Enterprise";
+  workbook.creator = "ABASA";
   const sheet = workbook.addWorksheet("Members");
-  sheet.columns = [
-    { header: "Name", key: "name", width: 32 },
-    { header: "Email", key: "email", width: 32 },
-    { header: "Phone", key: "phone", width: 20 },
-    { header: "Status", key: "status", width: 14 },
-  ];
+  sheet.columns = selected.map((column) => ({
+    header: membersPrintColumnLabel(column, locale),
+    key: column,
+    width: EXCEL_COLUMN_WIDTH[column],
+  }));
   sheet.getRow(1).font = { bold: true };
 
-  sheet.getColumn("phone").numFmt = "@";
+  for (const column of selected) {
+    if (TEXT_COLUMNS.has(column)) {
+      sheet.getColumn(column).numFmt = "@";
+    }
+  }
 
   for (const row of rows) {
-    const added = sheet.addRow({
-      name: sanitizeMembersExportCell(row.name),
-      email: sanitizeMembersExportCell(row.email),
-      phone: row.phone,
-      status: row.status,
-    });
-    added.getCell("phone").numFmt = "@";
+    const printRow = asMembersPrintRow(row);
+    const values: Record<string, string> = {};
+    for (const column of selected) {
+      values[column] = excelCellValue(printRow, column, locale);
+    }
+    const added = sheet.addRow(values);
+    for (const column of selected) {
+      if (TEXT_COLUMNS.has(column)) {
+        added.getCell(column).numFmt = "@";
+        added.getCell(column).value = values[column];
+      }
+    }
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -108,15 +169,17 @@ export function membersPrintPageSize(
 }
 
 export function membersPrintStyles(
-  columns: readonly MembersPrintColumnId[]
+  columns: readonly MembersPrintColumnId[],
+  locale?: MembersExportLocale | string | null
 ): string {
   const pageSize = membersPrintPageSize(columns);
+  const brand = membersExportMessages(locale).brand;
   return `
     @page {
       size: ${pageSize};
       margin: 14mm 12mm 18mm;
       @bottom-left {
-        content: "ABASA Enterprise";
+        content: "${brand}";
         font-family: Arial, sans-serif;
         font-size: 9px;
         color: #3f4a44;
@@ -175,20 +238,6 @@ export function membersPrintStyles(
   `;
 }
 
-function asMembersPrintRow(row: MembersExportRow | MembersPrintRow): MembersPrintRow {
-  return {
-    name: row.name,
-    email: row.email,
-    phone: row.phone,
-    status: row.status,
-    joined: "joined" in row ? row.joined : "",
-    code: "code" in row ? row.code : "",
-    birthdate: "birthdate" in row ? row.birthdate : "",
-    gender: "gender" in row ? row.gender : "",
-    address: "address" in row ? row.address : "",
-  };
-}
-
 export function buildMembersPrintHtml(input: {
   clubName: string;
   programName?: string | null;
@@ -196,25 +245,36 @@ export function buildMembersPrintHtml(input: {
   exportedOn: string;
   rows: Array<MembersExportRow | MembersPrintRow>;
   columns?: readonly MembersPrintColumnId[];
+  locale?: MembersExportLocale | string | null;
 }): string {
+  const messages = membersExportMessages(input.locale);
   const columns =
     input.columns && input.columns.length > 0
       ? input.columns
       : [...MEMBERS_PRINT_DEFAULT_COLUMNS];
   const clubName = escapeMembersExportHtml(input.clubName || "Club");
-  const programName = escapeMembersExportHtml(membersPrintProgramLabel(input.programName));
-  const groupName = escapeMembersExportHtml(membersPrintGroupLabel(input.groupName));
-  const exportedOn = escapeMembersExportHtml(input.exportedOn);
+  const programName = escapeMembersExportHtml(
+    membersPrintProgramLabel(input.programName, messages.locale)
+  );
+  const groupName = escapeMembersExportHtml(
+    membersPrintGroupLabel(input.groupName, messages.locale)
+  );
+  const exportedOn = escapeMembersExportHtml(
+    membersPrintDateLabel(input.exportedOn) || input.exportedOn
+  );
   const totalMembers = String(input.rows.length);
   const header = columns
-    .map((column) => `<th>${escapeMembersExportHtml(membersPrintColumnLabel(column))}</th>`)
+    .map(
+      (column) =>
+        `<th>${escapeMembersExportHtml(membersPrintColumnLabel(column, messages.locale))}</th>`
+    )
     .join("");
   const body = input.rows
     .map((row) => {
       const printRow = asMembersPrintRow(row);
       const cells = columns
         .map((column) => {
-          const value = membersPrintCell(printRow, column);
+          const value = membersPrintCell(printRow, column, messages.locale);
           return `<td>${escapeMembersExportHtml(value || "—")}</td>`;
         })
         .join("");
@@ -223,33 +283,33 @@ export function buildMembersPrintHtml(input: {
     .join("");
 
   return `<!DOCTYPE html>
-<html lang="hr">
+<html lang="${messages.htmlLang}">
 <head>
   <meta charset="utf-8" />
-  <title>${clubName} — popis članova</title>
+  <title>${clubName} — ${escapeMembersExportHtml(messages.documentTitleSuffix)}</title>
   <style>
-    ${membersPrintStyles(columns)}
+    ${membersPrintStyles(columns, messages.locale)}
   </style>
 </head>
 <body class="members-print">
-  <p class="members-print-brand">ABASA Enterprise</p>
-  <h1>POPIS ČLANOVA</h1>
-  <p class="members-print-club">${clubName}</p>
+  <p class="members-print-brand">${messages.brand}</p>
+  <h1>${escapeMembersExportHtml(messages.reportTitle)}</h1>
   <dl class="members-print-meta">
-    <div><dt>Program</dt><dd>${programName}</dd></div>
-    <div><dt>Grupa</dt><dd>${groupName}</dd></div>
-    <div><dt>Datum izrade</dt><dd>${exportedOn}</dd></div>
-    <div><dt>Ukupno članova</dt><dd>${totalMembers}</dd></div>
+    <div><dt>${escapeMembersExportHtml(messages.club)}</dt><dd>${clubName}</dd></div>
+    <div><dt>${escapeMembersExportHtml(messages.programme)}</dt><dd>${programName}</dd></div>
+    <div><dt>${escapeMembersExportHtml(messages.group)}</dt><dd>${groupName}</dd></div>
+    <div><dt>${escapeMembersExportHtml(messages.reportDate)}</dt><dd>${exportedOn}</dd></div>
+    <div><dt>${escapeMembersExportHtml(messages.totalMembers)}</dt><dd>${totalMembers}</dd></div>
   </dl>
   <table>
     <thead>
       <tr>${header}</tr>
     </thead>
     <tbody>
-      ${body || `<tr><td colspan="${columns.length}">Nema članova koji odgovaraju trenutačnim filtrima.</td></tr>`}
+      ${body || `<tr><td colspan="${columns.length}">${escapeMembersExportHtml(messages.emptyMembers)}</td></tr>`}
     </tbody>
   </table>
-  <p class="members-print-footer">ABASA Enterprise</p>
+  <p class="members-print-footer">${messages.brand}</p>
 </body>
 </html>`;
 }

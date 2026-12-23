@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import { listMembersForExport } from "@/app/dashboard/members/_lib/actions";
+import { membersExportMessages } from "@/app/dashboard/members/_lib/members-export-i18n";
 import {
   membersPrintGroupLabel,
   membersPrintProgramLabel,
@@ -10,6 +11,7 @@ import {
 import {
   membersPrintCell,
   membersPrintColumnLabel,
+  membersPrintDateLabel,
   parseMembersPrintColumns,
 } from "@/app/dashboard/members/_lib/members-print-columns";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
@@ -34,6 +36,7 @@ function parseStatus(value: string | undefined): MemberStatus | "all" {
 export default async function MembersPrintPage({ searchParams }: PageProps) {
   await requireClubManager();
 
+  const messages = membersExportMessages();
   const columns = parseMembersPrintColumns(paramValue(searchParams?.columns));
   const payload = await listMembersForExport({
     search: paramValue(searchParams?.search)?.trim() ?? "",
@@ -41,7 +44,6 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
     program: paramValue(searchParams?.program)?.trim() ?? "",
     group: paramValue(searchParams?.group)?.trim() ?? "",
   });
-  const autoPrint = paramValue(searchParams?.print) === "1";
 
   return (
     <main className="members-print mx-auto max-w-5xl bg-white px-6 py-8 text-neutral-900">
@@ -58,28 +60,31 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
       `}</style>
       <div className="members-print-toolbar mb-6 flex flex-wrap items-center justify-between gap-3">
         <Link href="/dashboard/members" className="text-sm font-semibold text-neutral-700">
-          Back to members
+          {messages.backToMembers}
         </Link>
-        <PrintMembersButton autoPrint={autoPrint} />
+        <PrintMembersButton />
       </div>
-      <p className="members-print-brand">ABASA Enterprise</p>
-      <h1>POPIS ČLANOVA</h1>
-      <p className="members-print-club">{payload.clubName}</p>
+      <p className="members-print-brand">{messages.brand}</p>
+      <h1>{messages.reportTitle}</h1>
       <dl className="members-print-meta">
         <div>
-          <dt>Program</dt>
+          <dt>{messages.club}</dt>
+          <dd>{payload.clubName}</dd>
+        </div>
+        <div>
+          <dt>{messages.programme}</dt>
           <dd>{membersPrintProgramLabel(payload.programName)}</dd>
         </div>
         <div>
-          <dt>Grupa</dt>
+          <dt>{messages.group}</dt>
           <dd>{membersPrintGroupLabel(payload.groupName)}</dd>
         </div>
         <div>
-          <dt>Datum izrade</dt>
-          <dd>{payload.exportedOn}</dd>
+          <dt>{messages.reportDate}</dt>
+          <dd>{membersPrintDateLabel(payload.exportedOn) || payload.exportedOn}</dd>
         </div>
         <div>
-          <dt>Ukupno članova</dt>
+          <dt>{messages.totalMembers}</dt>
           <dd>{payload.rows.length}</dd>
         </div>
       </dl>
@@ -94,9 +99,7 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
         <tbody>
           {payload.rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length}>
-                Nema članova koji odgovaraju trenutačnim filtrima.
-              </td>
+              <td colSpan={columns.length}>{messages.emptyMembers}</td>
             </tr>
           ) : (
             payload.rows.map((row, index) => (
@@ -109,7 +112,7 @@ export default async function MembersPrintPage({ searchParams }: PageProps) {
           )}
         </tbody>
       </table>
-      <p className="members-print-footer">ABASA Enterprise</p>
+      <p className="members-print-footer">{messages.brand}</p>
     </main>
   );
 }

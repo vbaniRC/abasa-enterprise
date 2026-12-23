@@ -4,21 +4,28 @@ import test from "node:test";
 
 import { buildMembersPrintHtml } from "./members-export";
 import {
+  membersExportMessages,
+  resolveMembersExportLocale,
+} from "./members-export-i18n";
+import {
+  MEMBERS_EXCEL_STORAGE_KEY,
   MEMBERS_PRINT_COLUMN_IDS,
   MEMBERS_PRINT_STORAGE_KEY,
   defaultMembersPrintPreference,
   membersPrintCell,
+  membersPrintGenderLabel,
   membersPrintUsesLandscape,
   moveMembersPrintColumn,
+  parseMembersExportColumns,
   parseMembersPrintColumns,
-  planMembersAutoPrint,
+  readMembersExcelPreference,
   readMembersPrintPreference,
   selectedMembersPrintColumns,
   serializeMembersPrintColumns,
+  writeMembersExcelPreference,
   writeMembersPrintPreference,
   type MembersPrintRow,
 } from "./members-print-columns";
-
 
 const sample: MembersPrintRow = {
   name: "Šime Đurić",
@@ -47,6 +54,13 @@ test("default print columns keep the Print 1.0 set and exclude OIB", () => {
     "phone",
     "status",
   ]);
+  assert.deepEqual(parseMembersExportColumns([]), []);
+  assert.deepEqual(parseMembersExportColumns(undefined), [
+    "name",
+    "email",
+    "phone",
+    "status",
+  ]);
 });
 
 test("one selected column prints only that column", () => {
@@ -56,8 +70,8 @@ test("one selected column prints only that column", () => {
     rows: [sample],
     columns: ["name"],
   });
-  assert.match(html, /<th>Ime i prezime<\/th>/);
-  assert.doesNotMatch(html, /<th>E-mail<\/th>/);
+  assert.match(html, /<th>Full Name<\/th>/);
+  assert.doesNotMatch(html, /<th>Email<\/th>/);
   assert.match(html, /Šime Đurić/);
   assert.match(html, /size: A4 portrait/);
 });
@@ -86,12 +100,13 @@ test("all allowed columns print in the chosen order and use landscape", () => {
   });
   assert.match(
     html,
-    /<th>Adresa<\/th><th>Spol<\/th><th>Datum rođenja<\/th><th>Šifra člana<\/th><th>Datum učlanjenja<\/th><th>Status članstva<\/th><th>Telefon<\/th><th>E-mail<\/th><th>Ime i prezime<\/th>/
+    /<th>Address<\/th><th>Gender<\/th><th>Date of Birth<\/th><th>Member Code<\/th><th>Join Date<\/th><th>Membership Status<\/th><th>Phone<\/th><th>Email<\/th><th>Full Name<\/th>/
   );
   assert.match(html, /size: A4 landscape/);
   assert.match(html, /Ulica kneza Domagoja 12, Šibenik/);
-  assert.match(html, /09\.03\.2024\./);
-  assert.match(html, /01\.06\.2012\./);
+  assert.match(html, /2024-03-09/);
+  assert.match(html, /2012-06-01/);
+  assert.match(html, /Male/);
   assert.doesNotMatch(html, /OIB/);
 });
 
@@ -113,14 +128,26 @@ test("empty column selection is rejected by the dialog contract", () => {
     "app/dashboard/members/_components/MembersPrintDialog.tsx",
     "utf8"
   );
-  assert.match(dialog, /disabled=\{!canPrint\}/);
-  assert.match(dialog, /Za ispis odaberite najmanje jedan stupac/);
-  assert.match(dialog, /Odaberi sve dopuštene stupce/);
-  assert.match(dialog, /Poništi odabir/);
-  assert.match(dialog, /Odustani/);
-  assert.match(dialog, /Ispiši PDF/);
-  assert.match(dialog, /Prilagodi PDF izvještaj/);
+  assert.match(dialog, /disabled=\{!canConfirm\}/);
+  assert.match(dialog, /messages\.selectAtLeastOneColumn/);
+  assert.match(dialog, /messages\.selectAll/);
+  assert.match(dialog, /messages\.clearSelection/);
+  assert.match(dialog, /messages\.cancel/);
+  assert.match(dialog, /messages\.previewPdf/);
+  assert.match(dialog, /messages\.exportToExcel/);
+  assert.match(dialog, /messages\.customizePdfReport/);
+  assert.match(dialog, /messages\.customizeExcelReport/);
   assert.doesNotMatch(dialog, /OIB/);
+  const messages = membersExportMessages();
+  assert.equal(messages.selectAtLeastOneColumn, "Select at least one column.");
+  assert.equal(messages.selectAll, "Select All");
+  assert.equal(messages.clearSelection, "Clear Selection");
+  assert.equal(messages.cancel, "Cancel");
+  assert.equal(messages.previewPdf, "Preview PDF");
+  assert.equal(messages.customizePdfReport, "Customize PDF Report");
+  assert.equal(messages.customizeExcelReport, "Customize Excel Report");
+  assert.equal(messages.moveUp, "Move Up");
+  assert.equal(messages.moveDown, "Move Down");
 });
 
 test("empty member list still prints the report header", () => {
@@ -130,9 +157,9 @@ test("empty member list still prints the report header", () => {
     rows: [],
     columns: ["name", "status"],
   });
-  assert.match(html, /POPIS ČLANOVA/);
-  assert.match(html, /Ukupno članova<\/dt><dd>0<\/dd>/);
-  assert.match(html, /Nema članova koji odgovaraju trenutačnim filtrima/);
+  assert.match(html, /MEMBERS DIRECTORY/);
+  assert.match(html, /Total Members<\/dt><dd>0<\/dd>/);
+  assert.match(html, /No members match the current filters/);
 });
 
 test("print document keeps Croatian characters, long values, header, and footer", () => {
@@ -150,10 +177,17 @@ test("print document keeps Croatian characters, long values, header, and footer"
   assert.match(html, /sime\.djuric\.with\.a\.very\.long\.address@example-club\.hr/);
   assert.match(html, /overflow-wrap: anywhere/);
   assert.match(html, /thead \{ display: table-header-group; \}/);
-  assert.match(html, /ABASA Enterprise/);
+  assert.match(html, /content: "ABASA"/);
   assert.match(html, /counter\(page\)/);
   assert.match(html, /charset="utf-8"/);
-  assert.equal(membersPrintCell(sample, "status"), "Aktivan");
+  assert.match(html, /lang="en"/);
+  assert.equal(membersPrintCell(sample, "status"), "Active");
+  assert.equal(membersPrintGenderLabel("ženski"), "Female");
+  assert.equal(membersPrintGenderLabel("ženska"), "Female");
+  assert.equal(membersPrintGenderLabel("zenska"), "Female");
+  assert.equal(membersPrintGenderLabel("F"), "Female");
+  assert.equal(membersPrintGenderLabel("Ostalo"), "Other");
+  assert.equal(membersPrintGenderLabel("Muški"), "Male");
 });
 
 test("a failed preference write does not throw", () => {
@@ -165,6 +199,9 @@ test("a failed preference write does not throw", () => {
   assert.doesNotThrow(() =>
     writeMembersPrintPreference(storage, defaultMembersPrintPreference())
   );
+  assert.doesNotThrow(() =>
+    writeMembersExcelPreference(storage, defaultMembersPrintPreference())
+  );
   const dialog = readFileSync(
     "app/dashboard/members/_components/MembersPrintDialog.tsx",
     "utf8"
@@ -173,45 +210,26 @@ test("a failed preference write does not throw", () => {
   assert.doesNotMatch(dialog, /window\.localStorage/);
 });
 
-test("automatic print is consumed once from the print URL", () => {
-  const first = planMembersAutoPrint({
-    autoPrint: true,
-    href: "https://abasa.local/dashboard/members/print?columns=name&print=1",
-    pending: false,
-  });
-  assert.equal(first.schedule, true);
-  assert.equal(first.pending, true);
-  assert.equal(first.replacePath, "/dashboard/members/print?columns=name");
-
-  const remount = planMembersAutoPrint({
-    autoPrint: true,
-    href: "https://abasa.local/dashboard/members/print?columns=name",
-    pending: first.pending,
-  });
-  assert.equal(remount.schedule, true);
-  assert.equal(remount.replacePath, null);
-
-  const afterPrint = planMembersAutoPrint({
-    autoPrint: true,
-    href: "https://abasa.local/dashboard/members/print?columns=name",
-    pending: false,
-  });
-  assert.equal(afterPrint.schedule, false);
-
-  const refresh = planMembersAutoPrint({
-    autoPrint: false,
-    href: "https://abasa.local/dashboard/members/print?columns=name",
-    pending: false,
-  });
-  assert.equal(refresh.schedule, false);
-
+test("preview page does not print automatically", () => {
   const button = readFileSync(
     "app/dashboard/members/print/PrintMembersButton.tsx",
     "utf8"
   );
-  assert.match(button, /planMembersAutoPrint/);
-  assert.match(button, /history\.replaceState/);
-  assert.match(button, /membersAutoPrintPending = false/);
+  const printPage = readFileSync("app/dashboard/members/print/page.tsx", "utf8");
+  const directory = readFileSync(
+    "app/dashboard/members/_components/MembersDirectoryActions.tsx",
+    "utf8"
+  );
+  assert.match(button, /onClick=\{\(\) => window\.print\(\)\}/);
+  assert.match(button, /printOrSavePdf/);
+  assert.doesNotMatch(button, /useEffect/);
+  assert.doesNotMatch(button, /autoPrint/);
+  assert.doesNotMatch(button, /planMembersAutoPrint/);
+  assert.doesNotMatch(printPage, /autoPrint/);
+  assert.doesNotMatch(directory, /print=1/);
+  assert.match(directory, /Preview PDF|onConfirm/);
+  assert.match(directory, /kind="excel"/);
+  assert.match(directory, /setExcelOpen\(true\)/);
 });
 
 test("last column choice is stored without member personal data", () => {
@@ -228,11 +246,21 @@ test("last column choice is stored without member personal data", () => {
     order: ["status", "name", "email", "phone", "joined", "code", "birthdate", "gender", "address"],
     selected: ["status", "name"],
   });
-  const saved = memory.get(MEMBERS_PRINT_STORAGE_KEY) ?? "";
-  assert.match(saved, /"selected":\["status","name"\]/);
-  assert.doesNotMatch(saved, /Šime|example-club|091/);
+  writeMembersExcelPreference(storage, {
+    order: ["code", "name", "email", "phone", "status", "joined", "birthdate", "gender", "address"],
+    selected: ["code"],
+  });
+  const savedPrint = memory.get(MEMBERS_PRINT_STORAGE_KEY) ?? "";
+  const savedExcel = memory.get(MEMBERS_EXCEL_STORAGE_KEY) ?? "";
+  assert.match(savedPrint, /"selected":\["status","name"\]/);
+  assert.match(savedExcel, /"selected":\["code"\]/);
+  assert.doesNotMatch(savedPrint, /Šime|example-club|091/);
+  assert.doesNotMatch(savedExcel, /Šime|example-club|091/);
   const loaded = readMembersPrintPreference(storage);
   assert.deepEqual(selectedMembersPrintColumns(loaded), ["status", "name"]);
+  assert.deepEqual(selectedMembersPrintColumns(readMembersExcelPreference(storage)), [
+    "code",
+  ]);
   assert.deepEqual(
     selectedMembersPrintColumns(defaultMembersPrintPreference()),
     ["name", "email", "phone", "status"]
@@ -261,9 +289,18 @@ test("print stays club-scoped, filter-scoped, and free of OIB", () => {
   assert.match(printPage, /requireClubManager/);
   assert.match(printPage, /listMembersForExport/);
   assert.match(printPage, /parseMembersPrintColumns/);
-  assert.match(printPage, /POPIS ČLANOVA/);
+  assert.match(printPage, /messages\.reportTitle/);
   assert.match(directory, /MembersPrintDialog/);
   assert.match(directory, /search/);
   assert.match(directory, /query\.set\("columns"/);
   assert.doesNotMatch(directory, /oib/);
+});
+
+test("export localization defaults to English and keeps a Croatian catalog", () => {
+  assert.equal(resolveMembersExportLocale(undefined), "en");
+  assert.equal(membersExportMessages().reportTitle, "MEMBERS DIRECTORY");
+  assert.equal(membersExportMessages("hr").reportTitle, "POPIS ČLANOVA");
+  assert.equal(membersExportMessages().columns.name, "Full Name");
+  const layout = readFileSync("app/layout.tsx", "utf8");
+  assert.match(layout, /lang="en"/);
 });

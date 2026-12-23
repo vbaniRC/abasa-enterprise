@@ -4,36 +4,47 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { membersExportMessages } from "@/app/dashboard/members/_lib/members-export-i18n";
 import {
   browserMembersPrintStorage,
   defaultMembersPrintPreference,
   membersPrintColumnLabel,
   moveMembersPrintColumn,
+  readMembersExcelPreference,
   readMembersPrintPreference,
   selectedMembersPrintColumns,
+  writeMembersExcelPreference,
   writeMembersPrintPreference,
   type MembersPrintColumnId,
   type MembersPrintPreference,
 } from "@/app/dashboard/members/_lib/members-print-columns";
 
+type MembersExportDialogKind = "pdf" | "excel";
+
 type MembersPrintDialogProps = {
+  kind?: MembersExportDialogKind;
   onCancel: () => void;
-  onPrint: (columns: MembersPrintColumnId[]) => void;
+  onConfirm: (columns: MembersPrintColumnId[]) => void;
 };
 
-function initialPreference(): MembersPrintPreference {
+function initialPreference(kind: MembersExportDialogKind): MembersPrintPreference {
   if (typeof window === "undefined") return defaultMembersPrintPreference();
-  return readMembersPrintPreference(browserMembersPrintStorage());
+  const storage = browserMembersPrintStorage();
+  return kind === "excel"
+    ? readMembersExcelPreference(storage)
+    : readMembersPrintPreference(storage);
 }
 
 export function MembersPrintDialog({
+  kind = "pdf",
   onCancel,
-  onPrint,
+  onConfirm,
 }: MembersPrintDialogProps) {
+  const messages = membersExportMessages();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [preference, setPreference] = useState<MembersPrintPreference>(
-    initialPreference
+  const [preference, setPreference] = useState<MembersPrintPreference>(() =>
+    initialPreference(kind)
   );
 
   useEffect(() => {
@@ -57,7 +68,15 @@ export function MembersPrintDialog({
   if (typeof document === "undefined") return null;
 
   const selected = selectedMembersPrintColumns(preference);
-  const canPrint = selected.length > 0;
+  const canConfirm = selected.length > 0;
+  const title =
+    kind === "excel"
+      ? messages.customizeExcelReport
+      : messages.customizePdfReport;
+  const confirmLabel =
+    kind === "excel" ? messages.exportToExcel : messages.previewPdf;
+  const closeLabel =
+    kind === "excel" ? messages.closeExcelDialog : messages.closePdfDialog;
 
   function toggleColumn(id: MembersPrintColumnId) {
     setPreference((current) => {
@@ -90,17 +109,19 @@ export function MembersPrintDialog({
     });
   }
 
-  function printSelected() {
-    if (!canPrint) return;
-    writeMembersPrintPreference(browserMembersPrintStorage(), preference);
-    onPrint(selected);
+  function confirmSelected() {
+    if (!canConfirm) return;
+    const storage = browserMembersPrintStorage();
+    if (kind === "excel") writeMembersExcelPreference(storage, preference);
+    else writeMembersPrintPreference(storage, preference);
+    onConfirm(selected);
   }
 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6">
       <button
         type="button"
-        aria-label="Zatvori prilagodbu PDF izvještaja"
+        aria-label={closeLabel}
         className="absolute inset-0 bg-[rgb(2_6_23/0.72)] backdrop-blur-md"
         tabIndex={-1}
         onClick={onCancel}
@@ -118,31 +139,31 @@ export function MembersPrintDialog({
             ABASA Enterprise
           </p>
           <h2 id={titleId} className="mt-1 text-2xl font-semibold text-heading">
-            Prilagodi PDF izvještaj
+            {title}
           </h2>
           <p className="mt-2 text-sm text-content-subtle">
-            Odaberite stupce i redoslijed za popis članova. Ispis uključuje sve
-            članove koji odgovaraju aktivnoj pretrazi i filtrima.
+            {messages.selectColumnsAndOrder}
           </p>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
           <div className="mb-3 flex flex-wrap gap-2">
             <button type="button" className={ui.btnSecondary} onClick={selectAll}>
-              Odaberi sve dopuštene stupce
+              {messages.selectAll}
             </button>
             <button
               type="button"
               className={ui.btnSecondary}
               onClick={clearSelection}
             >
-              Poništi odabir
+              {messages.clearSelection}
             </button>
           </div>
 
           <ul className="space-y-2">
             {preference.order.map((id, index) => {
               const checked = preference.selected.includes(id);
+              const label = membersPrintColumnLabel(id);
               return (
                 <li
                   key={id}
@@ -154,26 +175,26 @@ export function MembersPrintDialog({
                       checked={checked}
                       onChange={() => toggleColumn(id)}
                     />
-                    <span>{membersPrintColumnLabel(id)}</span>
+                    <span>{label}</span>
                   </label>
                   <div className="flex shrink-0 gap-1">
                     <button
                       type="button"
                       className="rounded-full border border-panel px-2 py-1 text-xs font-semibold text-content-muted disabled:opacity-40"
                       disabled={index === 0}
-                      aria-label={`Pomakni ${membersPrintColumnLabel(id)} gore`}
+                      aria-label={messages.moveColumnUp(label)}
                       onClick={() => moveColumn(id, -1)}
                     >
-                      Gore
+                      {messages.moveUp}
                     </button>
                     <button
                       type="button"
                       className="rounded-full border border-panel px-2 py-1 text-xs font-semibold text-content-muted disabled:opacity-40"
                       disabled={index === preference.order.length - 1}
-                      aria-label={`Pomakni ${membersPrintColumnLabel(id)} dolje`}
+                      aria-label={messages.moveColumnDown(label)}
                       onClick={() => moveColumn(id, 1)}
                     >
-                      Dolje
+                      {messages.moveDown}
                     </button>
                   </div>
                 </li>
@@ -183,11 +204,11 @@ export function MembersPrintDialog({
 
           <div className="mt-4 rounded-2xl border border-panel bg-panel-soft px-4 py-3">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-content-faint">
-              Pregled odabranih stupaca
+              {messages.selectedColumnsPreview}
             </p>
             {selected.length === 0 ? (
               <p className="mt-2 text-sm text-danger" role="status">
-                Za ispis odaberite najmanje jedan stupac.
+                {messages.selectAtLeastOneColumn}
               </p>
             ) : (
               <p className="mt-2 text-sm text-heading">
@@ -199,15 +220,15 @@ export function MembersPrintDialog({
 
         <footer className="flex flex-col-reverse gap-2 border-t border-panel px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
           <button type="button" className={ui.btnSecondary} onClick={onCancel}>
-            Odustani
+            {messages.cancel}
           </button>
           <button
             type="button"
             className={ui.btnPrimary}
-            disabled={!canPrint}
-            onClick={printSelected}
+            disabled={!canConfirm}
+            onClick={confirmSelected}
           >
-            Ispiši PDF
+            {confirmLabel}
           </button>
         </footer>
       </div>
