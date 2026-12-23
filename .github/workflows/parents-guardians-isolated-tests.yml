@@ -80,6 +80,10 @@ jobs:
           test -f supabase/migrations.repo/20261223110000_parents_guardians_v1.sql
           test -f supabase/ci/rls_security/01_production_baseline.sql
           test -f supabase/ci/parents_guardians/00_prerequisites.sql
+          if find supabase/migrations -type f -name '*.sql' | grep -q .; then
+            echo "ISOLATION_FAIL: supabase/migrations is not empty before supabase start"
+            exit 1
+          fi
 
       - name: Start isolated local Supabase for main tests
         run: supabase start
@@ -129,6 +133,18 @@ jobs:
         run: |
           set -euo pipefail
           supabase stop --no-backup
+          # Source contract tests restored original files for reading only.
+          # Empty the apply path again so the restarted isolated database
+          # does not auto-apply repo migrations.
+          test -d supabase/migrations.repo
+          test -f supabase/migrations.repo/20261216220000_parents_club_id_v1.sql
+          test -f supabase/migrations.repo/20261223110000_parents_guardians_v1.sql
+          rm -rf supabase/migrations
+          mkdir -p supabase/migrations
+          if find supabase/migrations -type f -name '*.sql' | grep -q .; then
+            echo "ISOLATION_FAIL: supabase/migrations is not empty before rollback supabase start"
+            exit 1
+          fi
           supabase start
 
       - name: Re-export and revalidate local loopback connection env

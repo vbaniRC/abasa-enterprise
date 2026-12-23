@@ -65,6 +65,29 @@ resolve_migration() {
   fi
 }
 
+# Source contract tests read the original supabase/migrations paths.
+# Restore those files only after the isolated database is already running.
+# This copies files for reading. It does not start, reset, or migrate Supabase.
+restore_source_migrations_for_contract_tests() {
+  if [[ -d "${ROOT}/supabase/migrations.repo" ]]; then
+    mkdir -p "${ROOT}/supabase/migrations"
+    cp -a "${ROOT}/supabase/migrations.repo/." "${ROOT}/supabase/migrations/"
+  fi
+}
+
+require_source_migration_files() {
+  local name
+  for name in \
+    "20261216220000_parents_club_id_v1.sql" \
+    "20261223110000_parents_guardians_v1.sql"
+  do
+    if [[ ! -f "${ROOT}/supabase/migrations/${name}" ]]; then
+      fail "source contract tests require supabase/migrations/${name}"
+    fi
+  done
+  echo "SOURCE_MIGRATIONS_OK: original migration files are readable"
+}
+
 # Parse the URL and return only the real hostname. Substring matches are not used.
 parse_url_host() {
   local kind="$1"
@@ -343,6 +366,10 @@ if [[ "${PHASE}" == "main" ]]; then
 
   echo "== Import tests =="
   psql_exec -f "${CI_DIR}/05_import_tests.sql"
+
+  echo "== Restore original migrations for source contract tests =="
+  restore_source_migrations_for_contract_tests
+  require_source_migration_files
 
   echo "== Source-level parent authorization contracts =="
   npx --yes tsx app/dashboard/parents/_lib/parent-management-security.contract.test.ts

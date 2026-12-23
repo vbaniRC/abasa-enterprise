@@ -18,9 +18,11 @@ The runner requires `ISOLATED_SUPABASE_DB_URL`. It parses the URL and accepts on
 
 `00_prerequisites.sql` does not change production. The CI baseline leaves `members.club_id` nullable and omits `parents.email` / `parents.phone`. The club_id migration requires `members.club_id uuid not null`. The guardians RPCs write `parents.email` and `parents.phone`. Those fixture repairs do not establish production schema compatibility.
 
+The workflow quarantines `supabase/migrations` before each `supabase start`, so the isolated database does not auto-apply repo migrations. After the SQL tests, the runner copies the original files back to `supabase/migrations` so the unchanged source contract tests can read them. That copy does not start, reset, or migrate Supabase.
+
 ## Rollback
 
-`06_rollback_disposable.sql` is for a freshly initialized isolated database only. It must never run against production or a shared database. The workflow restarts local Supabase, revalidates the isolated connection, and only then runs rollback.
+`06_rollback_disposable.sql` is for a freshly initialized isolated database only. It must never run against production or a shared database. The workflow stops local Supabase, empties `supabase/migrations` again, restarts the isolated stack, revalidates the isolated connection, and only then runs rollback.
 
 ## Remaining limitations
 
