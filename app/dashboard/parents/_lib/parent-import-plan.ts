@@ -439,9 +439,8 @@ export function planParentImportRows(
         row.parents.filter(
           (slot) =>
             !slot.empty &&
-            !slot.needsNameResolution &&
-            !slot.invalid &&
-            slot.existingCandidates.length === 0
+            slot.existingCandidates.length === 0 &&
+            (!slot.invalid || slot.invalid === PARENT_NAME_CONFIRM_MESSAGE)
         ).length,
       0
     ),

@@ -254,7 +254,7 @@ async function main() {
     const preview = planParentImportRows([mappedRow()], children, parents);
     assert.equal(preview.rows[0]?.parents[0].existingCandidates.length, 0);
     assert.equal(preview.rows[0]?.parents[0].needsNameResolution, true);
-    assert.equal(preview.newParentCandidates, 0);
+    assert.equal(preview.newParentCandidates, 1);
   });
 
   await pass("one parent can be reused for a second child after manager confirmation", () => {

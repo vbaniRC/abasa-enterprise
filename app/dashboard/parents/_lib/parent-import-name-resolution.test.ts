@@ -103,7 +103,7 @@ async function main() {
     assert.equal(givenFirst?.firstName, "Martina Mihaela");
     assert.equal(givenFirst?.lastName, "Anđelić");
     assert.equal(slot?.firstName, null);
-    assert.equal(preview.newParentCandidates, 0);
+    assert.equal(preview.newParentCandidates, 1);
   });
 
   await pass("a single-part name requires manual completion or skip", () => {
@@ -116,6 +116,7 @@ async function main() {
     assert.equal(slot?.invalid, PARENT_NAME_SINGLE_MESSAGE);
     assert.equal(slot?.needsNameResolution, true);
     assert.equal(slot?.nameCandidates.length, 0);
+    assert.equal(preview.newParentCandidates, 0);
 
     const blocked = buildParentImportWrites(
       preview,
