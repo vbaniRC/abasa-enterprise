@@ -63,7 +63,9 @@ export function ParentCreateForm({
     reliableParentPhoneKey(confirmedPhone) === reliableParentPhoneKey(phone);
 
   const [fieldErrors, setFieldErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const formLocked = busy || isPending || savedParentId !== null;
 
   function resetDuplicateState() {
     setConfirmedPhone(null);
@@ -85,19 +87,30 @@ export function ParentCreateForm({
   }
 
   function searchChildren() {
+    if (formLocked) return;
+    setBusy(true);
     startTransition(() => {
-      void searchClubMembersForParent(childQuery).then((result) => {
-        if (isFailure(result)) {
-          setMessage(result.message);
+      void searchClubMembersForParent(childQuery)
+        .then((result) => {
+          if (isFailure(result)) {
+            setMessage(result.message);
+            setChildResults([]);
+            return;
+          }
+          setChildResults(result.members);
+        })
+        .catch(() => {
+          setMessage("Unable to search members.");
           setChildResults([]);
-          return;
-        }
-        setChildResults(result.members);
-      });
+        })
+        .finally(() => {
+          setBusy(false);
+        });
     });
   }
 
   function addChild(member: { id: number; firstName: string; lastName: string }) {
+    if (formLocked) return;
     setSelectedChildren((current) => {
       if (current.some((child) => child.id === member.id)) return current;
       return [...current, { ...member, relation: "mother" }];
@@ -105,13 +118,17 @@ export function ParentCreateForm({
   }
 
   async function linkSelectedChildren(parentId: number, children: SelectedChild[]) {
-    for (const child of children) {
-      const linked = await linkMemberParent(child.id, parentId, child.relation);
-      if (!linked.ok) {
-        return linked.message;
+    try {
+      for (const child of children) {
+        const linked = await linkMemberParent(child.id, parentId, child.relation);
+        if (!linked.ok) {
+          return linked.message;
+        }
       }
+      return null;
+    } catch {
+      return "Unable to link parent.";
     }
-    return null;
   }
 
   function save(event: React.FormEvent<HTMLFormElement>) {
@@ -130,14 +147,16 @@ export function ParentCreateForm({
       return;
     }
 
-    if (isPending || submitting.current) {
+    if (formLocked || submitting.current) {
       return;
     }
 
     submitting.current = true;
+    setBusy(true);
 
     startTransition(() => {
       void (async () => {
+        let createdParentId: number | null = null;
         try {
           const preview = await previewParentCreateDuplicates({
             email: contact.email,
@@ -189,6 +208,7 @@ export function ParentCreateForm({
               setDuplicateKind(created.duplicateKind ?? "possible_duplicate");
             }
             if (created.ok && created.parentId) {
+              createdParentId = created.parentId;
               router.push(`/dashboard/parents/${created.parentId}`);
               router.refresh();
             }
@@ -213,6 +233,8 @@ export function ParentCreateForm({
             return;
           }
 
+          createdParentId = created.parentId;
+
           if (selectedChildren.length > 0) {
             const linkError = await linkSelectedChildren(
               created.parentId,
@@ -220,6 +242,8 @@ export function ParentCreateForm({
             );
             if (linkError) {
               setSavedParentId(created.parentId);
+              setCandidates([]);
+              setDuplicateKind("new");
               setMessage(
                 `Parent saved. Linking a child did not finish: ${linkError}`
               );
@@ -229,18 +253,35 @@ export function ParentCreateForm({
 
           router.push(`/dashboard/parents/${created.parentId}`);
         } catch {
-          setMessage("Unable to save parent.");
+          if (createdParentId) {
+            setSavedParentId(createdParentId);
+            setCandidates([]);
+            setDuplicateKind("new");
+            setMessage("Parent saved. Linking a child did not finish.");
+          } else {
+            setMessage("Unable to save parent.");
+          }
         } finally {
           submitting.current = false;
+          setBusy(false);
         }
       })();
     });
   }
 
   async function useExistingParent(parentId: number) {
+    if (savedParentId) {
+      setMessage("Parent already saved. Open the saved parent profile to finish linking.");
+      return;
+    }
+
     if (!canWrite) {
       setMessage(PARENT_CREATION_UNAVAILABLE_MESSAGE);
       router.push(`/dashboard/parents/${parentId}`);
+      return;
+    }
+
+    if (formLocked || submitting.current) {
       return;
     }
 
@@ -249,13 +290,20 @@ export function ParentCreateForm({
       return;
     }
 
-    const linkError = await linkSelectedChildren(parentId, selectedChildren);
-    if (linkError) {
-      setMessage(linkError);
-      return;
-    }
+    submitting.current = true;
+    setBusy(true);
+    try {
+      const linkError = await linkSelectedChildren(parentId, selectedChildren);
+      if (linkError) {
+        setMessage(linkError);
+        return;
+      }
 
-    router.push(`/dashboard/parents/${parentId}`);
+      router.push(`/dashboard/parents/${parentId}`);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -272,7 +320,7 @@ export function ParentCreateForm({
             value={firstName}
             onChange={(event) => setFirstName(event.target.value)}
             autoComplete="given-name"
-            disabled={isPending}
+            disabled={formLocked}
           />
         </div>
         <div>
@@ -286,7 +334,7 @@ export function ParentCreateForm({
             value={lastName}
             onChange={(event) => setLastName(event.target.value)}
             autoComplete="family-name"
-            disabled={isPending}
+            disabled={formLocked}
           />
         </div>
         <div>
@@ -305,7 +353,7 @@ export function ParentCreateForm({
               resetDuplicateState();
             }}
             autoComplete="email"
-            disabled={isPending}
+            disabled={formLocked}
           />
         </div>
         <div>
@@ -322,7 +370,7 @@ export function ParentCreateForm({
               resetDuplicateState();
             }}
             autoComplete="tel"
-            disabled={isPending}
+            disabled={formLocked}
           />
         </div>
       </div>
@@ -343,13 +391,14 @@ export function ParentCreateForm({
               value={childQuery}
               onChange={(event) => setChildQuery(event.target.value)}
               autoComplete="off"
+              disabled={formLocked}
             />
           </div>
           <button
             type="button"
             className={ui.btnSecondary}
             onClick={searchChildren}
-            disabled={isPending}
+            disabled={formLocked}
           >
             Search
           </button>
@@ -365,6 +414,7 @@ export function ParentCreateForm({
                   type="button"
                   className={ui.btnSecondary}
                   onClick={() => addChild(member)}
+                  disabled={formLocked}
                 >
                   Select child
                 </button>
@@ -386,6 +436,7 @@ export function ParentCreateForm({
                   id={`new-parent-relation-${child.id}`}
                   className={ui.input}
                   value={child.relation}
+                  disabled={formLocked}
                   onChange={(event) => {
                     const relation = event.target.value as ParentRelation;
                     setSelectedChildren((current) =>
@@ -404,6 +455,7 @@ export function ParentCreateForm({
                 <button
                   type="button"
                   className={`${ui.link} mt-2`}
+                  disabled={formLocked}
                   onClick={() =>
                     setSelectedChildren((current) =>
                       current.filter((item) => item.id !== child.id)
@@ -432,6 +484,7 @@ export function ParentCreateForm({
                 <button
                   type="button"
                   className={ui.btnSecondary}
+                  disabled={formLocked}
                   onClick={() => {
                     void useExistingParent(candidate.id);
                   }}
@@ -446,6 +499,7 @@ export function ParentCreateForm({
               <input
                 type="checkbox"
                 checked={sharedPhoneConfirmed}
+                disabled={formLocked}
                 onChange={(event) =>
                   setConfirmedPhone(event.target.checked ? phone : null)
                 }
@@ -470,7 +524,7 @@ export function ParentCreateForm({
         <button
           type="submit"
           className={ui.btnPrimary}
-          disabled={!canWrite || isPending || savedParentId !== null}
+          disabled={!canWrite || formLocked}
         >
           Save Parent
         </button>

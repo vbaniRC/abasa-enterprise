@@ -241,13 +241,17 @@ pass("add parent form stays usable when writes are closed", () => {
   );
   assert.match(form, /PARENT_CREATION_UNAVAILABLE_MESSAGE/);
   assert.match(form, /Save Parent/);
-  assert.match(form, /disabled=\{!canWrite \|\| isPending \|\| savedParentId !== null\}/);
+  assert.match(form, /disabled=\{!canWrite \|\| formLocked\}/);
+  assert.match(form, /formLocked = busy \|\| isPending \|\| savedParentId !== null/);
   assert.match(form, /Use existing profile/);
   assert.match(form, /shared family phone/);
   assert.match(form, /parseParentContact/);
   assert.match(form, /resetDuplicateState/);
   assert.match(form, /previewParentCreateChildren/);
   assert.match(form, /Open saved parent profile/);
+  assert.match(form, /createdParentId/);
+  assert.match(form, /Unable to link parent/);
+  assert.match(form, /if \(savedParentId\)/);
   assert.doesNotMatch(form, /router\.push\(`\/dashboard\/parents\/\$\{created\.parentId\}`\);\s*return;/);
   assert.doesNotMatch(form, /disabled=\{!canWrite \|\| isPending\}[\s\S]*First Name/);
 });
