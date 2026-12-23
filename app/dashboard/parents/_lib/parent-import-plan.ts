@@ -1,0 +1,627 @@
+import {
+  normalizeParentEmail,
+  normalizeParentPhone,
+  parseParentRelation,
+  splitParentFullName,
+  type ParentRelation,
+} from "./parent-input";
+
+export type ParentImportChild = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  externalCode: string | null;
+  oib: string | null;
+};
+
+export type ParentImportParent = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  phone: string | null;
+};
+
+export type ParentImportLink = {
+  memberId: number;
+  parentId: number;
+};
+
+export type ParentImportRowInput = {
+  rowNumber: number;
+  childFirstName: string;
+  childLastName: string;
+  childFullName: string;
+  childEmail: string;
+  childExternalCode: string;
+  childOib: string;
+  parent1FullName: string;
+  parent1Email: string;
+  parent1Phone: string;
+  parent1Relationship: string;
+  parent2FullName: string;
+  parent2Email: string;
+  parent2Phone: string;
+  parent2Relationship: string;
+};
+
+export type ParentSlotPlan = {
+  slot: 1 | 2;
+  empty: boolean;
+  invalid: string | null;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  relation: ParentRelation | null;
+  existingCandidates: ParentImportParent[];
+  duplicateWarning: boolean;
+};
+
+export type ParentImportRowPlan = {
+  rowNumber: number;
+  childLabel: string;
+  childStatus: "matched" | "unmatched" | "ambiguous" | "invalid";
+  matchedChild: ParentImportChild | null;
+  childCandidates: ParentImportChild[];
+  parents: [ParentSlotPlan, ParentSlotPlan];
+  conflicts: string[];
+};
+
+export type ParentImportPreview = {
+  processedRows: number;
+  matchedChildren: number;
+  unmatchedChildren: number;
+  newParentCandidates: number;
+  existingParentCandidates: number;
+  possibleDuplicates: number;
+  conflicts: number;
+  invalidRows: number;
+  rows: ParentImportRowPlan[];
+};
+
+export type ParentSlotResolution = {
+  action: "skip" | "link" | "create" | "reuse";
+  parentId?: number;
+  fromRow?: number;
+  fromSlot?: 1 | 2;
+};
+
+export type ParentImportResolution = {
+  rowNumber: number;
+  skipRow?: boolean;
+  memberId?: number;
+  parent1?: ParentSlotResolution;
+  parent2?: ParentSlotResolution;
+};
+
+function clean(value: string) {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+function childName(row: ParentImportRowInput) {
+  const first = clean(row.childFirstName);
+  const last = clean(row.childLastName);
+
+  if (first && last) {
+    return { firstName: first, lastName: last };
+  }
+
+  const split = splitParentFullName(row.childFullName);
+
+  if (split.ok) {
+    return { firstName: split.firstName, lastName: split.lastName };
+  }
+
+  return null;
+}
+
+function matchChildren(row: ParentImportRowInput, children: ParentImportChild[]) {
+  const code = clean(row.childExternalCode);
+  const oib = clean(row.childOib);
+  const email = normalizeParentEmail(row.childEmail);
+  const name = childName(row);
+
+  if (code) {
+    return children.filter((child) => clean(child.externalCode ?? "") === code);
+  }
+
+  if (oib) {
+    return children.filter((child) => clean(child.oib ?? "") === oib);
+  }
+
+  if (email) {
+    return children.filter(
+      (child) => normalizeParentEmail(child.email) === email
+    );
+  }
+
+  if (!name) {
+    return [];
+  }
+
+  return children.filter(
+    (child) =>
+      clean(child.firstName).toLowerCase() === name.firstName.toLowerCase() &&
+      clean(child.lastName).toLowerCase() === name.lastName.toLowerCase()
+  );
+}
+
+function parentCandidates(
+  slot: {
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+    phone: string | null;
+  },
+  parents: ParentImportParent[]
+) {
+  const email = normalizeParentEmail(slot.email);
+  const phone = normalizeParentPhone(slot.phone);
+
+  return parents.filter((parent) => {
+    const sameEmail =
+      email != null && normalizeParentEmail(parent.email) === email;
+    const samePhone =
+      phone != null && normalizeParentPhone(parent.phone) === phone;
+    const sameName =
+      slot.firstName != null &&
+      slot.lastName != null &&
+      clean(parent.firstName).toLowerCase() === slot.firstName.toLowerCase() &&
+      clean(parent.lastName).toLowerCase() === slot.lastName.toLowerCase();
+
+    return sameEmail || samePhone || sameName;
+  });
+}
+
+function planSlot(
+  slot: 1 | 2,
+  fullName: string,
+  email: string,
+  phone: string,
+  relationship: string,
+  parents: ParentImportParent[]
+): ParentSlotPlan {
+  const name = clean(fullName);
+  const emailText = clean(email);
+  const phoneText = phone.trim();
+  const relationText = clean(relationship);
+
+  if (!name && !emailText && !phoneText && !relationText) {
+    return {
+      slot,
+      empty: true,
+      invalid: null,
+      fullName: "",
+      firstName: null,
+      lastName: null,
+      email: null,
+      phone: null,
+      relation: null,
+      existingCandidates: [],
+      duplicateWarning: false,
+    };
+  }
+
+  const split = splitParentFullName(name);
+  const relation = relationText ? parseParentRelation(relationText) : null;
+  let invalid: string | null = null;
+
+  if (split.ok === false) {
+    invalid = split.message;
+  } else if (!relation) {
+    invalid = "Choose Mother, Father, Legal Guardian, or Other Guardian.";
+  } else if (emailText && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailText)) {
+    invalid = "Enter a valid parent email or leave it blank.";
+  }
+
+  const planned = {
+    firstName: split.ok ? split.firstName : null,
+    lastName: split.ok ? split.lastName : null,
+    email: emailText || null,
+    phone: phoneText || null,
+  };
+  const existingCandidates = invalid ? [] : parentCandidates(planned, parents);
+
+  return {
+    slot,
+    empty: false,
+    invalid,
+    fullName: name,
+    firstName: planned.firstName,
+    lastName: planned.lastName,
+    email: planned.email,
+    phone: planned.phone,
+    relation,
+    existingCandidates,
+    duplicateWarning: existingCandidates.length > 1,
+  };
+}
+
+export function planParentImportRows(
+  rows: ParentImportRowInput[],
+  clubChildren: ParentImportChild[],
+  clubParents: ParentImportParent[]
+): ParentImportPreview {
+  const planned = rows.map((row) => {
+    const matches = matchChildren(row, clubChildren);
+    const name = childName(row);
+    const childLabel =
+      [clean(row.childFirstName), clean(row.childLastName)].filter(Boolean).join(" ") ||
+      clean(row.childFullName) ||
+      clean(row.childExternalCode) ||
+      clean(row.childOib) ||
+      `Row ${row.rowNumber}`;
+    const parents: [ParentSlotPlan, ParentSlotPlan] = [
+      planSlot(
+        1,
+        row.parent1FullName,
+        row.parent1Email,
+        row.parent1Phone,
+        row.parent1Relationship,
+        clubParents
+      ),
+      planSlot(
+        2,
+        row.parent2FullName,
+        row.parent2Email,
+        row.parent2Phone,
+        row.parent2Relationship,
+        clubParents
+      ),
+    ];
+    const conflicts: string[] = [];
+
+    if (!name && !clean(row.childExternalCode) && !clean(row.childOib) && !clean(row.childEmail)) {
+      conflicts.push("Child identification is missing.");
+    }
+
+    if (
+      !parents[0].empty &&
+      !parents[1].empty &&
+      normalizeParentEmail(parents[0].email) &&
+      normalizeParentEmail(parents[0].email) === normalizeParentEmail(parents[1].email)
+    ) {
+      conflicts.push("Parent 1 and Parent 2 use the same email.");
+    }
+
+    let childStatus: ParentImportRowPlan["childStatus"] = "unmatched";
+
+    if (conflicts.includes("Child identification is missing.")) {
+      childStatus = "invalid";
+    } else if (matches.length === 1) {
+      childStatus = "matched";
+    } else if (matches.length > 1) {
+      childStatus = "ambiguous";
+    }
+
+    return {
+      rowNumber: row.rowNumber,
+      childLabel,
+      childStatus,
+      matchedChild: matches.length === 1 ? matches[0] ?? null : null,
+      childCandidates: matches,
+      parents,
+      conflicts,
+    };
+  });
+
+  return {
+    processedRows: planned.length,
+    matchedChildren: planned.filter((row) => row.childStatus === "matched").length,
+    unmatchedChildren: planned.filter((row) => row.childStatus === "unmatched").length,
+    newParentCandidates: planned.reduce(
+      (count, row) =>
+        count +
+        row.parents.filter((slot) => !slot.empty && !slot.invalid && slot.existingCandidates.length === 0)
+          .length,
+      0
+    ),
+    existingParentCandidates: planned.reduce(
+      (count, row) =>
+        count +
+        row.parents.filter((slot) => !slot.empty && slot.existingCandidates.length === 1).length,
+      0
+    ),
+    possibleDuplicates: planned.reduce(
+      (count, row) => count + row.parents.filter((slot) => slot.duplicateWarning).length,
+      0
+    ),
+    conflicts: planned.reduce((count, row) => count + row.conflicts.length, 0),
+    invalidRows: planned.filter(
+      (row) =>
+        row.childStatus === "invalid" || row.parents.some((slot) => Boolean(slot.invalid))
+    ).length,
+    rows: planned,
+  };
+}
+
+export type ParentImportWrite =
+  | {
+      kind: "create_and_link";
+      memberId: number;
+      batchKey: string;
+      firstName: string;
+      lastName: string;
+      email: string | null;
+      phone: string | null;
+      relation: ParentRelation;
+    }
+  | {
+      kind: "link";
+      memberId: number;
+      parentId: number;
+      relation: ParentRelation;
+    }
+  | {
+      kind: "link_batch";
+      memberId: number;
+      batchKey: string;
+      relation: ParentRelation;
+    }
+  | {
+      kind: "skip";
+      rowNumber: number;
+      reason: string;
+    };
+
+export function buildParentImportWrites(
+  preview: ParentImportPreview,
+  resolutions: ParentImportResolution[],
+  existingLinks: ParentImportLink[],
+  activeLimit = 2,
+  clubChildIds: number[] = preview.rows.flatMap((row) =>
+    row.childCandidates.map((child) => child.id)
+  )
+): { ok: true; writes: ParentImportWrite[] } | { ok: false; message: string } {
+  const writes: ParentImportWrite[] = [];
+  const links = existingLinks.map((link) => ({ ...link }));
+  const resolutionByRow = new Map(resolutions.map((item) => [item.rowNumber, item]));
+  const clubChildren = new Set(clubChildIds);
+  const createdSlots = new Map<string, { parentId?: number; batchKey?: string }>();
+  const createdEmails = new Set<string>();
+  const batchLinks = new Set<string>();
+
+  for (const row of preview.rows) {
+    const resolution = resolutionByRow.get(row.rowNumber);
+
+    if (resolution?.skipRow) {
+      writes.push({ kind: "skip", rowNumber: row.rowNumber, reason: "Skipped by manager." });
+      continue;
+    }
+
+    if (unresolvedConflicts(row, resolution).length > 0) {
+      return { ok: false, message: `Resolve the conflict on row ${row.rowNumber}.` };
+    }
+
+    const memberId = resolution?.memberId ?? row.matchedChild?.id ?? null;
+
+    if (!memberId) {
+      return { ok: false, message: `Confirm the child for row ${row.rowNumber}.` };
+    }
+
+    if (!clubChildren.has(memberId)) {
+      return { ok: false, message: `Child selection for row ${row.rowNumber} is not in this club.` };
+    }
+
+    for (const slot of row.parents) {
+      if (slot.empty) {
+        continue;
+      }
+
+      if (slot.invalid || !slot.firstName || !slot.lastName || !slot.relation) {
+        return {
+          ok: false,
+          message: `Correct the parent details on row ${row.rowNumber}.`,
+        };
+      }
+
+      const choice = slot.slot === 1 ? resolution?.parent1 : resolution?.parent2;
+
+      if (!choice) {
+        return {
+          ok: false,
+          message: `Confirm Parent ${slot.slot} on row ${row.rowNumber}.`,
+        };
+      }
+
+      if (choice.action === "skip") {
+        writes.push({
+          kind: "skip",
+          rowNumber: row.rowNumber,
+          reason: `Parent ${slot.slot} skipped.`,
+        });
+        continue;
+      }
+
+      const activeCount = links.filter((link) => link.memberId === memberId).length;
+
+      if (choice.action === "reuse") {
+        const source = createdSlots.get(`${choice.fromRow}:${choice.fromSlot}`);
+
+        if (!source) {
+          return {
+            ok: false,
+            message: `Reuse a parent already confirmed earlier in this import for row ${row.rowNumber}.`,
+          };
+        }
+
+        if (
+          (source.parentId &&
+            links.some((link) => link.memberId === memberId && link.parentId === source.parentId)) ||
+          (source.batchKey && batchLinks.has(`${memberId}:${source.batchKey}`))
+        ) {
+          writes.push({
+            kind: "skip",
+            rowNumber: row.rowNumber,
+            reason: "Relationship already exists.",
+          });
+          createdSlots.set(`${row.rowNumber}:${slot.slot}`, source);
+          continue;
+        }
+
+        if (activeCount >= activeLimit) {
+          return {
+            ok: false,
+            message: `Row ${row.rowNumber} would exceed the active parent limit.`,
+          };
+        }
+
+        if (source.parentId) {
+          links.push({ memberId, parentId: source.parentId });
+          writes.push({
+            kind: "link",
+            memberId,
+            parentId: source.parentId,
+            relation: slot.relation,
+          });
+        } else if (source.batchKey) {
+          links.push({ memberId, parentId: -1 * (writes.length + 1) });
+          batchLinks.add(`${memberId}:${source.batchKey}`);
+          writes.push({
+            kind: "link_batch",
+            memberId,
+            batchKey: source.batchKey,
+            relation: slot.relation,
+          });
+        }
+
+        createdSlots.set(`${row.rowNumber}:${slot.slot}`, source);
+        continue;
+      }
+
+      if (choice.action === "link") {
+        const parentId = choice.parentId;
+
+        if (!parentId || !slot.existingCandidates.some((parent) => parent.id === parentId)) {
+          return {
+            ok: false,
+            message: `Select an existing parent from this club for row ${row.rowNumber}.`,
+          };
+        }
+
+        if (links.some((link) => link.memberId === memberId && link.parentId === parentId)) {
+          writes.push({
+            kind: "skip",
+            rowNumber: row.rowNumber,
+            reason: "Relationship already exists.",
+          });
+          createdSlots.set(`${row.rowNumber}:${slot.slot}`, { parentId });
+          continue;
+        }
+
+        if (activeCount >= activeLimit) {
+          return {
+            ok: false,
+            message: `Row ${row.rowNumber} would exceed the active parent limit.`,
+          };
+        }
+
+        links.push({ memberId, parentId });
+        writes.push({
+          kind: "link",
+          memberId,
+          parentId,
+          relation: slot.relation,
+        });
+        createdSlots.set(`${row.rowNumber}:${slot.slot}`, { parentId });
+        continue;
+      }
+
+      const email = normalizeParentEmail(slot.email);
+      const emailTaken =
+        email != null &&
+        (createdEmails.has(email) ||
+          slot.existingCandidates.some(
+            (parent) => normalizeParentEmail(parent.email) === email
+          ));
+
+      if (emailTaken) {
+        return {
+          ok: false,
+          message: `Row ${row.rowNumber} matches an existing parent email. Select that parent instead of creating another.`,
+        };
+      }
+
+      if (activeCount >= activeLimit) {
+        return {
+          ok: false,
+          message: `Row ${row.rowNumber} would exceed the active parent limit.`,
+        };
+      }
+
+      const batchKey = `${row.rowNumber}:${slot.slot}`;
+      const provisionalId = -1 * (writes.length + 1);
+      links.push({ memberId, parentId: provisionalId });
+      writes.push({
+        kind: "create_and_link",
+        memberId,
+        batchKey,
+        firstName: slot.firstName,
+        lastName: slot.lastName,
+        email: slot.email,
+        phone: slot.phone,
+        relation: slot.relation,
+      });
+      createdSlots.set(`${row.rowNumber}:${slot.slot}`, { batchKey });
+      batchLinks.add(`${memberId}:${batchKey}`);
+      if (email) {
+        createdEmails.add(email);
+      }
+    }
+  }
+
+  return { ok: true, writes };
+}
+
+function unresolvedConflicts(
+  row: ParentImportRowPlan,
+  resolution: ParentImportResolution | undefined
+) {
+  return row.conflicts.filter((conflict) => {
+    if (conflict === "Child identification is missing.") {
+      return !resolution?.memberId;
+    }
+
+    if (conflict === "Parent 1 and Parent 2 use the same email.") {
+      return !(
+        resolution?.parent1?.action === "skip" || resolution?.parent2?.action === "skip"
+      );
+    }
+
+    return true;
+  });
+}
+
+function canonicalSlot(slot: ParentSlotResolution | undefined) {
+  if (!slot) {
+    return null;
+  }
+
+  return {
+    action: slot.action,
+    parentId: slot.parentId ?? null,
+    fromRow: slot.fromRow ?? null,
+    fromSlot: slot.fromSlot ?? null,
+  };
+}
+
+export function canonicalParentImportKey(
+  clubId: string,
+  rows: ParentImportRowInput[],
+  resolutions: ParentImportResolution[]
+) {
+  const normalized = [...resolutions]
+    .map((item) => ({
+      rowNumber: item.rowNumber,
+      skipRow: item.skipRow === true,
+      memberId: item.memberId ?? null,
+      parent1: canonicalSlot(item.parent1),
+      parent2: canonicalSlot(item.parent2),
+    }))
+    .sort((left, right) => left.rowNumber - right.rowNumber);
+
+  return JSON.stringify({ clubId, rows, resolutions: normalized });
+}

@@ -10,6 +10,7 @@ import {
   readParentManagementWritesEnabled,
 } from "@/app/dashboard/parents/_lib/parent-management-gate";
 import {
+  activeParentLimitReached,
   isFailure,
   linkDuplicateDecision,
   parseParentRelation,
@@ -118,9 +119,13 @@ export async function listMemberParents(
 
   const member = lookup.member;
 
+  const schemaReady = await probeParentsClubSchemaLive();
+  const parentSelect = schemaReady
+    ? "parent_id, relation, parents(id, club_id, first_name, last_name, email, phone)"
+    : "parent_id, relation, parents(id, first_name, last_name, email, phone)";
   const { data, error } = await supabase
     .from("members_parents")
-    .select("parent_id, relation, parents(id, first_name, last_name, email, phone)")
+    .select(parentSelect)
     .eq("member_id", parsedMemberId.data);
 
   if (error) {
@@ -136,8 +141,9 @@ export async function listMemberParents(
 
   for (const row of data ?? []) {
     const parent = row.parents as
-      | {
+        | {
           id: number;
+          club_id?: string | null;
           first_name: string;
           last_name: string;
           email: string | null;
@@ -147,6 +153,10 @@ export async function listMemberParents(
       | undefined;
 
     if (!parent) {
+      continue;
+    }
+
+    if (schemaReady && parent.club_id !== access.clubId) {
       continue;
     }
 
@@ -229,6 +239,17 @@ export async function unlinkMemberParent(
 
   if (lookup.status === "missing") {
     return { ok: false, message: "Member not found." };
+  }
+
+  const { data: parent } = await supabase
+    .from("parents")
+    .select("id, club_id")
+    .eq("id", parsedParentId.data)
+    .eq("club_id", access.clubId)
+    .maybeSingle();
+
+  if (!parent) {
+    return { ok: false, message: "Parent not found." };
   }
 
   const { error } = await supabase
@@ -345,6 +366,22 @@ export async function linkMemberParent(
     return { ok: true, message: "This parent is already linked to this member." };
   }
 
+  const { count, error: countError } = await supabase
+    .from("members_parents")
+    .select("parent_id", { count: "exact", head: true })
+    .eq("member_id", parsedMemberId.data);
+
+  if (countError) {
+    return { ok: false, message: "Unable to verify existing parent links." };
+  }
+
+  if (activeParentLimitReached(count ?? 0)) {
+    return {
+      ok: false,
+      message: "This child already has the maximum number of active parents.",
+    };
+  }
+
   const { error: insertError } = await supabase.from("members_parents").insert({
     member_id: parsedMemberId.data,
     parent_id: parsedParentId.data,
@@ -368,4 +405,77 @@ export async function linkMemberParent(
   revalidatePath(`/dashboard/parents/${parsedParentId.data}/children`);
 
   return { ok: true, message: "Parent linked." };
+}
+
+export async function changeMemberParentRelation(
+  memberId: number | string,
+  parentId: number | string,
+  relation: unknown
+): Promise<MemberActionResult> {
+  const parsedMemberId = memberIdSchema.safeParse(memberId);
+  const parsedParentId = parentIdSchema.safeParse(parentId);
+  const parsedRelation = parseParentRelation(relation);
+
+  if (!parsedMemberId.success || !parsedParentId.success) {
+    return { ok: false, message: "Invalid member or parent ID." };
+  }
+
+  if (!parsedRelation) {
+    return { ok: false, message: "Choose a valid relationship." };
+  }
+
+  const access = await requireClubManager();
+
+  if (!access.clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const closed = await rejectIfParentWritesClosed(access.clubId);
+
+  if (closed) {
+    return closed;
+  }
+
+  const supabase = getMembersAdminClient();
+  const lookup = await requireClubScopedMember(
+    supabase,
+    parsedMemberId.data,
+    access.clubId
+  );
+
+  if (lookup.status !== "ok") {
+    return { ok: false, message: "Member not found." };
+  }
+
+  const { data: parent } = await supabase
+    .from("parents")
+    .select("id, club_id")
+    .eq("id", parsedParentId.data)
+    .eq("club_id", access.clubId)
+    .maybeSingle();
+
+  if (!parent) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  const { data, error } = await supabase
+    .from("members_parents")
+    .update({ relation: parsedRelation })
+    .eq("member_id", parsedMemberId.data)
+    .eq("parent_id", parsedParentId.data)
+    .select("parent_id")
+    .maybeSingle();
+
+  if (error || !data) {
+    console.error("[member-parents] relation change failed", {
+      code: error?.code,
+    });
+    return { ok: false, message: "Unable to change relationship." };
+  }
+
+  revalidatePath(`/dashboard/members/${parsedMemberId.data}/parents`);
+  revalidatePath(`/dashboard/members/${parsedMemberId.data}`);
+  revalidatePath(`/dashboard/parents/${parsedParentId.data}`);
+
+  return { ok: true, message: "Relationship updated." };
 }

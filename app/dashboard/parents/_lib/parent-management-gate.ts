@@ -62,10 +62,13 @@ export function decideParentMutation(input: {
  * leave an orphan parent contact, and the transactional function is only a
  * reviewed draft. A client cannot open this path.
  */
-export function decideCreateAndLink(): {
-  ok: false;
-  block: "create_not_atomic";
-} {
+export function decideCreateAndLink(input?: { rpcReady?: boolean }):
+  | { ok: true }
+  | { ok: false; block: "create_not_atomic" } {
+  if (input?.rpcReady) {
+    return { ok: true };
+  }
+
   return { ok: false, block: "create_not_atomic" };
 }
 

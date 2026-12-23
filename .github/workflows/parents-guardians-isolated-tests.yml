@@ -1,0 +1,185 @@
+name: Parents Guardians isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261216220000_parents_club_id_v1.sql"
+      - "supabase/migrations/20261223110000_parents_guardians_v1.sql"
+      - "supabase/migrations/20261214131815_rls_grant_club_hardening_v1.sql"
+      - "supabase/ci/rls_security/**"
+      - "supabase/ci/parents_guardians/**"
+      - "supabase/config.toml"
+      - "scripts/ci-parents-guardians-isolated.sh"
+      - "app/dashboard/parents/_lib/parent-management-security.contract.test.ts"
+      - "app/dashboard/parents/_lib/parent-guardians-security.contract.test.ts"
+      - ".github/workflows/parents-guardians-isolated-tests.yml"
+
+# No production credentials. No deploy jobs.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parents-guardians-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-parents-guardians:
+    name: Isolated local Supabase Parents Guardians checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      SUPABASE_DB_URL: ""
+      DATABASE_URL: ""
+      PARENT_MANAGEMENT_WRITES_ENABLED: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -Fq "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Quarantine repo migrations for controlled baseline
+        run: |
+          set -euo pipefail
+          mv supabase/migrations supabase/migrations.repo
+          mkdir -p supabase/migrations
+          test -f supabase/migrations.repo/20261216220000_parents_club_id_v1.sql
+          test -f supabase/migrations.repo/20261223110000_parents_guardians_v1.sql
+          test -f supabase/ci/rls_security/01_production_baseline.sql
+          test -f supabase/ci/parents_guardians/00_prerequisites.sql
+          if find supabase/migrations -type f -name '*.sql' | grep -q .; then
+            echo "ISOLATION_FAIL: supabase/migrations is not empty before supabase start"
+            exit 1
+          fi
+
+      - name: Start isolated local Supabase for main tests
+        run: supabase start
+
+      - name: Export and validate local loopback connection env
+        run: |
+          set -euo pipefail
+          unquote() {
+            local v="$1"
+            if [[ "${v}" == \"*\" ]]; then
+              v="${v:1:${#v}-2}"
+            elif [[ "${v}" == \'*\' ]]; then
+              v="${v:1:${#v}-2}"
+            fi
+            printf '%s' "${v}"
+          }
+          supabase status -o env > /tmp/supabase.env
+          API_URL="$(unquote "$(sed -n 's/^API_URL=//p' /tmp/supabase.env | tail -n1)")"
+          ANON_KEY="$(unquote "$(sed -n 's/^ANON_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          SERVICE_ROLE_KEY="$(unquote "$(sed -n 's/^SERVICE_ROLE_KEY=//p' /tmp/supabase.env | tail -n1)")"
+          DB_URL="$(unquote "$(sed -n 's/^DB_URL=//p' /tmp/supabase.env | tail -n1)")"
+          if [[ -z "${API_URL}" || -z "${ANON_KEY}" || -z "${SERVICE_ROLE_KEY}" || -z "${DB_URL}" ]]; then
+            echo "ISOLATION_FAIL: incomplete supabase status -o env"
+            sed 's/=.*/=***REDACTED***/' /tmp/supabase.env || true
+            exit 1
+          fi
+          export ISOLATED_SUPABASE_URL="${API_URL}"
+          export ISOLATED_SUPABASE_DB_URL="${DB_URL}"
+          export ISOLATED_SUPABASE_ANON_KEY="${ANON_KEY}"
+          export ISOLATED_SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY}"
+          unset SUPABASE_DB_URL DATABASE_URL PGHOST PGHOSTADDR PGPORT PGUSER PGPASSWORD PGDATABASE || true
+          chmod +x scripts/ci-parents-guardians-isolated.sh
+          PARENTS_GUARDIANS_PHASE=validate scripts/ci-parents-guardians-isolated.sh
+          {
+            echo "ISOLATED_SUPABASE_URL=${API_URL}"
+            echo "ISOLATED_SUPABASE_DB_URL=${DB_URL}"
+            echo "ISOLATED_SUPABASE_ANON_KEY=${ANON_KEY}"
+            echo "ISOLATED_SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run isolated Parents Guardians main tests
+        run: |
+          chmod +x scripts/ci-parents-guardians-isolated.sh
+          PARENTS_GUARDIANS_PHASE=main scripts/ci-parents-guardians-isolated.sh
+
+      - name: Recreate isolated local Supabase for rollback
+        run: |
+          set -euo pipefail
+          supabase stop --no-backup
+          # Source contract tests restored original files for reading only.
+          # Empty the apply path again so the restarted isolated database
+          # does not auto-apply repo migrations.
+          test -d supabase/migrations.repo
+          test -f supabase/migrations.repo/20261216220000_parents_club_id_v1.sql
+          test -f supabase/migrations.repo/20261223110000_parents_guardians_v1.sql
+          rm -rf supabase/migrations
+          mkdir -p supabase/migrations
+          if find supabase/migrations -type f -name '*.sql' | grep -q .; then
+            echo "ISOLATION_FAIL: supabase/migrations is not empty before rollback supabase start"
+            exit 1
+          fi
+          supabase start
+
+      - name: Re-export and revalidate local loopback connection env
+        run: |
+          set -euo pipefail
+          unquote() {
+            local v="$1"
+            if [[ "${v}" == \"*\" ]]; then
+              v="${v:1:${#v}-2}"
+            elif [[ "${v}" == \'*\' ]]; then
+              v="${v:1:${#v}-2}"
+            fi
+            printf '%s' "${v}"
+          }
+          supabase status -o env > /tmp/supabase.env
+          API_URL="$(unquote "$(sed -n 's/^API_URL=//p' /tmp/supabase.env | tail -n1)")"
+          DB_URL="$(unquote "$(sed -n 's/^DB_URL=//p' /tmp/supabase.env | tail -n1)")"
+          if [[ -z "${API_URL}" || -z "${DB_URL}" ]]; then
+            echo "ISOLATION_FAIL: incomplete supabase status after restart"
+            exit 1
+          fi
+          export ISOLATED_SUPABASE_URL="${API_URL}"
+          export ISOLATED_SUPABASE_DB_URL="${DB_URL}"
+          unset SUPABASE_DB_URL DATABASE_URL PGHOST PGHOSTADDR PGPORT PGUSER PGPASSWORD PGDATABASE || true
+          chmod +x scripts/ci-parents-guardians-isolated.sh
+          PARENTS_GUARDIANS_PHASE=validate scripts/ci-parents-guardians-isolated.sh
+          {
+            echo "ISOLATED_SUPABASE_URL=${API_URL}"
+            echo "ISOLATED_SUPABASE_DB_URL=${DB_URL}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run isolated Parents Guardians rollback test
+        run: |
+          PARENTS_GUARDIANS_PHASE=rollback scripts/ci-parents-guardians-isolated.sh
+
+      - name: Stop local stack
+        if: always()
+        run: supabase stop --no-backup || true
