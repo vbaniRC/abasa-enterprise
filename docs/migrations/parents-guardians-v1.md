@@ -25,7 +25,11 @@ Version 1.0 does not write `identity_id` and does not merge parents across clubs
 
 ## Rollback
 
-Use the rollback statements at the end of the migration file. Do not roll back after real parent contacts or links depend on the new objects without a data review.
+Use the commented rollback statements at the end of the migration file. Do not run them from CI or Vercel.
+
+The rollback drops `apply_parent_import_batch` before `create_parent_contact_and_link`, then removes the new triggers, helper functions, tables, and added columns. It does not delete existing members, parent contacts, or `members_parents` links.
+
+After real parent writes, rollback can lose data stored in the new tables and columns. That rollback requires a separate owner approval and a data review.
 
 ## Application behavior before apply
 

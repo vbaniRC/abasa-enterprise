@@ -482,7 +482,27 @@ grant execute on function public.apply_parent_import_batch(uuid, text, uuid, jso
 
 commit;
 
--- Rollback, only before production parent writes depend on these objects:
+-- Rollback. Commented only. Do not run from CI, Vercel, or this file's presence.
+--
+-- This rollback removes only objects created by this migration. It does not
+-- delete public.members rows, public.parents rows, or public.members_parents
+-- rows. Existing parent-child links stay in place. Dropping
+-- members_parents.updated_at removes that new column only.
+--
+-- After real parent writes, rollback can lose data stored in the new tables
+-- and columns: parent_identities, parent_relationship_rules,
+-- parent_relationship_audit, parent_import_batches, parents.updated_at,
+-- parents.identity_id, and members_parents.updated_at. That rollback requires
+-- a separate owner approval and a data review.
+--
+-- Drop order follows dependencies:
+-- apply_parent_import_batch calls create_parent_contact_and_link;
+-- triggers are removed before their functions;
+-- enforce_members_parents_active_limit calls max_active_parents_for_club;
+-- parents.identity_id references parent_identities.
+-- Indexes and constraints on the new tables are removed with those tables.
+--
+-- drop function if exists public.apply_parent_import_batch(uuid, text, uuid, jsonb);
 -- drop function if exists public.create_parent_contact_and_link(uuid, bigint, text, text, text, text, text);
 -- drop trigger if exists trg_members_parents_active_limit on public.members_parents;
 -- drop trigger if exists trg_parents_updated_at on public.parents;
