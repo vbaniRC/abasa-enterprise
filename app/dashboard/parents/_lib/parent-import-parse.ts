@@ -5,7 +5,42 @@ import type { ParentImportRowInput } from "./parent-import-plan";
 export const PARENT_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const PARENT_IMPORT_MAX_ROWS = 2000;
 
-const HEADER_ALIASES: Record<string, keyof Omit<ParentImportRowInput, "rowNumber">> = {
+export const PARENT_IMPORT_TARGETS = [
+  "childExternalCode",
+  "childFirstName",
+  "childLastName",
+  "childFullName",
+  "childSurnameFirstName",
+  "childEmail",
+  "childPhone",
+  "childOib",
+  "parent1FullName",
+  "parent1Email",
+  "parent1Phone",
+  "parent1Relationship",
+  "parent2FullName",
+  "parent2Email",
+  "parent2Phone",
+  "parent2Relationship",
+  "skip",
+  "choose",
+] as const;
+
+export type ParentImportTarget = (typeof PARENT_IMPORT_TARGETS)[number];
+
+export type ParentImportColumnInspection = {
+  index: number;
+  header: string;
+  suggested: ParentImportTarget;
+  recognized: boolean;
+  contactChoiceRequired: boolean;
+};
+
+export type ParentImportMapping = Record<string, ParentImportTarget>;
+
+const TARGET_SET = new Set<string>(PARENT_IMPORT_TARGETS);
+
+const HEADER_ALIASES: Record<string, ParentImportTarget> = {
   "first name": "childFirstName",
   ime: "childFirstName",
   "last name": "childLastName",
@@ -13,14 +48,28 @@ const HEADER_ALIASES: Record<string, keyof Omit<ParentImportRowInput, "rowNumber
   "full name": "childFullName",
   "ime i prezime": "childFullName",
   "child full name": "childFullName",
-  email: "childEmail",
+  "child name": "childFullName",
+  "prezime i ime": "childSurnameFirstName",
   "external code": "childExternalCode",
+  "child code": "childExternalCode",
+  "member code": "childExternalCode",
   sifra: "childExternalCode",
-  šifra: "childExternalCode",
   oib: "childOib",
+  "child email": "childEmail",
+  "email djeteta": "childEmail",
+  "e-mail djeteta": "childEmail",
+  "child phone": "childPhone",
+  "telefon djeteta": "childPhone",
   "parent 1 full name": "parent1FullName",
+  "parent full name": "parent1FullName",
+  "ime i prezime roditelja": "parent1FullName",
   "parent 1 email": "parent1Email",
+  "parent email": "parent1Email",
+  "e-mail roditelja": "parent1Email",
+  "email roditelja": "parent1Email",
   "parent 1 phone": "parent1Phone",
+  "parent phone": "parent1Phone",
+  "telefon roditelja": "parent1Phone",
   "parent 1 relationship": "parent1Relationship",
   "parent 2 full name": "parent2FullName",
   "parent 2 email": "parent2Email",
@@ -28,7 +77,10 @@ const HEADER_ALIASES: Record<string, keyof Omit<ParentImportRowInput, "rowNumber
   "parent 2 relationship": "parent2Relationship",
 };
 
-function normalizeHeader(value: string) {
+const AMBIGUOUS_EMAIL = new Set(["email", "e-mail", "mail"]);
+const AMBIGUOUS_PHONE = new Set(["telefon", "tel", "phone", "mobitel", "mobile"]);
+
+export function normalizeParentImportHeader(value: string) {
   return value
     .trim()
     .toLowerCase()
@@ -94,6 +146,7 @@ function emptyRow(rowNumber: number): ParentImportRowInput {
     childLastName: "",
     childFullName: "",
     childEmail: "",
+    childPhone: "",
     childExternalCode: "",
     childOib: "",
     parent1FullName: "",
@@ -107,8 +160,50 @@ function emptyRow(rowNumber: number): ParentImportRowInput {
   };
 }
 
-export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
-  | { ok: true; rows: ParentImportRowInput[] }
+export function splitChildSurnameFirstName(fullName: string):
+  | { ok: true; firstName: string; lastName: string }
+  | { ok: false; message: string } {
+  const tokens = fullName.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+
+  if (tokens.length < 2) {
+    return {
+      ok: false,
+      message: "Enter the child surname and first name.",
+    };
+  }
+
+  return {
+    ok: true,
+    firstName: tokens[tokens.length - 1] ?? "",
+    lastName: tokens.slice(0, -1).join(" "),
+  };
+}
+
+function suggestTarget(header: string): {
+  suggested: ParentImportTarget;
+  recognized: boolean;
+  contactChoiceRequired: boolean;
+} {
+  const normalized = normalizeParentImportHeader(header);
+
+  if (!normalized) {
+    return { suggested: "skip", recognized: false, contactChoiceRequired: false };
+  }
+
+  if (AMBIGUOUS_EMAIL.has(normalized) || AMBIGUOUS_PHONE.has(normalized)) {
+    return { suggested: "choose", recognized: true, contactChoiceRequired: true };
+  }
+
+  const alias = HEADER_ALIASES[normalized];
+  if (alias) {
+    return { suggested: alias, recognized: true, contactChoiceRequired: false };
+  }
+
+  return { suggested: "skip", recognized: false, contactChoiceRequired: false };
+}
+
+async function loadSheet(buffer: Uint8Array): Promise<
+  | { ok: true; sheet: ExcelJS.Worksheet }
   | { ok: false; message: string }
 > {
   if (buffer.byteLength === 0) {
@@ -122,7 +217,6 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
   const workbook = new ExcelJS.Workbook();
 
   try {
-    // exceljs typings require Buffer
     await workbook.xlsx.load(Buffer.from(buffer) as never);
   } catch {
     return { ok: false, message: "The file is not a readable Excel workbook." };
@@ -134,39 +228,187 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
     return { ok: false, message: "The workbook has no sheet." };
   }
 
+  return { ok: true, sheet };
+}
+
+function readHeaders(sheet: ExcelJS.Worksheet): ParentImportColumnInspection[] {
+  const columns: ParentImportColumnInspection[] = [];
   const headerRow = sheet.getRow(1);
-  const columns = new Map<number, keyof Omit<ParentImportRowInput, "rowNumber">>();
 
   headerRow.eachCell((cell, columnNumber) => {
-    const field = HEADER_ALIASES[normalizeHeader(cellText(cell))];
-    if (field) {
-      columns.set(columnNumber, field);
+    const header = cellText(cell);
+    if (!header) {
+      return;
     }
+
+    const suggestion = suggestTarget(header);
+    columns.push({
+      index: columnNumber,
+      header,
+      ...suggestion,
+    });
   });
 
-  const fields = new Set(columns.values());
+  return columns;
+}
+
+export function suggestedParentImportMapping(
+  columns: ParentImportColumnInspection[]
+): ParentImportMapping {
+  const mapping: ParentImportMapping = {};
+
+  for (const column of columns) {
+    mapping[String(column.index)] = column.suggested;
+  }
+
+  return mapping;
+}
+
+export function parseParentImportMapping(value: unknown): ParentImportMapping | null {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const mapping: ParentImportMapping = {};
+
+  for (const [key, target] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d+$/.test(key) || typeof target !== "string" || !TARGET_SET.has(target)) {
+      return null;
+    }
+
+    mapping[key] = target as ParentImportTarget;
+  }
+
+  return mapping;
+}
+
+function mappingProblem(
+  columns: ParentImportColumnInspection[],
+  mapping: ParentImportMapping
+): string | null {
+  const used = new Map<ParentImportTarget, string>();
+
+  for (const column of columns) {
+    const target = mapping[String(column.index)] ?? column.suggested;
+
+    if (target === "choose") {
+      return `Choose whether ${column.header} is a parent contact, a child contact, or skipped.`;
+    }
+
+    if (target === "skip") {
+      continue;
+    }
+
+    const previous = used.get(target);
+    if (previous) {
+      return `${column.header} and ${previous} cannot both map to the same field.`;
+    }
+
+    used.set(target, column.header);
+  }
+
   const hasChild =
-    fields.has("childFullName") ||
-    (fields.has("childFirstName") && fields.has("childLastName")) ||
-    fields.has("childExternalCode") ||
-    fields.has("childOib");
+    used.has("childSurnameFirstName") ||
+    used.has("childFullName") ||
+    (used.has("childFirstName") && used.has("childLastName")) ||
+    used.has("childExternalCode") ||
+    used.has("childOib");
   const hasParent =
-    fields.has("parent1FullName") ||
-    fields.has("parent1Email") ||
-    fields.has("parent1Phone") ||
-    fields.has("parent2FullName");
+    used.has("parent1FullName") ||
+    used.has("parent1Email") ||
+    used.has("parent1Phone") ||
+    used.has("parent2FullName");
 
   if (!hasChild || !hasParent) {
-    return {
-      ok: false,
-      message:
-        "The sheet needs a child name or code column and Parent 1 or Parent 2 columns.",
-    };
+    return "The sheet needs a child name or code column and a parent name or contact column.";
+  }
+
+  return null;
+}
+
+function assignField(
+  row: ParentImportRowInput,
+  target: ParentImportTarget,
+  text: string
+) {
+  if (target === "skip" || target === "choose") {
+    return;
+  }
+
+  if (target === "childSurnameFirstName") {
+    row.childFullName = text;
+    const split = splitChildSurnameFirstName(text);
+    if (split.ok) {
+      row.childFirstName = split.firstName;
+      row.childLastName = split.lastName;
+    }
+    return;
+  }
+
+  row[target] = text;
+}
+
+export async function inspectParentImportWorkbook(buffer: Uint8Array): Promise<
+  | {
+      ok: true;
+      columns: ParentImportColumnInspection[];
+      mapping: ParentImportMapping;
+    }
+  | { ok: false; message: string }
+> {
+  const loaded = await loadSheet(buffer);
+
+  if (loaded.ok === false) {
+    return loaded;
+  }
+
+  const columns = readHeaders(loaded.sheet);
+
+  if (columns.length === 0) {
+    return { ok: false, message: "The sheet has no header row." };
+  }
+
+  return {
+    ok: true,
+    columns,
+    mapping: suggestedParentImportMapping(columns),
+  };
+}
+
+export async function parseParentImportWorkbook(
+  buffer: Uint8Array,
+  mappingInput?: ParentImportMapping
+): Promise<
+  | {
+      ok: true;
+      rows: ParentImportRowInput[];
+      columns: ParentImportColumnInspection[];
+      mapping: ParentImportMapping;
+    }
+  | { ok: false; message: string }
+> {
+  const loaded = await loadSheet(buffer);
+
+  if (loaded.ok === false) {
+    return loaded;
+  }
+
+  const columns = readHeaders(loaded.sheet);
+
+  if (columns.length === 0) {
+    return { ok: false, message: "The sheet has no header row." };
+  }
+
+  const mapping = mappingInput ?? suggestedParentImportMapping(columns);
+  const problem = mappingProblem(columns, mapping);
+
+  if (problem) {
+    return { ok: false, message: problem };
   }
 
   const rows: ParentImportRowInput[] = [];
 
-  sheet.eachRow((row, rowNumber) => {
+  loaded.sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) {
       return;
     }
@@ -174,13 +416,14 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
     const parsed = emptyRow(rowNumber);
     let any = false;
 
-    columns.forEach((field, columnNumber) => {
-      const text = cellText(row.getCell(columnNumber));
-      parsed[field] = text;
-      if (text) {
+    for (const column of columns) {
+      const target = mapping[String(column.index)] ?? "skip";
+      const text = cellText(row.getCell(column.index));
+      assignField(parsed, target, text);
+      if (text && target !== "skip" && target !== "choose") {
         any = true;
       }
-    });
+    }
 
     if (any) {
       rows.push(parsed);
@@ -195,5 +438,5 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
     return { ok: false, message: "The sheet has more than 2000 data rows." };
   }
 
-  return { ok: true, rows };
+  return { ok: true, rows, columns, mapping };
 }

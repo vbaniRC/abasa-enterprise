@@ -34,6 +34,7 @@ export type ParentImportRowInput = {
   childLastName: string;
   childFullName: string;
   childEmail: string;
+  childPhone: string;
   childExternalCode: string;
   childOib: string;
   parent1FullName: string;
@@ -166,13 +167,8 @@ function parentCandidates(
       email != null && normalizeParentEmail(parent.email) === email;
     const samePhone =
       phone != null && normalizeParentPhone(parent.phone) === phone;
-    const sameName =
-      slot.firstName != null &&
-      slot.lastName != null &&
-      clean(parent.firstName).toLowerCase() === slot.firstName.toLowerCase() &&
-      clean(parent.lastName).toLowerCase() === slot.lastName.toLowerCase();
-
-    return sameEmail || samePhone || sameName;
+    // A shared name is not enough to treat two parent records as the same person.
+    return sameEmail || samePhone;
   });
 }
 
@@ -206,10 +202,12 @@ function planSlot(
   }
 
   const split = splitParentFullName(name);
-  const relation = relationText ? parseParentRelation(relationText) : null;
+  const relation = parseParentRelation(relationText);
   let invalid: string | null = null;
 
-  if (split.ok === false) {
+  if (!name) {
+    invalid = "Parent name is missing.";
+  } else if (split.ok === false) {
     invalid = split.message;
   } else if (!relation) {
     invalid = "Choose Mother, Father, Legal Guardian, or Other Guardian.";
@@ -276,6 +274,10 @@ export function planParentImportRows(
 
     if (!name && !clean(row.childExternalCode) && !clean(row.childOib) && !clean(row.childEmail)) {
       conflicts.push("Child identification is missing.");
+    }
+
+    if (parents[0].empty && parents[1].empty) {
+      conflicts.push("Parent details are missing.");
     }
 
     if (
@@ -583,6 +585,10 @@ function unresolvedConflicts(
   return row.conflicts.filter((conflict) => {
     if (conflict === "Child identification is missing.") {
       return !resolution?.memberId;
+    }
+
+    if (conflict === "Parent details are missing.") {
+      return resolution?.parent1?.action !== "skip" && resolution?.parent2?.action !== "skip";
     }
 
     if (conflict === "Parent 1 and Parent 2 use the same email.") {

@@ -6,8 +6,14 @@ import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
   confirmParentImport,
   dryRunParentImport,
+  inspectParentImport,
   previewParentImport,
 } from "@/app/dashboard/parents/_lib/parent-import-actions";
+import type {
+  ParentImportColumnInspection,
+  ParentImportMapping,
+  ParentImportTarget,
+} from "@/app/dashboard/parents/_lib/parent-import-parse";
 import type {
   ParentImportPreview,
   ParentImportResolution,
@@ -17,7 +23,92 @@ import type {
 
 type ClubChild = { id: number; firstName: string; lastName: string };
 
+const TARGET_OPTIONS: Array<{ value: ParentImportTarget; label: string }> = [
+  { value: "childExternalCode", label: "Child code" },
+  { value: "childSurnameFirstName", label: "Child name, surname first" },
+  { value: "childFullName", label: "Child name, given name first" },
+  { value: "childFirstName", label: "Child first name" },
+  { value: "childLastName", label: "Child last name" },
+  { value: "childEmail", label: "Child email" },
+  { value: "childPhone", label: "Child phone" },
+  { value: "childOib", label: "Child OIB" },
+  { value: "parent1FullName", label: "Parent 1 full name" },
+  { value: "parent1Email", label: "Parent contact email" },
+  { value: "parent1Phone", label: "Parent contact phone" },
+  { value: "parent1Relationship", label: "Parent 1 relationship" },
+  { value: "parent2FullName", label: "Parent 2 full name" },
+  { value: "parent2Email", label: "Parent 2 email" },
+  { value: "parent2Phone", label: "Parent 2 phone" },
+  { value: "parent2Relationship", label: "Parent 2 relationship" },
+  { value: "skip", label: "Skip column" },
+];
+
+function contactTarget(
+  headerKind: "email" | "phone",
+  choice: "parent" | "child" | "skip"
+): ParentImportTarget {
+  if (choice === "skip") {
+    return "skip";
+  }
+
+  if (headerKind === "email") {
+    return choice === "parent" ? "parent1Email" : "childEmail";
+  }
+
+  return choice === "parent" ? "parent1Phone" : "childPhone";
+}
+
+function contactChoice(target: ParentImportTarget | undefined): string {
+  if (target === "parent1Email" || target === "parent1Phone") {
+    return "parent";
+  }
+
+  if (target === "childEmail" || target === "childPhone") {
+    return "child";
+  }
+
+  if (target === "skip") {
+    return "skip";
+  }
+
+  return "";
+}
+
+function headerKind(header: string): "email" | "phone" {
+  const normalized = header.trim().toLowerCase();
+  return normalized.includes("mail") ? "email" : "phone";
+}
+
+function missingData(preview: ParentImportPreview) {
+  const items: string[] = [];
+
+  for (const row of preview.rows) {
+    if (row.childStatus === "invalid" || row.conflicts.includes("Child identification is missing.")) {
+      items.push(`Row ${row.rowNumber}: child identification is missing.`);
+    } else if (row.childStatus === "unmatched") {
+      items.push(`Row ${row.rowNumber}: child was not matched.`);
+    } else if (row.childStatus === "ambiguous") {
+      items.push(`Row ${row.rowNumber}: more than one child matches.`);
+    }
+
+    if (row.conflicts.includes("Parent details are missing.")) {
+      items.push(`Row ${row.rowNumber}: parent details are missing.`);
+    }
+
+    for (const slot of row.parents) {
+      if (!slot.empty && slot.invalid) {
+        items.push(`Row ${row.rowNumber}: Parent ${slot.slot}: ${slot.invalid}`);
+      }
+    }
+  }
+
+  return items;
+}
+
 export function ParentImportWizard() {
+  const [file, setFile] = useState<File | null>(null);
+  const [columns, setColumns] = useState<ParentImportColumnInspection[]>([]);
+  const [mapping, setMapping] = useState<ParentImportMapping>({});
   const [preview, setPreview] = useState<ParentImportPreview | null>(null);
   const [rows, setRows] = useState<ParentImportRowInput[]>([]);
   const [clubChildren, setClubChildren] = useState<ClubChild[]>([]);
@@ -75,32 +166,87 @@ export function ParentImportWizard() {
     return choices;
   }
 
+  async function inspectFile(selected: File) {
+    const formData = new FormData();
+    formData.set("file", selected);
+
+    try {
+      const result = await inspectParentImport(formData);
+      if (result.ok === false) {
+        setColumns([]);
+        setMapping({});
+        setPreview(null);
+        setMessage(result.message);
+        return;
+      }
+
+      setFile(selected);
+      setColumns(result.columns);
+      setMapping(result.mapping);
+      setPreview(null);
+      setRows([]);
+      setResolutions([]);
+      setMessage(null);
+      setDryRun(null);
+    } catch {
+      setPreview(null);
+      setMessage("The Excel file could not be read.");
+    }
+  }
+
+  async function runPreview() {
+    if (!file) {
+      setMessage("Choose an Excel file.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.set("file", file);
+    formData.set("mapping", JSON.stringify(mapping));
+
+    try {
+      const result = await previewParentImport(formData);
+      if (result.ok === false) {
+        setPreview(null);
+        setMessage(result.message);
+        return;
+      }
+
+      setPreview(result.preview);
+      setRows(result.rows);
+      setColumns(result.columns);
+      setMapping(result.mapping);
+      setClubChildren(result.clubChildren);
+      setCanConfirm(result.canConfirm);
+      setResolutions(
+        result.preview.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          memberId: row.matchedChild?.id,
+        }))
+      );
+      setMessage(null);
+      setDryRun(null);
+    } catch {
+      setPreview(null);
+      setMessage("Preview failed. Nothing was saved.");
+    }
+  }
+
+  const gaps = preview ? missingData(preview) : [];
+  const unknownColumns = columns.filter((column) => !column.recognized);
+
   return (
     <div className="space-y-6">
       <form
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
-          const formData = new FormData(event.currentTarget);
-          void previewParentImport(formData).then((result) => {
-            if (result.ok === false) {
-              setPreview(null);
-              setMessage(result.message);
-              return;
-            }
-            setPreview(result.preview);
-            setRows(result.rows);
-            setClubChildren(result.clubChildren);
-            setCanConfirm(result.canConfirm);
-            setResolutions(
-              result.preview.rows.map((row) => ({
-                rowNumber: row.rowNumber,
-                memberId: row.matchedChild?.id,
-              }))
-            );
-            setMessage(null);
-            setDryRun(null);
-          });
+          const selected = new FormData(event.currentTarget).get("file");
+          if (!(selected instanceof File) || selected.size === 0) {
+            setMessage("Choose an Excel file.");
+            return;
+          }
+          void inspectFile(selected);
         }}
       >
         <label className={ui.label} htmlFor="parent-import-file">
@@ -108,13 +254,87 @@ export function ParentImportWizard() {
         </label>
         <input id="parent-import-file" name="file" type="file" accept=".xlsx" className={ui.input} />
         <button type="submit" className={ui.btnPrimary}>
-          Preview
+          Read columns
         </button>
       </form>
 
+      {columns.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-heading">Step 2: Recognized columns</h2>
+          <p className="text-sm text-content-muted">
+            Review the mapping before preview. Telefon and E-mail stay unassigned until you choose
+            parent contact, child contact, or skip.
+          </p>
+          {unknownColumns.length > 0 ? (
+            <p className="text-sm text-content-muted">
+              Unrecognized columns: {unknownColumns.map((column) => column.header).join(", ")}.
+              They stay skipped unless you map them.
+            </p>
+          ) : null}
+          <div className="space-y-3">
+            {columns.map((column) => {
+              const target = mapping[String(column.index)] ?? column.suggested;
+              return (
+                <label key={column.index} className="block space-y-1 text-sm">
+                  <span className="font-medium text-heading">
+                    {column.header}
+                    {column.recognized ? "" : " (unrecognized)"}
+                  </span>
+                  {column.contactChoiceRequired ? (
+                    <select
+                      className={ui.input}
+                      value={contactChoice(target)}
+                      onChange={(event) => {
+                        const choice = event.target.value;
+                        if (choice !== "parent" && choice !== "child" && choice !== "skip") {
+                          setMapping((current) => ({
+                            ...current,
+                            [String(column.index)]: "choose",
+                          }));
+                          return;
+                        }
+                        setMapping((current) => ({
+                          ...current,
+                          [String(column.index)]: contactTarget(headerKind(column.header), choice),
+                        }));
+                      }}
+                    >
+                      <option value="">Choose contact owner</option>
+                      <option value="parent">Parent contact</option>
+                      <option value="child">Child contact</option>
+                      <option value="skip">Skip column</option>
+                    </select>
+                  ) : (
+                    <select
+                      className={ui.input}
+                      value={target}
+                      onChange={(event) =>
+                        setMapping((current) => ({
+                          ...current,
+                          [String(column.index)]: event.target.value as ParentImportTarget,
+                        }))
+                      }
+                    >
+                      {TARGET_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              );
+            })}
+          </div>
+          <button type="button" className={ui.btnPrimary} onClick={() => void runPreview()}>
+            Preview
+          </button>
+        </section>
+      ) : null}
+
       {preview ? (
         <section className="space-y-4">
-          <h2 className="text-lg font-semibold text-heading">Step 2: Preview</h2>
+          <h2 className="text-lg font-semibold text-heading">Step 3: Preview</h2>
           <ul className="grid gap-2 text-sm text-content-muted sm:grid-cols-2">
             <li>Processed rows: {preview.processedRows}</li>
             <li>Matched children: {preview.matchedChildren}</li>
@@ -125,8 +345,20 @@ export function ParentImportWizard() {
             <li>Conflicts: {preview.conflicts}</li>
             <li>Invalid rows: {preview.invalidRows}</li>
           </ul>
+          {gaps.length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-heading">Missing or unmatched data</p>
+              {gaps.map((item) => (
+                <p key={item} className="text-sm text-content-muted">
+                  {item}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-content-muted">No missing child or parent data.</p>
+          )}
 
-          <h2 className="text-lg font-semibold text-heading">Step 3: Resolve</h2>
+          <h2 className="text-lg font-semibold text-heading">Step 4: Resolve</h2>
           {preview.rows.map((row) => {
             const resolution = resolutionFor(row.rowNumber);
             const childOptions =
@@ -248,10 +480,12 @@ export function ParentImportWizard() {
                   setDryRun(
                     `Dry run only. ${writes.filter((write) => write.kind !== "skip").length} writes would be saved.`
                   );
+                }).catch(() => {
+                  setDryRun("Dry run failed. Nothing was saved.");
                 });
               }}
             >
-              Step 4: Dry run
+              Step 5: Dry run
             </button>
             <button
               type="button"
@@ -260,10 +494,12 @@ export function ParentImportWizard() {
               onClick={() => {
                 void confirmParentImport({ rows, resolutions }).then((result) => {
                   setMessage(result.message);
+                }).catch(() => {
+                  setMessage("Import was not saved.");
                 });
               }}
             >
-              Step 5: Confirm import
+              Step 6: Confirm import
             </button>
           </div>
           {!canConfirm ? (
@@ -275,7 +511,11 @@ export function ParentImportWizard() {
         </section>
       ) : null}
 
-      {message ? <p className="text-sm text-content-muted">{message}</p> : null}
+      {message ? (
+        <p className="text-sm text-content-muted" role="alert">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }
