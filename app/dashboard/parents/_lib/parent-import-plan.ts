@@ -1,7 +1,7 @@
 import {
   normalizeParentEmail,
-  normalizeParentPhone,
   parseParentRelation,
+  reliableParentPhoneKey,
   splitParentFullName,
   type ParentRelation,
 } from "./parent-input";
@@ -71,6 +71,10 @@ export type ParentSlotPlan = {
   duplicateWarning: boolean;
   needsNameResolution: boolean;
   nameCandidates: ParentNameCandidate[];
+  emailMatches: ParentImportParent[];
+  phoneMatches: ParentImportParent[];
+  identityKind: "new" | "existing" | "possible_duplicate" | "identity_conflict";
+  earlierRows: Array<{ rowNumber: number; slot: 1 | 2; fullName: string; reason: "email" | "phone" }>;
 };
 
 export type ParentImportRowPlan = {
@@ -103,6 +107,7 @@ export type ParentSlotResolution = {
   firstName?: string;
   lastName?: string;
   nameConfirmed?: boolean;
+  sharedContactConfirmed?: boolean;
 };
 
 export type ParentImportResolution = {
@@ -259,16 +264,49 @@ function parentCandidates(
   parents: ParentImportParent[]
 ) {
   const email = normalizeParentEmail(slot.email);
-  const phone = normalizeParentPhone(slot.phone);
+  const phone = reliableParentPhoneKey(slot.phone);
 
   return parents.filter((parent) => {
     const sameEmail =
       email != null && normalizeParentEmail(parent.email) === email;
     const samePhone =
-      phone != null && normalizeParentPhone(parent.phone) === phone;
+      phone != null && reliableParentPhoneKey(parent.phone) === phone;
     // A shared name is not enough to treat two parent records as the same person.
     return sameEmail || samePhone;
   });
+}
+
+function contactMatches(
+  slot: { email: string | null; phone: string | null },
+  parents: ParentImportParent[]
+) {
+  const email = normalizeParentEmail(slot.email);
+  const phone = reliableParentPhoneKey(slot.phone);
+
+  return {
+    emailMatches: email
+      ? parents.filter((parent) => normalizeParentEmail(parent.email) === email)
+      : [],
+    phoneMatches: phone
+      ? parents.filter((parent) => reliableParentPhoneKey(parent.phone) === phone)
+      : [],
+  };
+}
+
+function identityKindFor(emailMatches: ParentImportParent[], phoneMatches: ParentImportParent[]) {
+  if (emailMatches.length > 1) {
+    return "identity_conflict" as const;
+  }
+
+  if (emailMatches.length === 1) {
+    return "existing" as const;
+  }
+
+  if (phoneMatches.length > 0) {
+    return "possible_duplicate" as const;
+  }
+
+  return "new" as const;
 }
 
 function planSlot(
@@ -300,6 +338,10 @@ function planSlot(
       duplicateWarning: false,
       needsNameResolution: false,
       nameCandidates: [],
+      emailMatches: [],
+      phoneMatches: [],
+      identityKind: "new",
+      earlierRows: [],
     };
   }
 
@@ -337,6 +379,7 @@ function planSlot(
     Boolean(name) &&
     !MULTI_PARENT_SEPARATOR.test(name);
   const existingCandidates = contactReady ? parentCandidates(planned, parents) : [];
+  const matches = contactReady ? contactMatches(planned, parents) : { emailMatches: [], phoneMatches: [] };
 
   return {
     slot,
@@ -349,9 +392,13 @@ function planSlot(
     phone: planned.phone,
     relation,
     existingCandidates,
-    duplicateWarning: existingCandidates.length > 1,
+    duplicateWarning: existingCandidates.length > 1 || matches.emailMatches.length > 1,
     needsNameResolution,
     nameCandidates,
+    emailMatches: matches.emailMatches,
+    phoneMatches: matches.phoneMatches,
+    identityKind: identityKindFor(matches.emailMatches, matches.phoneMatches),
+    earlierRows: [],
   };
 }
 
@@ -429,6 +476,78 @@ export function planParentImportRows(
     };
   });
 
+  for (const row of planned) {
+    for (const slot of row.parents) {
+      if (slot.empty) {
+        continue;
+      }
+
+      const email = normalizeParentEmail(slot.email);
+      const phone = reliableParentPhoneKey(slot.phone);
+
+      for (const earlier of planned) {
+        if (earlier.rowNumber >= row.rowNumber) {
+          break;
+        }
+
+        for (const earlierSlot of earlier.parents) {
+          if (earlierSlot.empty) {
+            continue;
+          }
+
+          const sameEmail =
+            email != null && normalizeParentEmail(earlierSlot.email) === email;
+          const samePhone =
+            phone != null && reliableParentPhoneKey(earlierSlot.phone) === phone;
+
+          if (!sameEmail && !samePhone) {
+            continue;
+          }
+
+          slot.earlierRows.push({
+            rowNumber: earlier.rowNumber,
+            slot: earlierSlot.slot,
+            fullName: earlierSlot.fullName,
+            reason: sameEmail ? "email" : "phone",
+          });
+        }
+      }
+
+      if (slot.slot === 2 && !row.parents[0].empty) {
+        const other = row.parents[0];
+        const sameEmail =
+          email != null && normalizeParentEmail(other.email) === email;
+        const samePhone =
+          phone != null && reliableParentPhoneKey(other.phone) === phone;
+
+        if (sameEmail || samePhone) {
+          slot.earlierRows.push({
+            rowNumber: row.rowNumber,
+            slot: 1,
+            fullName: other.fullName,
+            reason: sameEmail ? "email" : "phone",
+          });
+        }
+      }
+
+      if (slot.earlierRows.some((item) => item.reason === "email")) {
+        row.conflicts.push(
+          `Parent ${slot.slot} repeats an email from an earlier row. Resolve the identity before import.`
+        );
+      } else if (slot.earlierRows.some((item) => item.reason === "phone")) {
+        row.conflicts.push(
+          `Parent ${slot.slot} repeats a phone from an earlier row. Confirm whether this is the same parent.`
+        );
+      }
+
+      if (slot.emailMatches.length > 1) {
+        row.conflicts.push(
+          `Parent ${slot.slot} matches more than one existing parent email. Choose the correct parent.`
+        );
+      }
+    }
+  }
+
   return {
     processedRows: planned.length,
     matchedChildren: planned.filter((row) => row.childStatus === "matched").length,
@@ -440,6 +559,7 @@ export function planParentImportRows(
           (slot) =>
             !slot.empty &&
             slot.existingCandidates.length === 0 &&
+            slot.earlierRows.length === 0 &&
             (!slot.invalid || slot.invalid === PARENT_NAME_CONFIRM_MESSAGE)
         ).length,
       0
@@ -473,6 +593,7 @@ export type ParentImportWrite =
       email: string | null;
       phone: string | null;
       relation: ParentRelation;
+      sharedContactConfirmed?: boolean;
     }
   | {
       kind: "link";
@@ -517,7 +638,7 @@ export function buildParentImportWrites(
       continue;
     }
 
-    if (unresolvedConflicts(row, resolution).length > 0) {
+    if (unresolvedConflicts(row, resolution, resolutions).length > 0) {
       return { ok: false, message: `Resolve the conflict on row ${row.rowNumber}.` };
     }
 
@@ -670,13 +791,35 @@ export function buildParentImportWrites(
         };
       }
 
+      if (slot.emailMatches.length > 0) {
+        return {
+          ok: false,
+          message: `Row ${row.rowNumber} matches an existing parent email. Use the existing parent or run preview again.`,
+        };
+      }
+
+      if (
+        activeEarlierMatches(slot, resolutions, "email").length > 0 &&
+        choice.action === "create"
+      ) {
+        return {
+          ok: false,
+          message: `Row ${row.rowNumber} repeats an earlier parent email. Use the parent from that row or skip.`,
+        };
+      }
+
+      const phoneMatched =
+        slot.phoneMatches.length > 0 || activeEarlierMatches(slot, resolutions, "phone").length > 0;
+
+      if (phoneMatched && choice.sharedContactConfirmed !== true) {
+        return {
+          ok: false,
+          message: `Row ${row.rowNumber} matches an existing parent phone. Confirm the identity before creating another parent.`,
+        };
+      }
+
       const email = normalizeParentEmail(slot.email);
-      const emailTaken =
-        email != null &&
-        (createdEmails.has(email) ||
-          slot.existingCandidates.some(
-            (parent) => normalizeParentEmail(parent.email) === email
-          ));
+      const emailTaken = email != null && createdEmails.has(email);
 
       if (emailTaken) {
         return {
@@ -704,6 +847,7 @@ export function buildParentImportWrites(
         email: slot.email,
         phone: slot.phone,
         relation: slot.relation,
+        sharedContactConfirmed: choice.sharedContactConfirmed === true,
       });
       createdSlots.set(`${row.rowNumber}:${slot.slot}`, { batchKey });
       batchLinks.add(`${memberId}:${batchKey}`);
@@ -716,9 +860,66 @@ export function buildParentImportWrites(
   return { ok: true, writes };
 }
 
+export function summarizeParentImportWrites(writes: ParentImportWrite[]) {
+  const seenParents = new Set<string>();
+  let reusedParents = 0;
+
+  for (const write of writes) {
+    const key =
+      write.kind === "create_and_link" || write.kind === "link_batch"
+        ? `batch:${write.batchKey}`
+        : write.kind === "link"
+          ? `id:${write.parentId}`
+          : null;
+
+    if (!key) {
+      continue;
+    }
+
+    if (seenParents.has(key)) {
+      reusedParents += 1;
+    } else {
+      seenParents.add(key);
+    }
+  }
+
+  return {
+    newParents: writes.filter((write) => write.kind === "create_and_link").length,
+    newLinks: writes.filter((write) => write.kind === "link" || write.kind === "link_batch" || write.kind === "create_and_link").length,
+    reusedParents,
+    skipped: writes.filter((write) => write.kind === "skip").length,
+  };
+}
+
+function slotSkipped(
+  resolutions: ParentImportResolution[],
+  rowNumber: number,
+  slot: 1 | 2
+) {
+  const resolution = resolutions.find((item) => item.rowNumber === rowNumber);
+
+  if (!resolution || resolution.skipRow) {
+    return Boolean(resolution?.skipRow);
+  }
+
+  const choice = slot === 2 ? resolution.parent2 : resolution.parent1;
+  return choice?.action === "skip";
+}
+
+function activeEarlierMatches(
+  slot: ParentSlotPlan,
+  resolutions: ParentImportResolution[],
+  reason: "email" | "phone"
+) {
+  return slot.earlierRows.filter(
+    (item) => item.reason === reason && !slotSkipped(resolutions, item.rowNumber, item.slot)
+  );
+}
+
 function unresolvedConflicts(
   row: ParentImportRowPlan,
-  resolution: ParentImportResolution | undefined
+  resolution: ParentImportResolution | undefined,
+  resolutions: ParentImportResolution[]
 ) {
   return row.conflicts.filter((conflict) => {
     if (conflict === "Child identification is missing.") {
@@ -733,6 +934,33 @@ function unresolvedConflicts(
       return !(
         resolution?.parent1?.action === "skip" || resolution?.parent2?.action === "skip"
       );
+    }
+
+    const parentMatch = /^Parent ([12]) /.exec(conflict);
+    if (parentMatch) {
+      const choice = parentMatch[1] === "2" ? resolution?.parent2 : resolution?.parent1;
+      if (conflict.includes("repeats an email")) {
+        const slotPlan = parentMatch[1] === "2" ? row.parents[1] : row.parents[0];
+        if (activeEarlierMatches(slotPlan, resolutions, "email").length === 0) {
+          return false;
+        }
+        return choice?.action !== "reuse" && choice?.action !== "skip" && choice?.action !== "link";
+      }
+      if (conflict.includes("repeats a phone")) {
+        const slotPlan = parentMatch[1] === "2" ? row.parents[1] : row.parents[0];
+        if (activeEarlierMatches(slotPlan, resolutions, "phone").length === 0) {
+          return false;
+        }
+        return (
+          choice?.action !== "reuse" &&
+          choice?.action !== "skip" &&
+          choice?.action !== "link" &&
+          !(choice?.action === "create" && choice.sharedContactConfirmed === true)
+        );
+      }
+      if (conflict.includes("more than one existing parent email")) {
+        return choice?.action !== "link" && choice?.action !== "skip";
+      }
     }
 
     return true;
@@ -752,6 +980,7 @@ function canonicalSlot(slot: ParentSlotResolution | undefined) {
     firstName: slot.firstName ?? null,
     lastName: slot.lastName ?? null,
     nameConfirmed: slot.nameConfirmed === true,
+    sharedContactConfirmed: slot.sharedContactConfirmed === true,
   };
 }
 

@@ -142,6 +142,51 @@ export function normalizeParentPhone(value: string | null | undefined) {
   return `${plus}${digits}`;
 }
 
+/**
+ * Comparison key only. The stored phone text is left unchanged.
+ * A key is returned only when the number is long enough to compare safely.
+ * Croatian national numbers and +385 / 00385 forms share one key.
+ */
+export function reliableParentPhoneKey(value: string | null | undefined) {
+  const raw = (value ?? "").trim();
+
+  if (!raw) {
+    return null;
+  }
+
+  let digits = raw.replace(/\D/g, "");
+
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  }
+
+  if (digits.length < 8 || digits.length > 15) {
+    return null;
+  }
+
+  if (digits.startsWith("385")) {
+    let national = digits.slice(3);
+
+    if (national.startsWith("0")) {
+      national = national.slice(1);
+    }
+
+    if (national.length >= 8 && national.length <= 9) {
+      return `385${national}`;
+    }
+  }
+
+  if (digits.startsWith("0") && digits.length >= 9 && digits.length <= 10) {
+    return `385${digits.slice(1)}`;
+  }
+
+  if (raw.startsWith("+") || raw.startsWith("00")) {
+    return digits;
+  }
+
+  return digits;
+}
+
 export function activeParentLimitReached(activeCount: number, limit = MAX_ACTIVE_PARENTS_PER_CHILD) {
   return activeCount >= limit;
 }

@@ -25,6 +25,7 @@ import {
 } from "./parent-input";
 import {
   probeParentCreateRpcLive,
+  probeParentImportDuplicateGuardLive,
   probeParentImportSchemaLive,
   probeParentsClubSchemaLive,
 } from "./parent-schema";
@@ -149,7 +150,9 @@ export async function getParentManagementStatus(): Promise<ParentManagementStatu
   const schemaReady = await probeParentsClubSchemaLive();
   const writesEnabled = readParentManagementWritesEnabled();
   const rpcReady = schemaReady ? await probeParentCreateRpcLive() : false;
-  const importReady = schemaReady ? await probeParentImportSchemaLive() : false;
+  const importReady = schemaReady
+    ? (await probeParentImportSchemaLive()) && (await probeParentImportDuplicateGuardLive())
+    : false;
 
   return {
     schemaReady,

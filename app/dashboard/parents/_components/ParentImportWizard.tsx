@@ -140,7 +140,7 @@ export function ParentImportWizard() {
     updateResolution(rowNumber, slot === 1 ? { parent1: { ...existing, ...patch } } : { parent2: { ...existing, ...patch } });
   }
 
-  function earlierParentChoices(rowNumber: number) {
+  function earlierParentChoices(rowNumber: number, slotNumber: 1 | 2) {
     if (!preview) {
       return [];
     }
@@ -148,7 +148,7 @@ export function ParentImportWizard() {
     const choices: Array<{ rowNumber: number; slot: 1 | 2; label: string }> = [];
 
     for (const row of preview.rows) {
-      if (row.rowNumber >= rowNumber) {
+      if (row.rowNumber > rowNumber) {
         break;
       }
 
@@ -159,6 +159,10 @@ export function ParentImportWizard() {
 
       for (const slot of row.parents) {
         if (slot.empty) {
+          continue;
+        }
+
+        if (row.rowNumber === rowNumber && (slotNumber !== 2 || slot.slot !== 1)) {
           continue;
         }
 
@@ -386,7 +390,6 @@ export function ParentImportWizard() {
             const resolution = resolutionFor(row.rowNumber);
             const childOptions =
               row.childCandidates.length > 0 ? row.childCandidates : clubChildren;
-            const reuseChoices = earlierParentChoices(row.rowNumber);
             return (
               <article key={row.rowNumber} className="rounded-2xl border border-panel p-4">
                 <p className="font-medium text-heading">
@@ -421,11 +424,34 @@ export function ParentImportWizard() {
                     return null;
                   }
                   const choice = slot.slot === 1 ? resolution.parent1 : resolution.parent2;
+                  const reuseChoices = earlierParentChoices(row.rowNumber, slot.slot);
                   return (
                     <div key={slot.slot} className="mt-3 space-y-2">
                       <p className="text-sm">
                         Parent {slot.slot}: {slot.fullName || "Incomplete"} {slot.invalid ? `— ${slot.invalid}` : ""}
                       </p>
+                      <p className="text-sm text-content-muted">
+                        {slot.identityKind === "existing"
+                          ? "Existing parent"
+                          : slot.identityKind === "possible_duplicate"
+                            ? "Possible duplicate"
+                            : slot.identityKind === "identity_conflict"
+                              ? "Identity conflict"
+                              : "New parent"}
+                        {slot.earlierRows.length > 0
+                          ? `. Parent from row ${slot.earlierRows[0]?.rowNumber}`
+                          : ""}
+                      </p>
+                      {slot.emailMatches.length > 0 ? (
+                        <p className="text-sm text-content-muted">
+                          Use existing parent: {slot.emailMatches.map((parent) => `${parent.firstName} ${parent.lastName}`).join(", ")}
+                        </p>
+                      ) : null}
+                      {slot.phoneMatches.length > 0 && slot.emailMatches.length === 0 ? (
+                        <p className="text-sm text-content-muted">
+                          Possible duplicate by phone: {slot.phoneMatches.map((parent) => `${parent.firstName} ${parent.lastName}`).join(", ")}. A shared family phone is not proof of the same person.
+                        </p>
+                      ) : null}
                       <p className="text-sm text-content-muted">
                         Original name: {slot.fullName || "Incomplete"}
                       </p>
@@ -529,7 +555,7 @@ export function ParentImportWizard() {
                         <option value="skip">Skip</option>
                         {slot.existingCandidates.map((parent) => (
                           <option key={parent.id} value={`link:${parent.id}`}>
-                            Select existing: {parent.firstName} {parent.lastName}
+                            Use existing parent: {parent.firstName} {parent.lastName}
                           </option>
                         ))}
                         {reuseChoices.map((item) => (
@@ -538,6 +564,21 @@ export function ParentImportWizard() {
                           </option>
                         ))}
                       </select>
+                      {choice?.action === "create" &&
+                      (slot.phoneMatches.length > 0 || slot.earlierRows.some((item) => item.reason === "phone")) ? (
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(choice.sharedContactConfirmed)}
+                            onChange={(event) =>
+                              updateParentChoice(row.rowNumber, slot.slot, {
+                                sharedContactConfirmed: event.target.checked,
+                              })
+                            }
+                          />
+                          Resolve identity: these are different people who share this phone
+                        </label>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -565,9 +606,9 @@ export function ParentImportWizard() {
                     setDryRun(result.message);
                     return;
                   }
-                  const writes = result.writes;
+                  const summary = result.summary;
                   setDryRun(
-                    `Dry run only. ${writes.filter((write) => write.kind !== "skip").length} writes would be saved.`
+                    `Dry run only. New parents: ${summary.newParents}. New links: ${summary.newLinks}. Reused parents: ${summary.reusedParents}. Nothing was saved.`
                   );
                 }).catch(() => {
                   setDryRun("Dry run failed. Nothing was saved.");
