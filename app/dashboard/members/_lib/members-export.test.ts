@@ -60,7 +60,7 @@ test("workbook keeps Croatian characters and the four default columns", async ()
     ["Full Name", "Email", "Phone", "Membership Status"]
   );
   assert.equal(sheet.getRow(2).getCell(1).value, "Ana Kovač");
-  assert.equal(String(sheet.getRow(2).getCell(3).value).replace(/^'/, ""), "+385 91 111 222");
+  assert.equal(sheet.getRow(2).getCell(3).value, "+385 91 111 222");
   assert.equal(sheet.getRow(2).getCell(4).value, "Active");
   assert.equal(sheet.getRow(3).getCell(1).value, "Šime Đurić");
   assert.equal(sheet.getRow(3).getCell(4).value, "Inactive");
@@ -75,7 +75,7 @@ test("workbook can export one column, all nine columns, and a custom order", asy
   const oneSheet = oneBook.getWorksheet("Members");
   assert.ok(oneSheet);
   assert.equal(oneSheet.getRow(1).getCell(1).value, "Member Code");
-  assert.equal(String(oneSheet.getRow(2).getCell(1).value).replace(/^'/, ""), "0014");
+  assert.equal(oneSheet.getRow(2).getCell(1).value, "0014");
   assert.equal(oneSheet.columnCount, 1);
 
   const all = await buildMembersExportWorkbook([fullRow], [...MEMBERS_PRINT_COLUMN_IDS]);
@@ -135,8 +135,8 @@ test("workbook stores phone and member code as text and blocks formula injection
   assert.equal(sheet.getRow(2).getCell(1).value, "'=1+1");
   assert.equal(sheet.getRow(2).getCell(2).numFmt, "@");
   assert.equal(sheet.getRow(2).getCell(3).numFmt, "@");
-  assert.equal(String(sheet.getRow(2).getCell(2).value).replace(/^'/, ""), "+38591111222");
-  assert.equal(String(sheet.getRow(2).getCell(3).value), "0014");
+  assert.equal(sheet.getRow(2).getCell(2).value, "+38591111222");
+  assert.equal(sheet.getRow(2).getCell(3).value, "0014");
   assert.equal(sanitizeMembersExportCell("=1+1"), "'=1+1");
 });
 

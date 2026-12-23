@@ -183,7 +183,11 @@ test("print document keeps Croatian characters, long values, header, and footer"
   assert.match(html, /lang="en"/);
   assert.equal(membersPrintCell(sample, "status"), "Active");
   assert.equal(membersPrintGenderLabel("ženski"), "Female");
+  assert.equal(membersPrintGenderLabel("ženska"), "Female");
+  assert.equal(membersPrintGenderLabel("zenska"), "Female");
   assert.equal(membersPrintGenderLabel("F"), "Female");
+  assert.equal(membersPrintGenderLabel("Ostalo"), "Other");
+  assert.equal(membersPrintGenderLabel("Muški"), "Male");
 });
 
 test("a failed preference write does not throw", () => {

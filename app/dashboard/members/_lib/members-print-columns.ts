@@ -8,6 +8,7 @@ import {
   membersExportMessages,
   type MembersExportLocale,
 } from "@/app/dashboard/members/_lib/members-export-i18n";
+import { mapGender } from "@/app/dashboard/members/import/_lib/gender";
 
 export const MEMBERS_PRINT_STORAGE_KEY = "abasa.members.print.columns.v1";
 export const MEMBERS_EXCEL_STORAGE_KEY = "abasa.members.excel.columns.v1";
@@ -140,36 +141,17 @@ export function membersPrintStatusLabel(
   return status === "Active" ? messages.statusActive : messages.statusInactive;
 }
 
-const FEMALE_GENDER = new Set([
-  "f",
-  "female",
-  "ž",
-  "z",
-  "ženski",
-  "zenski",
-  "žensko",
-  "zensko",
-]);
-
-const MALE_GENDER = new Set([
-  "m",
-  "male",
-  "muški",
-  "muski",
-  "muško",
-  "musko",
-]);
-
 export function membersPrintGenderLabel(
   value: string | null | undefined,
   locale?: MembersExportLocale | string | null
 ): string {
   const raw = value?.trim() ?? "";
   if (!raw) return "";
-  const key = raw.toLocaleLowerCase("hr");
+  const mapped = mapGender(raw);
   const messages = membersExportMessages(locale);
-  if (FEMALE_GENDER.has(key)) return messages.genderFemale;
-  if (MALE_GENDER.has(key)) return messages.genderMale;
+  if (mapped.preview === "Ženski") return messages.genderFemale;
+  if (mapped.preview === "Muški") return messages.genderMale;
+  if (mapped.preview === "Ostalo") return messages.genderOther;
   return raw;
 }
 

@@ -51,6 +51,7 @@ export type MembersExportMessages = {
   statusInactive: string;
   genderFemale: string;
   genderMale: string;
+  genderOther: string;
 };
 
 const EN: MembersExportMessages = {
@@ -100,6 +101,7 @@ const EN: MembersExportMessages = {
   statusInactive: "Inactive",
   genderFemale: "Female",
   genderMale: "Male",
+  genderOther: "Other",
 };
 
 const HR: MembersExportMessages = {
@@ -149,6 +151,7 @@ const HR: MembersExportMessages = {
   statusInactive: "Neaktivan",
   genderFemale: "Ženski",
   genderMale: "Muški",
+  genderOther: "Ostalo",
 };
 
 const CATALOG: Record<MembersExportLocale, MembersExportMessages> = {

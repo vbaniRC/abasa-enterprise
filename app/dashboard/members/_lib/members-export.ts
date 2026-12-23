@@ -114,7 +114,10 @@ function excelCellValue(
   column: MembersPrintColumnId,
   locale?: MembersExportLocale | string | null
 ): string {
-  return sanitizeMembersExportCell(membersPrintCell(row, column, locale));
+  const value = membersPrintCell(row, column, locale);
+  // Phone and member code stay exact text. The @ format already blocks formulas.
+  if (TEXT_COLUMNS.has(column)) return value;
+  return sanitizeMembersExportCell(value);
 }
 
 export async function buildMembersExportWorkbook(
