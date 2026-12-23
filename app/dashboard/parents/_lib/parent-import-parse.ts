@@ -286,11 +286,32 @@ export function parseParentImportMapping(value: unknown): ParentImportMapping | 
   return mapping;
 }
 
+function writtenFields(target: ParentImportTarget): string[] {
+  if (target === "skip" || target === "choose") {
+    return [];
+  }
+
+  if (target === "childSurnameFirstName") {
+    return ["childFullName", "childFirstName", "childLastName"];
+  }
+
+  if (target === "parent1FullName" || target === "parent1SurnameFirstName") {
+    return ["parent1FullName"];
+  }
+
+  if (target === "parent2FullName" || target === "parent2SurnameFirstName") {
+    return ["parent2FullName"];
+  }
+
+  return [target];
+}
+
 function mappingProblem(
   columns: ParentImportColumnInspection[],
   mapping: ParentImportMapping
 ): string | null {
-  const used = new Map<ParentImportTarget, string>();
+  const used = new Map<string, string>();
+  const targets = new Set<ParentImportTarget>();
 
   for (const column of columns) {
     const target = mapping[String(column.index)] ?? column.suggested;
@@ -303,27 +324,30 @@ function mappingProblem(
       continue;
     }
 
-    const previous = used.get(target);
-    if (previous) {
-      return `${column.header} and ${previous} cannot both map to the same field.`;
+    for (const field of writtenFields(target)) {
+      const previous = used.get(field);
+      if (previous) {
+        return `${column.header} and ${previous} cannot both map to the same field.`;
+      }
+      used.set(field, column.header);
     }
 
-    used.set(target, column.header);
+    targets.add(target);
   }
 
   const hasChild =
-    used.has("childSurnameFirstName") ||
-    used.has("childFullName") ||
-    (used.has("childFirstName") && used.has("childLastName")) ||
-    used.has("childExternalCode") ||
-    used.has("childOib");
+    targets.has("childSurnameFirstName") ||
+    targets.has("childFullName") ||
+    (targets.has("childFirstName") && targets.has("childLastName")) ||
+    targets.has("childExternalCode") ||
+    targets.has("childOib");
   const hasParent =
-    used.has("parent1FullName") ||
-    used.has("parent1SurnameFirstName") ||
-    used.has("parent1Email") ||
-    used.has("parent1Phone") ||
-    used.has("parent2FullName") ||
-    used.has("parent2SurnameFirstName");
+    targets.has("parent1FullName") ||
+    targets.has("parent1SurnameFirstName") ||
+    targets.has("parent1Email") ||
+    targets.has("parent1Phone") ||
+    targets.has("parent2FullName") ||
+    targets.has("parent2SurnameFirstName");
 
   if (!hasChild || !hasParent) {
     return "The sheet needs a child name or code column and a parent name or contact column.";

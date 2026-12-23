@@ -343,6 +343,22 @@ async function main() {
     assert.equal(preview.rows[0]?.parents[0].invalid, null);
   });
 
+  await pass("two parent name mappings cannot overwrite each other", async () => {
+    const buffer = await workbookBuffer(
+      ["Šifra", "Ime i prezime roditelja", "Parent 1 Full Name"],
+      [["1001", "Horvat Iva", ""]]
+    );
+    const parsed = await parseParentImportWorkbook(buffer, {
+      "1": "childExternalCode",
+      "2": "parent1SurnameFirstName",
+      "3": "parent1FullName",
+    });
+    assert.equal(parsed.ok, false);
+    if (parsed.ok === false) {
+      assert.match(parsed.message, /cannot both map to the same field/);
+    }
+  });
+
   await pass("combined parent names are not imported as one person", () => {
     const preview = planParentImportRows(
       [mappedRow({ parent1FullName: "Kovač Petra i Kovač Ivan" })],
