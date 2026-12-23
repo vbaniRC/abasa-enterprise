@@ -128,12 +128,17 @@ begin
     select 1 from pg_trigger
     where tgname = 'trg_members_parents_same_club'
       and not tgisinternal
+  ) or not exists (
+    select 1 from pg_trigger
+    where tgname = 'trg_members_parents_keys_immutable'
+      and not tgisinternal
   ) then
     raise exception 'STRUCTURE_FAIL: required triggers missing';
   end if;
 
   if to_regprocedure('public.max_active_parents_for_club(uuid)') is null
      or to_regprocedure('public.enforce_members_parents_active_limit()') is null
+     or to_regprocedure('public.enforce_members_parents_keys_immutable()') is null
      or to_regprocedure('public.touch_parents_updated_at()') is null
      or to_regprocedure('public.create_parent_contact_and_link(uuid,bigint,text,text,text,text,text)') is null
      or to_regprocedure('public.apply_parent_import_batch(uuid,text,uuid,jsonb)') is null then
@@ -187,11 +192,13 @@ begin
 
   if has_function_privilege('anon', 'public.max_active_parents_for_club(uuid)', 'execute')
      or has_function_privilege('anon', 'public.enforce_members_parents_active_limit()', 'execute')
+     or has_function_privilege('anon', 'public.enforce_members_parents_keys_immutable()', 'execute')
      or has_function_privilege('anon', 'public.touch_parents_updated_at()', 'execute')
      or has_function_privilege('anon', 'public.create_parent_contact_and_link(uuid,bigint,text,text,text,text,text)', 'execute')
      or has_function_privilege('anon', 'public.apply_parent_import_batch(uuid,text,uuid,jsonb)', 'execute')
      or has_function_privilege('authenticated', 'public.max_active_parents_for_club(uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.enforce_members_parents_active_limit()', 'execute')
+     or has_function_privilege('authenticated', 'public.enforce_members_parents_keys_immutable()', 'execute')
      or has_function_privilege('authenticated', 'public.touch_parents_updated_at()', 'execute')
      or has_function_privilege('authenticated', 'public.create_parent_contact_and_link(uuid,bigint,text,text,text,text,text)', 'execute')
      or has_function_privilege('authenticated', 'public.apply_parent_import_batch(uuid,text,uuid,jsonb)', 'execute') then

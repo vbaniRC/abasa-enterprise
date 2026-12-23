@@ -219,6 +219,28 @@ create trigger trg_members_parents_active_limit
   for each row
   execute function public.enforce_members_parents_active_limit();
 
+create or replace function public.enforce_members_parents_keys_immutable()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if new.member_id is distinct from old.member_id
+     or new.parent_id is distinct from old.parent_id then
+    raise exception 'parent relationship keys cannot be changed'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end
+$function$;
+
+drop trigger if exists trg_members_parents_keys_immutable on public.members_parents;
+create trigger trg_members_parents_keys_immutable
+  before update of member_id, parent_id on public.members_parents
+  for each row
+  execute function public.enforce_members_parents_keys_immutable();
+
 create or replace function public.touch_parents_updated_at()
 returns trigger
 language plpgsql
@@ -512,6 +534,7 @@ grant select, insert, update, delete on table public.parent_import_batches to se
 
 revoke all on function public.max_active_parents_for_club(uuid) from public, anon, authenticated;
 revoke all on function public.enforce_members_parents_active_limit() from public, anon, authenticated;
+revoke all on function public.enforce_members_parents_keys_immutable() from public, anon, authenticated;
 revoke all on function public.touch_parents_updated_at() from public, anon, authenticated;
 revoke all on function public.create_parent_contact_and_link(uuid, bigint, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.apply_parent_import_batch(uuid, text, uuid, jsonb) from public, anon, authenticated;
@@ -545,8 +568,10 @@ commit;
 -- drop function if exists public.apply_parent_import_batch(uuid, text, uuid, jsonb);
 -- drop function if exists public.create_parent_contact_and_link(uuid, bigint, text, text, text, text, text);
 -- drop trigger if exists trg_members_parents_active_limit on public.members_parents;
+-- drop trigger if exists trg_members_parents_keys_immutable on public.members_parents;
 -- drop trigger if exists trg_parents_updated_at on public.parents;
 -- drop function if exists public.enforce_members_parents_active_limit();
+-- drop function if exists public.enforce_members_parents_keys_immutable();
 -- drop function if exists public.touch_parents_updated_at();
 -- drop function if exists public.max_active_parents_for_club(uuid);
 -- drop table if exists public.parent_import_batches;

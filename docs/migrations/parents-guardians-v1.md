@@ -12,6 +12,7 @@ Migration: `supabase/migrations/20261223110000_parents_guardians_v1.sql`
 - `parent_relationship_audit`
 - `parent_import_batches` with a club-scoped idempotency key
 - trigger that enforces the configurable active-parent limit
+- trigger that rejects a real change of `members_parents.member_id` or `members_parents.parent_id`
 - `create_parent_contact_and_link` for one transactional create and link
 
 Version 1.0 does not write `identity_id` and does not merge parents across clubs.
@@ -27,7 +28,7 @@ Version 1.0 does not write `identity_id` and does not merge parents across clubs
 
 Use the commented rollback statements at the end of the migration file. Do not run them from CI or Vercel.
 
-The rollback drops `apply_parent_import_batch` before `create_parent_contact_and_link`, then removes the new triggers, helper functions, tables, and added columns. It does not delete existing members, parent contacts, or `members_parents` links.
+The rollback drops `apply_parent_import_batch` before `create_parent_contact_and_link`, then removes the new triggers, including `trg_members_parents_keys_immutable`, helper functions, tables, and added columns. It does not delete existing members, parent contacts, or `members_parents` links.
 
 After real parent writes, rollback can lose data stored in the new tables and columns. That rollback requires a separate owner approval and a data review.
 

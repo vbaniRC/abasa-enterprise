@@ -19,13 +19,18 @@ begin
      or to_regprocedure('public.create_parent_contact_and_link(uuid,bigint,text,text,text,text,text)') is not null
      or to_regprocedure('public.max_active_parents_for_club(uuid)') is not null
      or to_regprocedure('public.enforce_members_parents_active_limit()') is not null
+     or to_regprocedure('public.enforce_members_parents_keys_immutable()') is not null
      or to_regprocedure('public.touch_parents_updated_at()') is not null then
     raise exception 'ROLLBACK_FAIL: guardians functions remain';
   end if;
 
   if exists (
     select 1 from pg_trigger
-    where tgname in ('trg_members_parents_active_limit', 'trg_parents_updated_at')
+    where tgname in (
+      'trg_members_parents_active_limit',
+      'trg_members_parents_keys_immutable',
+      'trg_parents_updated_at'
+    )
       and not tgisinternal
   ) then
     raise exception 'ROLLBACK_FAIL: guardians triggers remain';

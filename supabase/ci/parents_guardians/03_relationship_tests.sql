@@ -183,6 +183,76 @@ begin
     raise exception 'RELATIONSHIP_FAIL: unexpected cross-club create-and-link error % / %', err_state, err_msg;
   end if;
 
+  update public.members_parents
+  set relation = 'guardian'
+  where member_id = child_a and parent_id = parent_one;
+
+  if not exists (
+    select 1
+    from public.members_parents
+    where member_id = child_a
+      and parent_id = parent_one
+      and relation = 'guardian'
+  ) then
+    raise exception 'RELATIONSHIP_FAIL: relation update was not allowed';
+  end if;
+
+  update public.members_parents
+  set member_id = child_a, parent_id = parent_one
+  where member_id = child_a and parent_id = parent_one;
+
+  denied := false;
+  err_msg := null;
+  err_state := null;
+  begin
+    update public.members_parents
+    set member_id = child_a2
+    where member_id = child_a and parent_id = parent_one;
+  exception when others then
+    get stacked diagnostics
+      err_msg = MESSAGE_TEXT,
+      err_state = RETURNED_SQLSTATE;
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'RELATIONSHIP_FAIL: member_id update was allowed';
+  end if;
+  if err_msg is distinct from 'parent relationship keys cannot be changed'
+     or err_state is distinct from '23514' then
+    raise exception 'RELATIONSHIP_FAIL: unexpected member_id update error % / %', err_state, err_msg;
+  end if;
+
+  denied := false;
+  err_msg := null;
+  err_state := null;
+  begin
+    update public.members_parents
+    set parent_id = parent_two
+    where member_id = child_a and parent_id = parent_one;
+  exception when others then
+    get stacked diagnostics
+      err_msg = MESSAGE_TEXT,
+      err_state = RETURNED_SQLSTATE;
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'RELATIONSHIP_FAIL: parent_id update was allowed';
+  end if;
+  if err_msg is distinct from 'parent relationship keys cannot be changed'
+     or err_state is distinct from '23514' then
+    raise exception 'RELATIONSHIP_FAIL: unexpected parent_id update error % / %', err_state, err_msg;
+  end if;
+
+  if not exists (
+    select 1
+    from public.members_parents
+    where member_id = child_a
+      and parent_id = parent_one
+      and relation = 'guardian'
+  ) then
+    raise exception 'RELATIONSHIP_FAIL: rejected key update changed the original relationship';
+  end if;
+
   raise notice 'RELATIONSHIP_OK';
 end
 $$;
