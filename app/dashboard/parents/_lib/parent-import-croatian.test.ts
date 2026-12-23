@@ -253,6 +253,7 @@ async function main() {
   await pass("parents are not joined by name alone", () => {
     const preview = planParentImportRows([mappedRow()], children, parents);
     assert.equal(preview.rows[0]?.parents[0].existingCandidates.length, 0);
+    assert.equal(preview.rows[0]?.parents[0].needsNameResolution, true);
     assert.equal(preview.newParentCandidates, 1);
   });
 
@@ -308,7 +309,11 @@ async function main() {
     );
     const planned = buildParentImportWrites(
       preview,
-      [{ rowNumber: 2, memberId: 1, parent1: { action: "create" } }],
+      [{
+        rowNumber: 2,
+        memberId: 1,
+        parent1: { action: "create", firstName: "Nova", lastName: "Horvat", nameConfirmed: true },
+      }],
       [
         { memberId: 1, parentId: 10 },
         { memberId: 1, parentId: 11 },
@@ -338,9 +343,29 @@ async function main() {
 
   await pass("club parent names stay surname first", () => {
     const preview = planParentImportRows([mappedRow()], children, parents);
-    assert.equal(preview.rows[0]?.parents[0].firstName, "Iva");
-    assert.equal(preview.rows[0]?.parents[0].lastName, "Horvat");
-    assert.equal(preview.rows[0]?.parents[0].invalid, null);
+    const slot = preview.rows[0]?.parents[0];
+    assert.equal(slot?.fullName, "Horvat Iva");
+    assert.equal(slot?.needsNameResolution, true);
+    assert.equal(slot?.firstName, null);
+    assert.equal(slot?.lastName, null);
+    assert.equal(slot?.nameCandidates[0]?.order, "surname-first");
+    assert.equal(slot?.nameCandidates[0]?.firstName, "Iva");
+    assert.equal(slot?.nameCandidates[0]?.lastName, "Horvat");
+
+    const planned = buildParentImportWrites(
+      preview,
+      [{
+        rowNumber: 2,
+        memberId: 1,
+        parent1: { action: "create", firstName: "Iva", lastName: "Horvat", nameConfirmed: true },
+      }],
+      []
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok && planned.writes[0]?.kind === "create_and_link") {
+      assert.equal(planned.writes[0].firstName, "Iva");
+      assert.equal(planned.writes[0].lastName, "Horvat");
+    }
   });
 
   await pass("two parent name mappings cannot overwrite each other", async () => {

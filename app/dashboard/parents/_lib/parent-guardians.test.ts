@@ -193,7 +193,7 @@ async function main() {
           rowNumber: 2,
           memberId: 1,
           parent1: { action: "link", parentId: 10 },
-          parent2: { action: "create" },
+          parent2: { action: "create", firstName: "Ivan", lastName: "Horvat", nameConfirmed: true },
         },
       ],
       []
@@ -244,7 +244,7 @@ async function main() {
     const planned = buildParentImportWrites(
       preview,
       [
-        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 }, parent2: { action: "create" } },
+        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 }, parent2: { action: "create", firstName: "Ivan", lastName: "Horvat", nameConfirmed: true } },
         { rowNumber: 3, memberId: 2, parent1: { action: "link", parentId: 10 } },
       ],
       []
@@ -264,7 +264,7 @@ async function main() {
         {
           rowNumber: 2,
           memberId: 1,
-          parent1: { action: "create" },
+          parent1: { action: "create", firstName: "Ana", lastName: "Horvat", nameConfirmed: true },
           parent2: { action: "skip" },
         },
       ],
@@ -296,7 +296,7 @@ async function main() {
           rowNumber: 2,
           memberId: 1,
           parent1: { action: "link", parentId: 10 },
-          parent2: { action: "create" },
+          parent2: { action: "create", firstName: "Ivan", lastName: "Horvat", nameConfirmed: true },
         },
       ],
       [],
@@ -354,7 +354,7 @@ async function main() {
     const planned = buildParentImportWrites(
       preview,
       [
-        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
+        { rowNumber: 2, memberId: 1, parent1: { action: "create", firstName: "Maja", lastName: "Novak", nameConfirmed: true } },
         {
           rowNumber: 3,
           memberId: 2,
@@ -398,8 +398,8 @@ async function main() {
     const planned = buildParentImportWrites(
       preview,
       [
-        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
-        { rowNumber: 3, memberId: 2, parent1: { action: "create" } },
+        { rowNumber: 2, memberId: 1, parent1: { action: "create", firstName: "Maja", lastName: "Novak", nameConfirmed: true } },
+        { rowNumber: 3, memberId: 2, parent1: { action: "create", firstName: "Maja", lastName: "Novak", nameConfirmed: true } },
       ],
       []
     );
@@ -419,7 +419,7 @@ async function main() {
           rowNumber: 2,
           memberId: 1,
           parent1: { action: "link", parentId: 10 },
-          parent2: { action: "create" },
+          parent2: { action: "create", firstName: "Ivan", lastName: "Horvat", nameConfirmed: true },
         },
       ],
       []
@@ -519,7 +519,7 @@ async function main() {
     const planned = buildParentImportWrites(
       preview,
       [
-        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
+        { rowNumber: 2, memberId: 1, parent1: { action: "create", firstName: "Maja", lastName: "Novak", nameConfirmed: true } },
         {
           rowNumber: 3,
           memberId: 1,
