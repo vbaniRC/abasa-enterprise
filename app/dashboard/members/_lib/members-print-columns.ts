@@ -1,10 +1,16 @@
 /**
- * Members PDF Print 2.0 column catalog.
+ * Shared Members PDF and Excel column registry.
  * Only fields that exist on the members record and are already visible to a
- * club manager. OIB is excluded because it has no separate print permission.
+ * club manager. OIB is excluded because it has no separate export permission.
  */
 
+import {
+  membersExportMessages,
+  type MembersExportLocale,
+} from "@/app/dashboard/members/_lib/members-export-i18n";
+
 export const MEMBERS_PRINT_STORAGE_KEY = "abasa.members.print.columns.v1";
+export const MEMBERS_EXCEL_STORAGE_KEY = "abasa.members.excel.columns.v1";
 
 export const MEMBERS_PRINT_COLUMN_IDS = [
   "name",
@@ -24,18 +30,6 @@ export type MembersPrintColumn = {
   id: MembersPrintColumnId;
   label: string;
 };
-
-export const MEMBERS_PRINT_COLUMNS: readonly MembersPrintColumn[] = [
-  { id: "name", label: "Ime i prezime" },
-  { id: "email", label: "E-mail" },
-  { id: "phone", label: "Telefon" },
-  { id: "status", label: "Status članstva" },
-  { id: "joined", label: "Datum učlanjenja" },
-  { id: "code", label: "Šifra člana" },
-  { id: "birthdate", label: "Datum rođenja" },
-  { id: "gender", label: "Spol" },
-  { id: "address", label: "Adresa" },
-];
 
 export const MEMBERS_PRINT_DEFAULT_COLUMNS: readonly MembersPrintColumnId[] = [
   "name",
@@ -61,18 +55,24 @@ export type MembersPrintRow = {
   address: string;
 };
 
-const COLUMN_LABELS = new Map(
-  MEMBERS_PRINT_COLUMNS.map((column) => [column.id, column.label])
-);
-
 export function isMembersPrintColumnId(
   value: string
 ): value is MembersPrintColumnId {
   return (MEMBERS_PRINT_COLUMN_IDS as readonly string[]).includes(value);
 }
 
-export function membersPrintColumnLabel(id: MembersPrintColumnId): string {
-  return COLUMN_LABELS.get(id) ?? id;
+export function membersExportColumns(
+  locale?: MembersExportLocale | string | null
+): readonly MembersPrintColumn[] {
+  const labels = membersExportMessages(locale).columns;
+  return MEMBERS_PRINT_COLUMN_IDS.map((id) => ({ id, label: labels[id] }));
+}
+
+export function membersPrintColumnLabel(
+  id: MembersPrintColumnId,
+  locale?: MembersExportLocale | string | null
+): string {
+  return membersExportMessages(locale).columns[id] ?? id;
 }
 
 export function defaultMembersPrintPreference(): MembersPrintPreference {
@@ -108,6 +108,18 @@ export function parseMembersPrintColumns(
   return parsed.length > 0 ? parsed : [...MEMBERS_PRINT_DEFAULT_COLUMNS];
 }
 
+/**
+ * Excel export columns. An explicit empty selection stays empty so the
+ * dialog and server action can reject it. Omitted columns keep the previous
+ * four-column workbook.
+ */
+export function parseMembersExportColumns(
+  values: readonly string[] | null | undefined
+): MembersPrintColumnId[] {
+  if (values == null) return [...MEMBERS_PRINT_DEFAULT_COLUMNS];
+  return uniqueAllowedColumns(values);
+}
+
 export function serializeMembersPrintColumns(
   columns: readonly string[]
 ): string {
@@ -121,9 +133,44 @@ export function membersPrintUsesLandscape(
 }
 
 export function membersPrintStatusLabel(
-  status: "Active" | "Inactive"
+  status: "Active" | "Inactive",
+  locale?: MembersExportLocale | string | null
 ): string {
-  return status === "Active" ? "Aktivan" : "Neaktivan";
+  const messages = membersExportMessages(locale);
+  return status === "Active" ? messages.statusActive : messages.statusInactive;
+}
+
+const FEMALE_GENDER = new Set([
+  "f",
+  "female",
+  "ž",
+  "z",
+  "ženski",
+  "zenski",
+  "žensko",
+  "zensko",
+]);
+
+const MALE_GENDER = new Set([
+  "m",
+  "male",
+  "muški",
+  "muski",
+  "muško",
+  "musko",
+]);
+
+export function membersPrintGenderLabel(
+  value: string | null | undefined,
+  locale?: MembersExportLocale | string | null
+): string {
+  const raw = value?.trim() ?? "";
+  if (!raw) return "";
+  const key = raw.toLocaleLowerCase("hr");
+  const messages = membersExportMessages(locale);
+  if (FEMALE_GENDER.has(key)) return messages.genderFemale;
+  if (MALE_GENDER.has(key)) return messages.genderMale;
+  return raw;
 }
 
 export function membersPrintDateLabel(
@@ -131,15 +178,16 @@ export function membersPrintDateLabel(
 ): string {
   const date = value?.trim().slice(0, 10) ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
-  const [year, month, day] = date.split("-");
-  return `${day}.${month}.${year}.`;
+  return date;
 }
 
 export function membersPrintCell(
   row: MembersPrintRow,
-  column: MembersPrintColumnId
+  column: MembersPrintColumnId,
+  locale?: MembersExportLocale | string | null
 ): string {
-  if (column === "status") return membersPrintStatusLabel(row.status);
+  if (column === "status") return membersPrintStatusLabel(row.status, locale);
+  if (column === "gender") return membersPrintGenderLabel(row.gender, locale);
   if (column === "joined") return membersPrintDateLabel(row.joined);
   if (column === "birthdate") return membersPrintDateLabel(row.birthdate);
   return row[column] ?? "";
@@ -189,12 +237,13 @@ export function normalizeMembersPrintPreference(
   };
 }
 
-export function readMembersPrintPreference(
-  storage: Pick<Storage, "getItem"> | null | undefined
+export function readMembersColumnPreference(
+  storage: Pick<Storage, "getItem"> | null | undefined,
+  storageKey: string
 ): MembersPrintPreference {
   if (!storage) return defaultMembersPrintPreference();
   try {
-    const raw = storage.getItem(MEMBERS_PRINT_STORAGE_KEY);
+    const raw = storage.getItem(storageKey);
     if (!raw) return defaultMembersPrintPreference();
     return normalizeMembersPrintPreference(JSON.parse(raw));
   } catch {
@@ -202,23 +251,50 @@ export function readMembersPrintPreference(
   }
 }
 
-export function writeMembersPrintPreference(
+export function writeMembersColumnPreference(
   storage: Pick<Storage, "setItem"> | null | undefined,
+  storageKey: string,
   preference: MembersPrintPreference
 ): void {
   if (!storage) return;
   try {
     const normalized = normalizeMembersPrintPreference(preference);
     storage.setItem(
-      MEMBERS_PRINT_STORAGE_KEY,
+      storageKey,
       JSON.stringify({
         order: normalized.order,
         selected: normalized.selected,
       })
     );
   } catch {
-    // A blocked or full store must not stop the print flow.
+    // A blocked or full store must not stop the export flow.
   }
+}
+
+export function readMembersPrintPreference(
+  storage: Pick<Storage, "getItem"> | null | undefined
+): MembersPrintPreference {
+  return readMembersColumnPreference(storage, MEMBERS_PRINT_STORAGE_KEY);
+}
+
+export function writeMembersPrintPreference(
+  storage: Pick<Storage, "setItem"> | null | undefined,
+  preference: MembersPrintPreference
+): void {
+  writeMembersColumnPreference(storage, MEMBERS_PRINT_STORAGE_KEY, preference);
+}
+
+export function readMembersExcelPreference(
+  storage: Pick<Storage, "getItem"> | null | undefined
+): MembersPrintPreference {
+  return readMembersColumnPreference(storage, MEMBERS_EXCEL_STORAGE_KEY);
+}
+
+export function writeMembersExcelPreference(
+  storage: Pick<Storage, "setItem"> | null | undefined,
+  preference: MembersPrintPreference
+): void {
+  writeMembersColumnPreference(storage, MEMBERS_EXCEL_STORAGE_KEY, preference);
 }
 
 export function browserMembersPrintStorage(): Pick<
@@ -230,36 +306,4 @@ export function browserMembersPrintStorage(): Pick<
   } catch {
     return null;
   }
-}
-
-export type MembersAutoPrintPlan = {
-  pending: boolean;
-  replacePath: string | null;
-  schedule: boolean;
-};
-
-export function planMembersAutoPrint(input: {
-  autoPrint: boolean;
-  href: string;
-  pending: boolean;
-}): MembersAutoPrintPlan {
-  if (!input.autoPrint) {
-    return { pending: input.pending, replacePath: null, schedule: false };
-  }
-
-  const url = new URL(input.href, "https://abasa.local");
-  if (url.searchParams.get("print") === "1") {
-    url.searchParams.delete("print");
-    return {
-      pending: true,
-      replacePath: `${url.pathname}${url.search}${url.hash}`,
-      schedule: true,
-    };
-  }
-
-  return {
-    pending: input.pending,
-    replacePath: null,
-    schedule: input.pending,
-  };
 }

@@ -36,13 +36,13 @@ function printHref(
   if (filters.program) query.set("program", filters.program);
   if (filters.group) query.set("group", filters.group);
   query.set("columns", serializeMembersPrintColumns(columns));
-  query.set("print", "1");
   return `/dashboard/members/print?${query.toString()}`;
 }
 
 export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
   const [open, setOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -69,7 +69,7 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
     };
   }, [open]);
 
-  async function exportExcel() {
+  async function exportExcel(columns: MembersPrintColumnId[]) {
     setBusy(true);
     setError(null);
     try {
@@ -81,7 +81,7 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
         program: filters.program,
         group: filters.group,
       };
-      const result = await exportMembersWorkbook(query);
+      const result = await exportMembersWorkbook(query, columns);
       const binary = atob(result.base64);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) {
@@ -161,7 +161,8 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
               disabled={busy}
               className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading disabled:opacity-60"
               onClick={() => {
-                void exportExcel();
+                setOpen(false);
+                setExcelOpen(true);
               }}
             >
               {busy ? "Exporting…" : "Export Members to Excel"}
@@ -178,10 +179,22 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
 
       {printOpen ? (
         <MembersPrintDialog
+          kind="pdf"
           onCancel={() => setPrintOpen(false)}
-          onPrint={(columns) => {
+          onConfirm={(columns) => {
             setPrintOpen(false);
             window.location.assign(printHref(filters, columns));
+          }}
+        />
+      ) : null}
+
+      {excelOpen ? (
+        <MembersPrintDialog
+          kind="excel"
+          onCancel={() => setExcelOpen(false)}
+          onConfirm={(columns) => {
+            setExcelOpen(false);
+            void exportExcel(columns);
           }}
         />
       ) : null}

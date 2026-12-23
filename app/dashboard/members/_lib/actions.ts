@@ -23,6 +23,7 @@ import {
   membersPrintProgramLabel,
   type MembersPrintRow,
 } from "@/app/dashboard/members/_lib/members-export";
+import { parseMembersExportColumns } from "@/app/dashboard/members/_lib/members-print-columns";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -503,12 +504,19 @@ export async function listMembersForExport(
   };
 }
 
-export async function exportMembersWorkbook(query: MembersQuery): Promise<{
+export async function exportMembersWorkbook(
+  query: MembersQuery,
+  columns?: readonly string[]
+): Promise<{
   filename: string;
   base64: string;
 }> {
+  const selected = parseMembersExportColumns(columns);
+  if (selected.length === 0) {
+    throw new Error("Select at least one column.");
+  }
   const payload = await listMembersForExport(query);
-  const bytes = await buildMembersExportWorkbook(payload.rows);
+  const bytes = await buildMembersExportWorkbook(payload.rows, selected);
   return {
     filename: membersExportFilename(payload.exportedOn),
     base64: Buffer.from(bytes).toString("base64"),
