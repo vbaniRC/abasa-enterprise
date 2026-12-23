@@ -391,6 +391,140 @@ async function main() {
     assert.doesNotMatch(dryBody, /\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
   });
 
+  await pass("same-row shared phone needs identity confirmation before both parents are created", () => {
+    const preview = planParentImportRows(
+      [
+        mappedRow({
+          parent1FullName: "Horvat Iva",
+          parent1Phone: "0914444444",
+          parent2FullName: "Horvat Marko",
+          parent2Phone: "0914444444",
+          parent2Relationship: "Father",
+        }),
+      ],
+      children,
+      []
+    );
+    assert.match(preview.rows[0]?.conflicts.join(" ") ?? "", /repeats a phone/);
+    const blocked = buildParentImportWrites(
+      preview,
+      [{
+        rowNumber: 2,
+        memberId: 1,
+        parent1: { action: "create", firstName: "Iva", lastName: "Horvat", nameConfirmed: true },
+        parent2: { action: "create", firstName: "Marko", lastName: "Horvat", nameConfirmed: true },
+      }],
+      []
+    );
+    assert.equal(blocked.ok, false);
+    const separate = buildParentImportWrites(
+      preview,
+      [{
+        rowNumber: 2,
+        memberId: 1,
+        parent1: { action: "create", firstName: "Iva", lastName: "Horvat", nameConfirmed: true },
+        parent2: {
+          action: "create",
+          firstName: "Marko",
+          lastName: "Horvat",
+          nameConfirmed: true,
+          sharedContactConfirmed: true,
+        },
+      }],
+      []
+    );
+    assert.equal(separate.ok, true);
+  });
+
+  await pass("a skipped earlier email does not block a later create", () => {
+    const preview = planParentImportRows(
+      [
+        mappedRow({ rowNumber: 2, parent1Email: "later-create@example.com" }),
+        mappedRow({
+          rowNumber: 3,
+          childExternalCode: "1002",
+          childFirstName: "Ivan",
+          childLastName: "Kovač",
+          parent1Email: "later-create@example.com",
+        }),
+      ],
+      children,
+      []
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, skipRow: true },
+        { rowNumber: 3, memberId: 2, parent1: confirmedName },
+      ],
+      []
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok) {
+      assert.equal(planned.writes.some((write) => write.kind === "create_and_link"), true);
+    }
+  });
+
+  await pass("Croatian trunk zero after the country code matches the national mobile", () => {
+    assert.equal(
+      reliableParentPhoneKey("+385 091 111 1111"),
+      reliableParentPhoneKey("091 111 1111")
+    );
+    assert.equal(
+      reliableParentPhoneKey("00385 091 111 1111"),
+      reliableParentPhoneKey("+385 91 111 1111")
+    );
+    const migration = readFileSync(
+      resolve("supabase/migrations/20261223160000_parents_import_duplicate_guard_v1.sql"),
+      "utf8"
+    );
+    assert.match(migration, /national like '0%'/);
+  });
+
+  await pass("confirm stays closed until the duplicate-guard function is present", () => {
+    const actions = readFileSync(resolve("app/dashboard/parents/_lib/parent-import-actions.ts"), "utf8");
+    const schema = readFileSync(resolve("app/dashboard/parents/_lib/parent-schema.ts"), "utf8");
+    const confirmStart = actions.indexOf("export async function confirmParentImport");
+    const confirmBody = actions.slice(confirmStart);
+    assert.match(schema, /parent_import_phone_key/);
+    assert.match(confirmBody, /probeParentImportDuplicateGuardLive/);
+    assert.ok(
+      confirmBody.indexOf("probeParentImportDuplicateGuardLive") <
+        confirmBody.indexOf("apply_parent_import_batch")
+    );
+  });
+
+  await pass("dry run counts a parent reused after an earlier club link", () => {
+    const preview = planParentImportRows(
+      [
+        mappedRow({ rowNumber: 2, parent1Email: "iva@example.com" }),
+        mappedRow({
+          rowNumber: 3,
+          childExternalCode: "1002",
+          childFirstName: "Ivan",
+          childLastName: "Kovač",
+          parent1Email: "iva@example.com",
+        }),
+      ],
+      children,
+      [parents[0]!]
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 } },
+        { rowNumber: 3, memberId: 2, parent1: { action: "reuse", fromRow: 2, fromSlot: 1 } },
+      ],
+      []
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok) {
+      assert.equal(planned.writes[0]?.kind, "link");
+      assert.equal(planned.writes[1]?.kind, "link");
+      assert.equal(summarizeParentImportWrites(planned.writes).reusedParents, 1);
+    }
+  });
+
   await pass("PR 82 mapping and PR 83 name confirmation stay in place", () => {
     const croatian = readFileSync(
       resolve("app/dashboard/parents/_lib/parent-import-croatian.test.ts"),

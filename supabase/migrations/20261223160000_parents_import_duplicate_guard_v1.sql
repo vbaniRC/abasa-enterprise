@@ -50,9 +50,12 @@ begin
     return null;
   end if;
 
-  if digits like '385%' and length(digits) between 11 and 12 then
-    national := regexp_replace(substr(digits, 4), '^0', '');
-    if length(national) < 8 then
+  if digits like '385%' then
+    national := substr(digits, 4);
+    if national like '0%' then
+      national := substr(national, 2);
+    end if;
+    if length(national) < 8 or length(national) > 9 then
       return null;
     end if;
     return '385' || national;

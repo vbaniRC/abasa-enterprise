@@ -34,6 +34,7 @@ import {
 } from "./parent-import-plan";
 import {
   probeParentCreateRpcLive,
+  probeParentImportDuplicateGuardLive,
   probeParentImportSchemaLive,
   probeParentsClubSchemaLive,
 } from "./parent-schema";
@@ -256,7 +257,8 @@ export async function previewParentImport(
   const canConfirm =
     writesEnabled &&
     (await probeParentImportSchemaLive()) &&
-    (await probeParentCreateRpcLive());
+    (await probeParentCreateRpcLive()) &&
+    (await probeParentImportDuplicateGuardLive());
 
   return {
     ok: true,
@@ -342,7 +344,11 @@ export async function confirmParentImport(input: {
     return { ok: false, message: "Club not found." };
   }
 
-  if (!(await probeParentImportSchemaLive()) || !(await probeParentCreateRpcLive())) {
+  if (
+    !(await probeParentImportSchemaLive()) ||
+    !(await probeParentCreateRpcLive()) ||
+    !(await probeParentImportDuplicateGuardLive())
+  ) {
     return {
       ok: false,
       message:

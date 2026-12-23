@@ -37,6 +37,38 @@ export async function probeParentCreateRpcLive(): Promise<boolean> {
   }
 }
 
+export async function probeParentImportDuplicateGuardLive(): Promise<boolean> {
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!url || !key) {
+      return false;
+    }
+
+    const response = await fetch(new URL("/rest/v1/", url), {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        Accept: "application/openapi+json",
+      },
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      return false;
+    }
+
+    const body = (await response.json().catch(() => null)) as {
+      paths?: Record<string, unknown>;
+    } | null;
+
+    return Boolean(body?.paths?.["/rpc/parent_import_phone_key"]);
+  } catch {
+    return false;
+  }
+}
+
 export async function probeParentImportSchemaLive(): Promise<boolean> {
   try {
     const supabase = getMembersAdminClient();

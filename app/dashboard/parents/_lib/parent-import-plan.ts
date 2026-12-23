@@ -513,6 +513,23 @@ export function planParentImportRows(
         }
       }
 
+      if (slot.slot === 2 && !row.parents[0].empty) {
+        const other = row.parents[0];
+        const sameEmail =
+          email != null && normalizeParentEmail(other.email) === email;
+        const samePhone =
+          phone != null && reliableParentPhoneKey(other.phone) === phone;
+
+        if (sameEmail || samePhone) {
+          slot.earlierRows.push({
+            rowNumber: row.rowNumber,
+            slot: 1,
+            fullName: other.fullName,
+            reason: sameEmail ? "email" : "phone",
+          });
+        }
+      }
+
       if (slot.earlierRows.some((item) => item.reason === "email")) {
         row.conflicts.push(
           `Parent ${slot.slot} repeats an email from an earlier row. Resolve the identity before import.`
@@ -621,7 +638,7 @@ export function buildParentImportWrites(
       continue;
     }
 
-    if (unresolvedConflicts(row, resolution).length > 0) {
+    if (unresolvedConflicts(row, resolution, resolutions).length > 0) {
       return { ok: false, message: `Resolve the conflict on row ${row.rowNumber}.` };
     }
 
@@ -782,7 +799,7 @@ export function buildParentImportWrites(
       }
 
       if (
-        slot.earlierRows.some((item) => item.reason === "email") &&
+        activeEarlierMatches(slot, resolutions, "email").length > 0 &&
         choice.action === "create"
       ) {
         return {
@@ -792,7 +809,7 @@ export function buildParentImportWrites(
       }
 
       const phoneMatched =
-        slot.phoneMatches.length > 0 || slot.earlierRows.some((item) => item.reason === "phone");
+        slot.phoneMatches.length > 0 || activeEarlierMatches(slot, resolutions, "phone").length > 0;
 
       if (phoneMatched && choice.sharedContactConfirmed !== true) {
         return {
@@ -844,17 +861,65 @@ export function buildParentImportWrites(
 }
 
 export function summarizeParentImportWrites(writes: ParentImportWrite[]) {
+  const seenParents = new Set<string>();
+  let reusedParents = 0;
+
+  for (const write of writes) {
+    const key =
+      write.kind === "create_and_link" || write.kind === "link_batch"
+        ? `batch:${write.batchKey}`
+        : write.kind === "link"
+          ? `id:${write.parentId}`
+          : null;
+
+    if (!key) {
+      continue;
+    }
+
+    if (seenParents.has(key)) {
+      reusedParents += 1;
+    } else {
+      seenParents.add(key);
+    }
+  }
+
   return {
     newParents: writes.filter((write) => write.kind === "create_and_link").length,
     newLinks: writes.filter((write) => write.kind === "link" || write.kind === "link_batch" || write.kind === "create_and_link").length,
-    reusedParents: writes.filter((write) => write.kind === "link_batch").length,
+    reusedParents,
     skipped: writes.filter((write) => write.kind === "skip").length,
   };
 }
 
+function slotSkipped(
+  resolutions: ParentImportResolution[],
+  rowNumber: number,
+  slot: 1 | 2
+) {
+  const resolution = resolutions.find((item) => item.rowNumber === rowNumber);
+
+  if (!resolution || resolution.skipRow) {
+    return Boolean(resolution?.skipRow);
+  }
+
+  const choice = slot === 2 ? resolution.parent2 : resolution.parent1;
+  return choice?.action === "skip";
+}
+
+function activeEarlierMatches(
+  slot: ParentSlotPlan,
+  resolutions: ParentImportResolution[],
+  reason: "email" | "phone"
+) {
+  return slot.earlierRows.filter(
+    (item) => item.reason === reason && !slotSkipped(resolutions, item.rowNumber, item.slot)
+  );
+}
+
 function unresolvedConflicts(
   row: ParentImportRowPlan,
-  resolution: ParentImportResolution | undefined
+  resolution: ParentImportResolution | undefined,
+  resolutions: ParentImportResolution[]
 ) {
   return row.conflicts.filter((conflict) => {
     if (conflict === "Child identification is missing.") {
@@ -875,9 +940,17 @@ function unresolvedConflicts(
     if (parentMatch) {
       const choice = parentMatch[1] === "2" ? resolution?.parent2 : resolution?.parent1;
       if (conflict.includes("repeats an email")) {
+        const slotPlan = parentMatch[1] === "2" ? row.parents[1] : row.parents[0];
+        if (activeEarlierMatches(slotPlan, resolutions, "email").length === 0) {
+          return false;
+        }
         return choice?.action !== "reuse" && choice?.action !== "skip" && choice?.action !== "link";
       }
       if (conflict.includes("repeats a phone")) {
+        const slotPlan = parentMatch[1] === "2" ? row.parents[1] : row.parents[0];
+        if (activeEarlierMatches(slotPlan, resolutions, "phone").length === 0) {
+          return false;
+        }
         return (
           choice?.action !== "reuse" &&
           choice?.action !== "skip" &&

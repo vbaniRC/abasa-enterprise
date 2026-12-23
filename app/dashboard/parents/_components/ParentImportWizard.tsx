@@ -140,7 +140,7 @@ export function ParentImportWizard() {
     updateResolution(rowNumber, slot === 1 ? { parent1: { ...existing, ...patch } } : { parent2: { ...existing, ...patch } });
   }
 
-  function earlierParentChoices(rowNumber: number) {
+  function earlierParentChoices(rowNumber: number, slotNumber: 1 | 2) {
     if (!preview) {
       return [];
     }
@@ -148,7 +148,7 @@ export function ParentImportWizard() {
     const choices: Array<{ rowNumber: number; slot: 1 | 2; label: string }> = [];
 
     for (const row of preview.rows) {
-      if (row.rowNumber >= rowNumber) {
+      if (row.rowNumber > rowNumber) {
         break;
       }
 
@@ -159,6 +159,10 @@ export function ParentImportWizard() {
 
       for (const slot of row.parents) {
         if (slot.empty) {
+          continue;
+        }
+
+        if (row.rowNumber === rowNumber && (slotNumber !== 2 || slot.slot !== 1)) {
           continue;
         }
 
@@ -386,7 +390,6 @@ export function ParentImportWizard() {
             const resolution = resolutionFor(row.rowNumber);
             const childOptions =
               row.childCandidates.length > 0 ? row.childCandidates : clubChildren;
-            const reuseChoices = earlierParentChoices(row.rowNumber);
             return (
               <article key={row.rowNumber} className="rounded-2xl border border-panel p-4">
                 <p className="font-medium text-heading">
@@ -421,6 +424,7 @@ export function ParentImportWizard() {
                     return null;
                   }
                   const choice = slot.slot === 1 ? resolution.parent1 : resolution.parent2;
+                  const reuseChoices = earlierParentChoices(row.rowNumber, slot.slot);
                   return (
                     <div key={slot.slot} className="mt-3 space-y-2">
                       <p className="text-sm">

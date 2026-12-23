@@ -164,9 +164,18 @@ export function reliableParentPhoneKey(value: string | null | undefined) {
     return null;
   }
 
-  if (digits.startsWith("385") && digits.length >= 11 && digits.length <= 12) {
-    const national = digits.slice(3).replace(/^0/, "");
-    return national.length >= 8 ? `385${national}` : null;
+  if (digits.startsWith("385")) {
+    let national = digits.slice(3);
+
+    if (national.startsWith("0")) {
+      national = national.slice(1);
+    }
+
+    if (national.length >= 8 && national.length <= 9) {
+      return `385${national}`;
+    }
+
+    return null;
   }
 
   if (digits.startsWith("0") && digits.length >= 9 && digits.length <= 10) {
