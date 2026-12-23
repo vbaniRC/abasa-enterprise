@@ -38,7 +38,32 @@ function normalizeHeader(value: string) {
     .replace(/\s+/g, " ");
 }
 
-function cellText(value: ExcelJS.CellValue): string {
+function paddedNumericText(cell: ExcelJS.Cell): string | null {
+  if (typeof cell.value !== "number" || !Number.isFinite(cell.value)) {
+    return null;
+  }
+
+  const format = typeof cell.numFmt === "string" ? cell.numFmt : "";
+  if (!/^0+$/.test(format)) {
+    return null;
+  }
+
+  const digits = String(Math.trunc(Math.abs(cell.value)));
+  return digits.padStart(format.length, "0");
+}
+
+function cellText(cell: ExcelJS.Cell): string {
+  const padded = paddedNumericText(cell);
+  if (padded) {
+    return padded;
+  }
+
+  if (typeof cell.text === "string" && cell.text.trim()) {
+    return cell.text.trim();
+  }
+
+  const value = cell.value;
+
   if (value == null) {
     return "";
   }
@@ -55,8 +80,8 @@ function cellText(value: ExcelJS.CellValue): string {
     return value.text.trim();
   }
 
-  if (typeof value === "object" && "result" in value) {
-    return cellText(value.result as ExcelJS.CellValue);
+  if (typeof value === "object" && "result" in value && value.result != null) {
+    return String(value.result).trim();
   }
 
   return "";
@@ -113,7 +138,7 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
   const columns = new Map<number, keyof Omit<ParentImportRowInput, "rowNumber">>();
 
   headerRow.eachCell((cell, columnNumber) => {
-    const field = HEADER_ALIASES[normalizeHeader(cellText(cell.value))];
+    const field = HEADER_ALIASES[normalizeHeader(cellText(cell))];
     if (field) {
       columns.set(columnNumber, field);
     }
@@ -150,7 +175,7 @@ export async function parseParentImportWorkbook(buffer: Uint8Array): Promise<
     let any = false;
 
     columns.forEach((field, columnNumber) => {
-      const text = cellText(row.getCell(columnNumber).value);
+      const text = cellText(row.getCell(columnNumber));
       parsed[field] = text;
       if (text) {
         any = true;

@@ -196,9 +196,11 @@ export function AddMemberParentForms({
       <section className="rounded-3xl border border-panel bg-panel p-4 shadow-panel">
         <h2 className="text-lg font-semibold text-heading">Create parent and link</h2>
         <p className="mt-1 text-sm text-content-muted">
-          {canWrite
-            ? CREATE_AND_LINK_BLOCKED_MESSAGE
-            : PARENT_MANAGEMENT_PREPARED_MESSAGE}
+          {canCreate
+            ? "Create a parent profile and link it to this member."
+            : canWrite
+              ? CREATE_AND_LINK_BLOCKED_MESSAGE
+              : PARENT_MANAGEMENT_PREPARED_MESSAGE}
         </p>
         <form
           className="mt-4 space-y-3"

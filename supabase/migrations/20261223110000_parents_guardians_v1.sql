@@ -147,7 +147,8 @@ begin
   select members.club_id
   into member_club
   from public.members as members
-  where members.id = new.member_id;
+  where members.id = new.member_id
+  for update;
 
   if member_club is null then
     raise exception 'parent link requires an existing member'
@@ -307,6 +308,9 @@ declare
   skipped_count integer := 0;
   member_club uuid;
   parent_club uuid;
+  created_parents jsonb := '{}'::jsonb;
+  new_parent_id bigint;
+  batch_parent_id bigint;
 begin
   if p_club_id is null or btrim(coalesce(p_idempotency_key, '')) = '' then
     raise exception 'parent import requires a club and idempotency key'
@@ -366,7 +370,12 @@ begin
     end if;
 
     if write_item->>'kind' = 'create_and_link' then
-      perform public.create_parent_contact_and_link(
+      if btrim(coalesce(write_item->>'batchKey', '')) = '' then
+        raise exception 'parent import write is not allowed'
+          using errcode = '23514';
+      end if;
+
+      new_parent_id := public.create_parent_contact_and_link(
         p_club_id,
         (write_item->>'memberId')::bigint,
         write_item->>'firstName',
@@ -375,7 +384,38 @@ begin
         write_item->>'phone',
         write_item->>'relation'
       );
+      created_parents := created_parents || jsonb_build_object(write_item->>'batchKey', new_parent_id);
       created_count := created_count + 1;
+      linked_count := linked_count + 1;
+      continue;
+    end if;
+
+    if write_item->>'kind' = 'link_batch' then
+      batch_parent_id := (created_parents ->> (write_item->>'batchKey'))::bigint;
+
+      if batch_parent_id is null then
+        raise exception 'parent import write is not allowed'
+          using errcode = '23514';
+      end if;
+
+      select parents.club_id
+      into parent_club
+      from public.parents as parents
+      where parents.id = batch_parent_id;
+
+      if parent_club is distinct from p_club_id then
+        raise exception 'cross-club parent import rejected'
+          using errcode = '23514';
+      end if;
+
+      insert into public.members_parents (member_id, parent_id, relation)
+      values (
+        (write_item->>'memberId')::bigint,
+        batch_parent_id,
+        write_item->>'relation'
+      )
+      on conflict (member_id, parent_id) do nothing;
+
       linked_count := linked_count + 1;
       continue;
     end if;

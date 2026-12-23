@@ -13,6 +13,7 @@ import {
 import { parseParentImportWorkbook } from "./parent-import-parse";
 import {
   buildParentImportWrites,
+  canonicalParentImportKey,
   planParentImportRows,
   type ParentImportRowInput,
 } from "./parent-import-plan";
@@ -267,6 +268,204 @@ async function main() {
       []
     );
     assert.equal(planned.ok, false);
+  });
+
+  await pass("unknown child code does not fall back to a matching name", () => {
+    const preview = planParentImportRows(
+      [row({ childExternalCode: "NOPE" })],
+      children,
+      parents
+    );
+    assert.equal(preview.rows[0]?.childStatus, "unmatched");
+    assert.equal(preview.rows[0]?.matchedChild, null);
+  });
+
+  await pass("unmatched child can be confirmed from this club", () => {
+    const preview = planParentImportRows(
+      [row({ childExternalCode: "NOPE", childFirstName: "Iva", childLastName: "Unknown" })],
+      children,
+      parents
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        {
+          rowNumber: 2,
+          memberId: 1,
+          parent1: { action: "link", parentId: 10 },
+          parent2: { action: "create" },
+        },
+      ],
+      [],
+      2,
+      children.map((child) => child.id)
+    );
+    assert.equal(planned.ok, true);
+  });
+
+  await pass("idempotency key stays stable when resolutions are reordered", () => {
+    const left = canonicalParentImportKey(
+      "club-a",
+      [row()],
+      [
+        { rowNumber: 3, skipRow: false, memberId: 2 },
+        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 } },
+      ]
+    );
+    const right = canonicalParentImportKey(
+      "club-a",
+      [row()],
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "link", parentId: 10 } },
+        { rowNumber: 3, memberId: 2 },
+      ]
+    );
+    assert.equal(left, right);
+  });
+
+  await pass("later row can reuse a parent created earlier in the same import", () => {
+    const preview = planParentImportRows(
+      [
+        row({
+          rowNumber: 2,
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+        row({
+          rowNumber: 3,
+          childExternalCode: "M-2",
+          childFirstName: "Luka",
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+      ],
+      children,
+      parents
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
+        {
+          rowNumber: 3,
+          memberId: 2,
+          parent1: { action: "reuse", fromRow: 2, fromSlot: 1 },
+        },
+      ],
+      []
+    );
+    assert.equal(planned.ok, true);
+    if (planned.ok) {
+      assert.equal(planned.writes[0]?.kind, "create_and_link");
+      assert.equal(planned.writes[1]?.kind, "link_batch");
+    }
+  });
+
+  await pass("second create with the same email in one import is rejected", () => {
+    const preview = planParentImportRows(
+      [
+        row({
+          rowNumber: 2,
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+        row({
+          rowNumber: 3,
+          childExternalCode: "M-2",
+          childFirstName: "Luka",
+          parent1FullName: "Maja Novak",
+          parent1Email: "maja@example.com",
+          parent2FullName: "",
+          parent2Phone: "",
+          parent2Relationship: "",
+        }),
+      ],
+      children,
+      parents
+    );
+    const planned = buildParentImportWrites(
+      preview,
+      [
+        { rowNumber: 2, memberId: 1, parent1: { action: "create" } },
+        { rowNumber: 3, memberId: 2, parent1: { action: "create" } },
+      ],
+      []
+    );
+    assert.equal(planned.ok, false);
+  });
+
+  await pass("same-row parent emails are rejected until one parent is skipped", () => {
+    const preview = planParentImportRows(
+      [row({ parent2Email: "ana@example.com", parent2FullName: "Ivan Horvat" })],
+      children,
+      parents
+    );
+    const blocked = buildParentImportWrites(
+      preview,
+      [
+        {
+          rowNumber: 2,
+          memberId: 1,
+          parent1: { action: "link", parentId: 10 },
+          parent2: { action: "create" },
+        },
+      ],
+      []
+    );
+    assert.equal(blocked.ok, false);
+    const resolved = buildParentImportWrites(
+      preview,
+      [
+        {
+          rowNumber: 2,
+          memberId: 1,
+          parent1: { action: "link", parentId: 10 },
+          parent2: { action: "skip" },
+        },
+      ],
+      []
+    );
+    assert.equal(resolved.ok, true);
+  });
+
+  await pass("text phone cells keep a leading zero", async () => {
+    const parsed = await workbook([
+      ["Mia", "Horvat", "M-1", "Ana Horvat", "ana@example.com", "0911234567", "Mother", "", "", "", ""],
+    ]);
+    assert.equal(parsed.ok, true);
+    if (parsed.ok) {
+      assert.equal(parsed.rows[0]?.parent1Phone, "0911234567");
+    }
+  });
+
+  await pass("zero-padded numeric phone cells keep a leading zero", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Parents");
+    sheet.addRow([
+      "First name",
+      "Last name",
+      "External code",
+      "Parent 1 Full Name",
+      "Parent 1 Email",
+      "Parent 1 Phone",
+      "Parent 1 Relationship",
+    ]);
+    const data = sheet.addRow(["Mia", "Horvat", "M-1", "Ana Horvat", "ana@example.com", 911234567, "Mother"]);
+    data.getCell(6).numFmt = "0000000000";
+    const parsed = await parseParentImportWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+    assert.equal(parsed.ok, true);
+    if (parsed.ok) {
+      assert.equal(parsed.rows[0]?.parent1Phone, "0911234567");
+    }
   });
 
   console.log("\nAll parents and guardians checks passed.");

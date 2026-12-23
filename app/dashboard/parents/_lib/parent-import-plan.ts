@@ -83,8 +83,10 @@ export type ParentImportPreview = {
 };
 
 export type ParentSlotResolution = {
-  action: "skip" | "link" | "create";
+  action: "skip" | "link" | "create" | "reuse";
   parentId?: number;
+  fromRow?: number;
+  fromSlot?: 1 | 2;
 };
 
 export type ParentImportResolution = {
@@ -123,28 +125,17 @@ function matchChildren(row: ParentImportRowInput, children: ParentImportChild[])
   const name = childName(row);
 
   if (code) {
-    const matches = children.filter(
-      (child) => clean(child.externalCode ?? "") === code
-    );
-    if (matches.length > 0) {
-      return matches;
-    }
+    return children.filter((child) => clean(child.externalCode ?? "") === code);
   }
 
   if (oib) {
-    const matches = children.filter((child) => clean(child.oib ?? "") === oib);
-    if (matches.length > 0) {
-      return matches;
-    }
+    return children.filter((child) => clean(child.oib ?? "") === oib);
   }
 
   if (email) {
-    const matches = children.filter(
+    return children.filter(
       (child) => normalizeParentEmail(child.email) === email
     );
-    if (matches.length > 0) {
-      return matches;
-    }
   }
 
   if (!name) {
@@ -290,8 +281,8 @@ export function planParentImportRows(
     if (
       !parents[0].empty &&
       !parents[1].empty &&
-      parents[0].email &&
-      parents[0].email === parents[1].email
+      normalizeParentEmail(parents[0].email) &&
+      normalizeParentEmail(parents[0].email) === normalizeParentEmail(parents[1].email)
     ) {
       conflicts.push("Parent 1 and Parent 2 use the same email.");
     }
@@ -351,6 +342,7 @@ export type ParentImportWrite =
   | {
       kind: "create_and_link";
       memberId: number;
+      batchKey: string;
       firstName: string;
       lastName: string;
       email: string | null;
@@ -364,6 +356,12 @@ export type ParentImportWrite =
       relation: ParentRelation;
     }
   | {
+      kind: "link_batch";
+      memberId: number;
+      batchKey: string;
+      relation: ParentRelation;
+    }
+  | {
       kind: "skip";
       rowNumber: number;
       reason: string;
@@ -373,11 +371,17 @@ export function buildParentImportWrites(
   preview: ParentImportPreview,
   resolutions: ParentImportResolution[],
   existingLinks: ParentImportLink[],
-  activeLimit = 2
+  activeLimit = 2,
+  clubChildIds: number[] = preview.rows.flatMap((row) =>
+    row.childCandidates.map((child) => child.id)
+  )
 ): { ok: true; writes: ParentImportWrite[] } | { ok: false; message: string } {
   const writes: ParentImportWrite[] = [];
   const links = existingLinks.map((link) => ({ ...link }));
   const resolutionByRow = new Map(resolutions.map((item) => [item.rowNumber, item]));
+  const clubChildren = new Set(clubChildIds);
+  const createdSlots = new Map<string, { parentId?: number; batchKey?: string }>();
+  const createdEmails = new Set<string>();
 
   for (const row of preview.rows) {
     const resolution = resolutionByRow.get(row.rowNumber);
@@ -387,18 +391,18 @@ export function buildParentImportWrites(
       continue;
     }
 
+    if (row.conflicts.length > 0 && !sameEmailConflictResolved(row, resolution)) {
+      return { ok: false, message: `Resolve the conflict on row ${row.rowNumber}.` };
+    }
+
     const memberId = resolution?.memberId ?? row.matchedChild?.id ?? null;
 
     if (!memberId) {
       return { ok: false, message: `Confirm the child for row ${row.rowNumber}.` };
     }
 
-    if (
-      row.childCandidates.length > 0 &&
-      !row.childCandidates.some((child) => child.id === memberId) &&
-      row.matchedChild?.id !== memberId
-    ) {
-      return { ok: false, message: `Child selection for row ${row.rowNumber} is not in this club match.` };
+    if (!clubChildren.has(memberId)) {
+      return { ok: false, message: `Child selection for row ${row.rowNumber} is not in this club.` };
     }
 
     for (const slot of row.parents) {
@@ -433,6 +437,57 @@ export function buildParentImportWrites(
 
       const activeCount = links.filter((link) => link.memberId === memberId).length;
 
+      if (choice.action === "reuse") {
+        const source = createdSlots.get(`${choice.fromRow}:${choice.fromSlot}`);
+
+        if (!source) {
+          return {
+            ok: false,
+            message: `Reuse a parent already confirmed earlier in this import for row ${row.rowNumber}.`,
+          };
+        }
+
+        if (
+          source.parentId &&
+          links.some((link) => link.memberId === memberId && link.parentId === source.parentId)
+        ) {
+          writes.push({
+            kind: "skip",
+            rowNumber: row.rowNumber,
+            reason: "Relationship already exists.",
+          });
+          continue;
+        }
+
+        if (activeCount >= activeLimit) {
+          return {
+            ok: false,
+            message: `Row ${row.rowNumber} would exceed the active parent limit.`,
+          };
+        }
+
+        if (source.parentId) {
+          links.push({ memberId, parentId: source.parentId });
+          writes.push({
+            kind: "link",
+            memberId,
+            parentId: source.parentId,
+            relation: slot.relation,
+          });
+        } else if (source.batchKey) {
+          links.push({ memberId, parentId: -1 * (writes.length + 1) });
+          writes.push({
+            kind: "link_batch",
+            memberId,
+            batchKey: source.batchKey,
+            relation: slot.relation,
+          });
+        }
+
+        createdSlots.set(`${row.rowNumber}:${slot.slot}`, source);
+        continue;
+      }
+
       if (choice.action === "link") {
         const parentId = choice.parentId;
 
@@ -466,15 +521,17 @@ export function buildParentImportWrites(
           parentId,
           relation: slot.relation,
         });
+        createdSlots.set(`${row.rowNumber}:${slot.slot}`, { parentId });
         continue;
       }
 
       const email = normalizeParentEmail(slot.email);
       const emailTaken =
         email != null &&
-        slot.existingCandidates.some(
-          (parent) => normalizeParentEmail(parent.email) === email
-        );
+        (createdEmails.has(email) ||
+          slot.existingCandidates.some(
+            (parent) => normalizeParentEmail(parent.email) === email
+          ));
 
       if (emailTaken) {
         return {
@@ -490,19 +547,67 @@ export function buildParentImportWrites(
         };
       }
 
+      const batchKey = `${row.rowNumber}:${slot.slot}`;
       const provisionalId = -1 * (writes.length + 1);
       links.push({ memberId, parentId: provisionalId });
       writes.push({
         kind: "create_and_link",
         memberId,
+        batchKey,
         firstName: slot.firstName,
         lastName: slot.lastName,
         email: slot.email,
         phone: slot.phone,
         relation: slot.relation,
       });
+      createdSlots.set(`${row.rowNumber}:${slot.slot}`, { batchKey });
+      if (email) {
+        createdEmails.add(email);
+      }
     }
   }
 
   return { ok: true, writes };
+}
+
+function sameEmailConflictResolved(
+  row: ParentImportRowPlan,
+  resolution: ParentImportResolution | undefined
+) {
+  return (
+    row.conflicts.length === 1 &&
+    row.conflicts[0] === "Parent 1 and Parent 2 use the same email." &&
+    (resolution?.parent1?.action === "skip" || resolution?.parent2?.action === "skip")
+  );
+}
+
+function canonicalSlot(slot: ParentSlotResolution | undefined) {
+  if (!slot) {
+    return null;
+  }
+
+  return {
+    action: slot.action,
+    parentId: slot.parentId ?? null,
+    fromRow: slot.fromRow ?? null,
+    fromSlot: slot.fromSlot ?? null,
+  };
+}
+
+export function canonicalParentImportKey(
+  clubId: string,
+  rows: ParentImportRowInput[],
+  resolutions: ParentImportResolution[]
+) {
+  const normalized = [...resolutions]
+    .map((item) => ({
+      rowNumber: item.rowNumber,
+      skipRow: item.skipRow === true,
+      memberId: item.memberId ?? null,
+      parent1: canonicalSlot(item.parent1),
+      parent2: canonicalSlot(item.parent2),
+    }))
+    .sort((left, right) => left.rowNumber - right.rowNumber);
+
+  return JSON.stringify({ clubId, rows, resolutions: normalized });
 }

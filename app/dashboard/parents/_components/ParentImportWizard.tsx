@@ -15,9 +15,12 @@ import type {
   ParentSlotResolution,
 } from "@/app/dashboard/parents/_lib/parent-import-plan";
 
+type ClubChild = { id: number; firstName: string; lastName: string };
+
 export function ParentImportWizard() {
   const [preview, setPreview] = useState<ParentImportPreview | null>(null);
   const [rows, setRows] = useState<ParentImportRowInput[]>([]);
+  const [clubChildren, setClubChildren] = useState<ClubChild[]>([]);
   const [canConfirm, setCanConfirm] = useState(false);
   const [resolutions, setResolutions] = useState<ParentImportResolution[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -32,6 +35,44 @@ export function ParentImportWizard() {
       const existing = current.find((item) => item.rowNumber === rowNumber) ?? { rowNumber };
       return [...current.filter((item) => item.rowNumber !== rowNumber), { ...existing, ...patch }];
     });
+  }
+
+  function earlierParentChoices(rowNumber: number) {
+    if (!preview) {
+      return [];
+    }
+
+    const choices: Array<{ rowNumber: number; slot: 1 | 2; label: string }> = [];
+
+    for (const row of preview.rows) {
+      if (row.rowNumber >= rowNumber) {
+        break;
+      }
+
+      const resolution = resolutionFor(row.rowNumber);
+      if (resolution.skipRow) {
+        continue;
+      }
+
+      for (const slot of row.parents) {
+        if (slot.empty) {
+          continue;
+        }
+
+        const choice = slot.slot === 1 ? resolution.parent1 : resolution.parent2;
+        if (!choice || choice.action === "skip") {
+          continue;
+        }
+
+        choices.push({
+          rowNumber: row.rowNumber,
+          slot: slot.slot,
+          label: `Use parent from row ${row.rowNumber}: ${slot.fullName}`,
+        });
+      }
+    }
+
+    return choices;
   }
 
   return (
@@ -49,6 +90,7 @@ export function ParentImportWizard() {
             }
             setPreview(result.preview);
             setRows(result.rows);
+            setClubChildren(result.clubChildren);
             setCanConfirm(result.canConfirm);
             setResolutions(
               result.preview.rows.map((row) => ({
@@ -87,13 +129,21 @@ export function ParentImportWizard() {
           <h2 className="text-lg font-semibold text-heading">Step 3: Resolve</h2>
           {preview.rows.map((row) => {
             const resolution = resolutionFor(row.rowNumber);
+            const childOptions =
+              row.childCandidates.length > 0 ? row.childCandidates : clubChildren;
+            const reuseChoices = earlierParentChoices(row.rowNumber);
             return (
               <article key={row.rowNumber} className="rounded-2xl border border-panel p-4">
                 <p className="font-medium text-heading">
                   Row {row.rowNumber}: {row.childLabel}
                 </p>
                 <p className="text-sm text-content-muted">Child status: {row.childStatus}</p>
-                {row.childCandidates.length > 0 ? (
+                {row.conflicts.map((conflict) => (
+                  <p key={conflict} className="text-sm text-content-muted">
+                    {conflict}
+                  </p>
+                ))}
+                {row.childStatus !== "matched" ? (
                   <select
                     className={ui.input}
                     value={resolution.memberId ?? ""}
@@ -104,7 +154,7 @@ export function ParentImportWizard() {
                     }
                   >
                     <option value="">Confirm the correct child</option>
-                    {row.childCandidates.map((child) => (
+                    {childOptions.map((child) => (
                       <option key={child.id} value={child.id}>
                         {child.firstName} {child.lastName}
                       </option>
@@ -126,16 +176,27 @@ export function ParentImportWizard() {
                         value={
                           choice?.action === "link"
                             ? `link:${choice.parentId ?? ""}`
-                            : choice?.action ?? ""
+                            : choice?.action === "reuse"
+                              ? `reuse:${choice.fromRow ?? ""}:${choice.fromSlot ?? ""}`
+                              : choice?.action ?? ""
                         }
                         onChange={(event) => {
                           const value = event.target.value;
-                          const next: ParentSlotResolution =
-                            value === "create"
-                              ? { action: "create" }
-                              : value === "skip"
-                                ? { action: "skip" }
-                                : { action: "link", parentId: Number(value.replace("link:", "")) };
+                          let next: ParentSlotResolution;
+                          if (value === "create") {
+                            next = { action: "create" };
+                          } else if (value === "skip") {
+                            next = { action: "skip" };
+                          } else if (value.startsWith("reuse:")) {
+                            const [, fromRow, fromSlot] = value.split(":");
+                            next = {
+                              action: "reuse",
+                              fromRow: Number(fromRow),
+                              fromSlot: Number(fromSlot) === 2 ? 2 : 1,
+                            };
+                          } else {
+                            next = { action: "link", parentId: Number(value.replace("link:", "")) };
+                          }
                           updateResolution(
                             row.rowNumber,
                             slot.slot === 1 ? { parent1: next } : { parent2: next }
@@ -148,6 +209,11 @@ export function ParentImportWizard() {
                         {slot.existingCandidates.map((parent) => (
                           <option key={parent.id} value={`link:${parent.id}`}>
                             Select existing: {parent.firstName} {parent.lastName}
+                          </option>
+                        ))}
+                        {reuseChoices.map((item) => (
+                          <option key={`${item.rowNumber}:${item.slot}`} value={`reuse:${item.rowNumber}:${item.slot}`}>
+                            {item.label}
                           </option>
                         ))}
                       </select>

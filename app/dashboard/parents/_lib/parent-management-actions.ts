@@ -16,6 +16,7 @@ import {
 import {
   activeParentLimitReached,
   isFailure,
+  normalizeParentEmail,
   parentsVisibleToClub,
   parentSearchOrFilter,
   parseParentContact,
@@ -113,6 +114,34 @@ async function managerClub() {
   const access = await requireClubManager();
 
   return access.clubId;
+}
+
+async function clubParentEmailTaken(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string,
+  email: string | null
+) {
+  const normalized = normalizeParentEmail(email);
+
+  if (!normalized) {
+    return false;
+  }
+
+  const { data, error } = await supabase
+    .from("parents")
+    .select("id, email")
+    .eq("club_id", clubId)
+    .ilike("email", normalized)
+    .limit(20);
+
+  if (error) {
+    console.error("[parents] duplicate email check failed", { code: error.code });
+    return "error";
+  }
+
+  return (data ?? []).some((parent) => normalizeParentEmail(parent.email) === normalized)
+    ? "taken"
+    : "clear";
 }
 
 export async function getParentManagementStatus(): Promise<ParentManagementStatus> {
@@ -599,6 +628,19 @@ export async function createParentAndLink(input: {
     };
   }
 
+  const duplicateEmail = await clubParentEmailTaken(supabase, clubId, contact.contact.email);
+
+  if (duplicateEmail === "error") {
+    return { ok: false, message: "Unable to verify existing parent contacts." };
+  }
+
+  if (duplicateEmail === "taken") {
+    return {
+      ok: false,
+      message: "A parent with this email already exists in this club. Select that parent instead.",
+    };
+  }
+
   const { data: createdId, error: rpcError } = await supabase.rpc(
     "create_parent_contact_and_link",
     {
@@ -642,6 +684,24 @@ export async function createParentContact(input: {
   }
 
   const supabase = getMembersAdminClient();
+
+  const duplicateEmail = await clubParentEmailTaken(
+    supabase,
+    contact.contact.clubId,
+    contact.contact.email
+  );
+
+  if (duplicateEmail === "error") {
+    return { ok: false, message: "Unable to verify existing parent contacts." };
+  }
+
+  if (duplicateEmail === "taken") {
+    return {
+      ok: false,
+      message: "A parent with this email already exists in this club. Select that parent instead.",
+    };
+  }
+
   const { data, error } = await supabase
     .from("parents")
     .insert({

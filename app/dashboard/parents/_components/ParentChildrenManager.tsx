@@ -13,6 +13,7 @@ import {
 import { searchClubMembersForParent } from "@/app/dashboard/parents/_lib/parent-management-actions";
 import {
   PARENT_RELATION_FORM_OPTIONS,
+  PARENT_RELATION_OPTIONS,
   parentRelationLabel,
   type ParentRelation,
 } from "@/app/dashboard/parents/_lib/parent-input";
@@ -23,6 +24,18 @@ type LinkedChild = {
   lastName: string;
   relation: string | null;
 };
+
+function relationOptions(current: string | null) {
+  if (
+    current &&
+    !PARENT_RELATION_FORM_OPTIONS.some((option) => option.value === current)
+  ) {
+    const legacy = PARENT_RELATION_OPTIONS.find((option) => option.value === current);
+    return legacy ? [...PARENT_RELATION_FORM_OPTIONS, legacy] : PARENT_RELATION_FORM_OPTIONS;
+  }
+
+  return PARENT_RELATION_FORM_OPTIONS;
+}
 
 export function ParentChildrenManager({
   parentId,
@@ -67,7 +80,7 @@ export function ParentChildrenManager({
                     });
                   }}
                 >
-                  {PARENT_RELATION_FORM_OPTIONS.map((option) => (
+                  {relationOptions(member.relation).map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>

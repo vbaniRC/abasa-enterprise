@@ -182,7 +182,7 @@ export default async function MemberDetailPage({ params }: PageProps) {
           <p className="text-sm text-content-subtle">No parents linked.</p>
         ) : (
           <ul className="space-y-3">
-            {linkedParents.parents.slice(0, 2).map((parent, index) => (
+            {linkedParents.parents.map((parent, index) => (
               <li key={parent.parentId}>
                 <p className="font-medium text-heading">
                   Parent {index + 1}: {parent.firstName} {parent.lastName}

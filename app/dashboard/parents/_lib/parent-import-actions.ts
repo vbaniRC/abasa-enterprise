@@ -16,6 +16,7 @@ import { isFailure } from "./parent-input";
 import { parseParentImportWorkbook } from "./parent-import-parse";
 import {
   buildParentImportWrites,
+  canonicalParentImportKey,
   planParentImportRows,
   type ParentImportChild,
   type ParentImportLink,
@@ -35,6 +36,7 @@ export type ParentImportPreviewResult =
       ok: true;
       preview: ParentImportPreview;
       rows: ParentImportRowInput[];
+      clubChildren: Array<{ id: number; firstName: string; lastName: string }>;
       canConfirm: boolean;
     }
   | { ok: false; message: string };
@@ -44,28 +46,65 @@ async function managerClubId() {
   return { access, clubId: access.clubId };
 }
 
+const SCOPE_PAGE_SIZE = 1000;
+
 async function loadClubScope(clubId: string) {
   const supabase = getMembersAdminClient();
-  const [{ data: members, error: memberError }, { data: parents, error: parentError }] =
-    await Promise.all([
-      supabase
-        .from("members")
-        .select("id, first_name, last_name, email, external_code, oib")
-        .eq("club_id", clubId),
-      supabase
-        .from("parents")
-        .select("id, first_name, last_name, email, phone")
-        .eq("club_id", clubId),
-    ]);
+  const members: Array<{
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string | null;
+    external_code: string | null;
+    oib: string | null;
+  }> = [];
+  const parents: Array<{
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string | null;
+    phone: string | null;
+  }> = [];
 
-  if (memberError || parentError) {
-    console.error("[parents-import] club scope failed", {
-      code: memberError?.code ?? parentError?.code,
-    });
-    return null;
+  for (let from = 0; ; from += SCOPE_PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("members")
+      .select("id, first_name, last_name, email, external_code, oib")
+      .eq("club_id", clubId)
+      .order("id", { ascending: true })
+      .range(from, from + SCOPE_PAGE_SIZE - 1);
+
+    if (error) {
+      console.error("[parents-import] club members failed", { code: error.code });
+      return null;
+    }
+
+    members.push(...(data ?? []));
+    if (!data || data.length < SCOPE_PAGE_SIZE) {
+      break;
+    }
   }
 
-  const children: ParentImportChild[] = (members ?? []).map((member) => ({
+  for (let from = 0; ; from += SCOPE_PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("parents")
+      .select("id, first_name, last_name, email, phone")
+      .eq("club_id", clubId)
+      .order("id", { ascending: true })
+      .range(from, from + SCOPE_PAGE_SIZE - 1);
+
+    if (error) {
+      console.error("[parents-import] club parents failed", { code: error.code });
+      return null;
+    }
+
+    parents.push(...(data ?? []));
+    if (!data || data.length < SCOPE_PAGE_SIZE) {
+      break;
+    }
+  }
+
+  const children: ParentImportChild[] = members.map((member) => ({
     id: member.id,
     firstName: member.first_name,
     lastName: member.last_name,
@@ -73,38 +112,48 @@ async function loadClubScope(clubId: string) {
     externalCode: member.external_code,
     oib: member.oib,
   }));
-  const clubParents: ParentImportParent[] = (parents ?? []).map((parent) => ({
+  const clubParents: ParentImportParent[] = parents.map((parent) => ({
     id: parent.id,
     firstName: parent.first_name,
     lastName: parent.last_name,
     email: parent.email,
     phone: parent.phone,
   }));
-  const memberIds = children.map((child) => child.id);
-  const { data: links, error: linkError } =
-    memberIds.length === 0
-      ? { data: [], error: null }
-      : await supabase
-          .from("members_parents")
-          .select("member_id, parent_id")
-          .in("member_id", memberIds);
+  const existingLinks: ParentImportLink[] = [];
 
-  if (linkError) {
-    console.error("[parents-import] links failed", { code: linkError.code });
-    return null;
+  for (let index = 0; index < children.length; index += 100) {
+    const memberIds = children.slice(index, index + 100).map((child) => child.id);
+    for (let from = 0; ; from += SCOPE_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("members_parents")
+        .select("member_id, parent_id")
+        .in("member_id", memberIds)
+        .range(from, from + SCOPE_PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[parents-import] links failed", { code: error.code });
+        return null;
+      }
+
+      existingLinks.push(
+        ...(data ?? []).map((link) => ({
+          memberId: link.member_id,
+          parentId: link.parent_id,
+        }))
+      );
+
+      if (!data || data.length < SCOPE_PAGE_SIZE) {
+        break;
+      }
+    }
   }
-
-  const existingLinks: ParentImportLink[] = (links ?? []).map((link) => ({
-    memberId: link.member_id,
-    parentId: link.parent_id,
-  }));
 
   return { children, clubParents, existingLinks };
 }
 
 function idempotencyKey(clubId: string, rows: ParentImportRowInput[], resolutions: ParentImportResolution[]) {
   return createHash("sha256")
-    .update(JSON.stringify({ clubId, rows, resolutions }))
+    .update(canonicalParentImportKey(clubId, rows, resolutions))
     .digest("hex");
 }
 
@@ -149,6 +198,11 @@ export async function previewParentImport(
     ok: true,
     preview: planParentImportRows(parsed.rows, scope.children, scope.clubParents),
     rows: parsed.rows,
+    clubChildren: scope.children.map((child) => ({
+      id: child.id,
+      firstName: child.firstName,
+      lastName: child.lastName,
+    })),
     canConfirm,
   };
 }
@@ -180,7 +234,9 @@ export async function dryRunParentImport(input: {
   const planned = buildParentImportWrites(
     preview,
     input.resolutions,
-    scope.existingLinks
+    scope.existingLinks,
+    2,
+    scope.children.map((child) => child.id)
   );
 
   if (planned.ok === false) {
@@ -230,7 +286,9 @@ export async function confirmParentImport(input: {
   const planned = buildParentImportWrites(
     preview,
     input.resolutions,
-    scope.existingLinks
+    scope.existingLinks,
+    2,
+    scope.children.map((child) => child.id)
   );
 
   if (planned.ok === false) {

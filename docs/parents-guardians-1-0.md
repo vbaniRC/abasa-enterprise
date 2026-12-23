@@ -25,7 +25,7 @@ Reads require a club manager and `parents.club_id`. Writes also require `PARENT_
 
 Parents Import is a separate workflow at `/dashboard/parents/import`. It does not change the Members Import Wizard.
 
-Email and phone can suggest an existing parent in the same club. They do not prove identity. A manager must confirm the child and the parent action. Dry run performs no writes. A repeated file does not create a second relationship for the same child and parent.
+Email and phone can suggest an existing parent in the same club. They do not prove identity. A supplied child code, OIB, or email that matches nobody stays unmatched until the manager selects a child from this club or skips the row. A manager must confirm the child and the parent action. A later row can reuse a parent confirmed earlier in the same import. Dry run performs no writes. A repeated file does not create a second relationship for the same child and parent.
 
 ## Privacy decisions that still need owner approval
 
