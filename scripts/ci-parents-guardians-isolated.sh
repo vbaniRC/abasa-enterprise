@@ -3,7 +3,7 @@
 # Disposable local Supabase only. Never production. Never a remote database.
 #
 # Usage:
-#   PARENTS_GUARDIANS_PHASE=validate|main|rollback scripts/ci-parents-guardians-isolated.sh
+#   PARENTS_GUARDIANS_PHASE=validate|selftest|main|rollback scripts/ci-parents-guardians-isolated.sh
 #
 # Requires ISOLATED_SUPABASE_DB_URL. Does not fall back to SUPABASE_DB_URL.
 # Does not start or stop Supabase. The workflow owns that lifecycle.
@@ -173,17 +173,48 @@ psql_exec() {
 
 # Captured SQL results must contain only the query output.
 # Isolation diagnostics stay on stderr and must not affect comparisons.
+# Command substitution disables set -e, so the exit status is checked explicitly.
 capture_sql_result() {
-  local result
+  local result status
+  set +e
   result="$(psql_exec -q -tA "$@")"
+  status=$?
+  set -e
+  if [[ "${status}" -ne 0 ]]; then
+    fail "SQL capture failed with status ${status}"
+  fi
   if [[ "${result}" == *"ISOLATION_OK"* || "${result}" == *"ISOLATION_FAIL"* || "${result}" == *"PARENTS_GUARDIANS_FAIL"* ]]; then
     fail "isolation diagnostics leaked into SQL result capture"
   fi
   printf '%s' "${result}"
 }
 
+require_count_result() {
+  local label="$1"
+  local value="$2"
+  if [[ ! "${value}" =~ ^[0-9]+$ ]]; then
+    fail "${label} is empty or not a count"
+  fi
+}
+
+capture_count() {
+  local label="$1"
+  shift
+  local value status
+  set +e
+  value="$(capture_sql_result "$@")"
+  status=$?
+  set -e
+  if [[ "${status}" -ne 0 ]]; then
+    fail "${label} capture failed with status ${status}"
+  fi
+  require_count_result "${label}" "${value}"
+  printf '%s' "${value}"
+}
+
 require_parents_club_id() {
-  local present
+  local present status
+  set +e
   present="$(capture_sql_result -c "
     select case
       when exists (
@@ -216,6 +247,11 @@ require_parents_club_id() {
       else '0'
     end;
   ")"
+  status=$?
+  set -e
+  if [[ "${status}" -ne 0 ]]; then
+    fail "parents.club_id check query failed with status ${status}"
+  fi
   if [[ "${present}" != "1" ]]; then
     fail "parents.club_id is missing or is not uuid NOT NULL references public.club(id) on delete cascade"
   fi
@@ -238,8 +274,44 @@ apply_common_stack() {
   require_parents_club_id
 }
 
-if [[ "${PHASE}" != "validate" && "${PHASE}" != "main" && "${PHASE}" != "rollback" ]]; then
-  fail "PARENTS_GUARDIANS_PHASE must be validate, main, or rollback"
+if [[ "${PHASE}" != "validate" && "${PHASE}" != "selftest" && "${PHASE}" != "main" && "${PHASE}" != "rollback" ]]; then
+  fail "PARENTS_GUARDIANS_PHASE must be validate, selftest, main, or rollback"
+fi
+
+if [[ "${PHASE}" == "selftest" ]]; then
+  echo "== Negative self-test: isolation and SQL failures must not PASS =="
+  if PARENTS_GUARDIANS_PHASE=validate ISOLATED_SUPABASE_DB_URL='postgresql://postgres:localhost@db.example:5432/postgres' ISOLATED_SUPABASE_URL='http://127.0.0.1:54321' "$0" >/tmp/pg-selftest-isolation.out 2>/tmp/pg-selftest-isolation.err; then
+    fail "failed isolation was treated as PASS"
+  fi
+  if grep -q 'CI_PARENTS_GUARDIANS_VALIDATE_OK' /tmp/pg-selftest-isolation.out; then
+    fail "failed isolation printed a PASS marker"
+  fi
+
+  ISOLATED_SUPABASE_DB_URL='postgresql://postgres:postgres@127.0.0.1:1/postgres'
+  ISOLATED_SUPABASE_URL='http://127.0.0.1:54321'
+  export ISOLATED_SUPABASE_DB_URL ISOLATED_SUPABASE_URL
+  if ( capture_sql_result -c "select 1;" ) >/tmp/pg-selftest-sql.out 2>/tmp/pg-selftest-sql.err; then
+    fail "SQL connection failure was treated as PASS"
+  fi
+  if ( captured="$(capture_sql_result -c "select 1;")" && [[ -n "${captured}" ]] ); then
+    fail "SQL connection failure survived command substitution"
+  fi
+  if [[ -s /tmp/pg-selftest-sql.out ]] && grep -Eq '^[0-9]+$' /tmp/pg-selftest-sql.out; then
+    fail "SQL connection failure produced a count"
+  fi
+
+  if ( require_count_result "rollback member count" "" ); then
+    fail "empty rollback count was treated as PASS"
+  fi
+  if ( require_count_result "rollback member count" "ISOLATION_OK" ); then
+    fail "invalid rollback count was treated as PASS"
+  fi
+  if ( capture_count "rollback member count" -c "select 1;" ) >/tmp/pg-selftest-count.out 2>/tmp/pg-selftest-count.err; then
+    fail "failed rollback count capture was treated as PASS"
+  fi
+
+  echo "CI_PARENTS_GUARDIANS_SELFTEST_OK"
+  exit 0
 fi
 
 echo "== Prove isolation =="
@@ -287,9 +359,9 @@ echo "== Seed rows that must survive rollback =="
 psql_exec -f "${CI_DIR}/01_seed_synthetic.sql"
 psql_exec -f "${CI_DIR}/08_seed_rollback_keep.sql"
 
-MEMBER_BEFORE="$(capture_sql_result -c "select count(*) from public.members;")"
-PARENT_BEFORE="$(capture_sql_result -c "select count(*) from public.parents;")"
-LINK_BEFORE="$(capture_sql_result -c "select count(*) from public.members_parents;")"
+MEMBER_BEFORE="$(capture_count "rollback member count before" -c "select count(*) from public.members;")"
+PARENT_BEFORE="$(capture_count "rollback parent count before" -c "select count(*) from public.parents;")"
+LINK_BEFORE="$(capture_count "rollback link count before" -c "select count(*) from public.members_parents;")"
 
 echo "== Apply guardians migration on fresh isolated database =="
 psql_exec -f "$(resolve_migration "20261223110000_parents_guardians_v1.sql")"
@@ -298,9 +370,16 @@ echo "== Roll back guardians objects on disposable database =="
 psql_exec -f "${CI_DIR}/06_rollback_disposable.sql"
 psql_exec -f "${CI_DIR}/07_assert_rollback.sql"
 
-MEMBER_AFTER="$(capture_sql_result -c "select count(*) from public.members;")"
-PARENT_AFTER="$(capture_sql_result -c "select count(*) from public.parents;")"
-LINK_AFTER="$(capture_sql_result -c "select count(*) from public.members_parents;")"
+MEMBER_AFTER="$(capture_count "rollback member count after" -c "select count(*) from public.members;")"
+PARENT_AFTER="$(capture_count "rollback parent count after" -c "select count(*) from public.parents;")"
+LINK_AFTER="$(capture_count "rollback link count after" -c "select count(*) from public.members_parents;")"
+
+require_count_result "rollback member count before" "${MEMBER_BEFORE}"
+require_count_result "rollback parent count before" "${PARENT_BEFORE}"
+require_count_result "rollback link count before" "${LINK_BEFORE}"
+require_count_result "rollback member count after" "${MEMBER_AFTER}"
+require_count_result "rollback parent count after" "${PARENT_AFTER}"
+require_count_result "rollback link count after" "${LINK_AFTER}"
 
 if [[ "${MEMBER_AFTER}" != "${MEMBER_BEFORE}" || "${PARENT_AFTER}" != "${PARENT_BEFORE}" || "${LINK_AFTER}" != "${LINK_BEFORE}" ]]; then
   fail "rollback changed existing members, parents, or relationships"

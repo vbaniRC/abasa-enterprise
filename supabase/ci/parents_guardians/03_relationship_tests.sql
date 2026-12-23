@@ -79,12 +79,13 @@ begin
     raise exception 'RELATIONSHIP_FAIL: one parent cannot link to multiple children';
   end if;
 
+  -- child_a2 still has only one parent, so the duplicate check reaches the primary key.
   denied := false;
   err_msg := null;
   err_state := null;
   begin
     insert into public.members_parents (member_id, parent_id, relation)
-    values (child_a, parent_one, 'mother');
+    values (child_a2, parent_one, 'mother');
   exception when others then
     get stacked diagnostics
       err_msg = MESSAGE_TEXT,
@@ -113,12 +114,20 @@ begin
     club_b, child_b, 'Beta', 'Parent', 'beta.parent@ci.abasa.test', null, 'guardian'
   );
 
+  -- child_a2 was unlinked above, so the cross-club check is not masked by the parent limit.
+  select count(*) into link_count
+  from public.members_parents
+  where member_id = child_a2;
+  if link_count >= 2 then
+    raise exception 'RELATIONSHIP_FAIL: cross-club child already reached the parent limit';
+  end if;
+
   denied := false;
   err_msg := null;
   err_state := null;
   begin
     insert into public.members_parents (member_id, parent_id, relation)
-    values (child_a, parent_b, 'guardian');
+    values (child_a2, parent_b, 'guardian');
   exception when others then
     get stacked diagnostics
       err_msg = MESSAGE_TEXT,
@@ -137,7 +146,7 @@ begin
   err_state := null;
   begin
     perform public.create_parent_contact_and_link(
-      club_b, child_a, 'Cross', 'Club', 'cross.club@ci.abasa.test', null, 'other'
+      club_b, child_a2, 'Cross', 'Club', 'cross.club@ci.abasa.test', null, 'other'
     );
   exception when others then
     get stacked diagnostics
