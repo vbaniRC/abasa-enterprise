@@ -13,7 +13,13 @@ import {
   readParentManagementWritesEnabled,
 } from "./parent-management-gate";
 import { isFailure } from "./parent-input";
-import { parseParentImportWorkbook } from "./parent-import-parse";
+import {
+  inspectParentImportWorkbook,
+  parseParentImportMapping,
+  parseParentImportWorkbook,
+  type ParentImportColumnInspection,
+  type ParentImportMapping,
+} from "./parent-import-parse";
 import {
   buildParentImportWrites,
   canonicalParentImportKey,
@@ -31,11 +37,21 @@ import {
   probeParentsClubSchemaLive,
 } from "./parent-schema";
 
+export type ParentImportInspectResult =
+  | {
+      ok: true;
+      columns: ParentImportColumnInspection[];
+      mapping: ParentImportMapping;
+    }
+  | { ok: false; message: string };
+
 export type ParentImportPreviewResult =
   | {
       ok: true;
       preview: ParentImportPreview;
       rows: ParentImportRowInput[];
+      columns: ParentImportColumnInspection[];
+      mapping: ParentImportMapping;
       clubChildren: Array<{ id: number; firstName: string; lastName: string }>;
       canConfirm: boolean;
     }
@@ -157,6 +173,38 @@ function idempotencyKey(clubId: string, rows: ParentImportRowInput[], resolution
     .digest("hex");
 }
 
+async function readImportFile(formData: FormData) {
+  const file = formData.get("file");
+
+  if (!(file instanceof File)) {
+    return { ok: false as const, message: "Choose an Excel file." };
+  }
+
+  return { ok: true as const, buffer: Buffer.from(await file.arrayBuffer()) };
+}
+
+export async function inspectParentImport(
+  formData: FormData
+): Promise<ParentImportInspectResult> {
+  const { clubId } = await managerClubId();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  if (!(await probeParentsClubSchemaLive())) {
+    return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
+  }
+
+  const file = await readImportFile(formData);
+
+  if (file.ok === false) {
+    return file;
+  }
+
+  return inspectParentImportWorkbook(file.buffer);
+}
+
 export async function previewParentImport(
   formData: FormData
 ): Promise<ParentImportPreviewResult> {
@@ -170,13 +218,28 @@ export async function previewParentImport(
     return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
   }
 
-  const file = formData.get("file");
+  const file = await readImportFile(formData);
 
-  if (!(file instanceof File)) {
-    return { ok: false, message: "Choose an Excel file." };
+  if (file.ok === false) {
+    return file;
   }
 
-  const parsed = await parseParentImportWorkbook(Buffer.from(await file.arrayBuffer()));
+  const mappingText = formData.get("mapping");
+  let mapping: ParentImportMapping | undefined;
+
+  if (typeof mappingText === "string" && mappingText.trim()) {
+    try {
+      const parsedMapping = parseParentImportMapping(JSON.parse(mappingText));
+      if (!parsedMapping) {
+        return { ok: false, message: "The column mapping is not valid." };
+      }
+      mapping = parsedMapping;
+    } catch {
+      return { ok: false, message: "The column mapping is not valid." };
+    }
+  }
+
+  const parsed = await parseParentImportWorkbook(file.buffer, mapping);
 
   if (parsed.ok === false) {
     return parsed;
@@ -198,6 +261,8 @@ export async function previewParentImport(
     ok: true,
     preview: planParentImportRows(parsed.rows, scope.children, scope.clubParents),
     rows: parsed.rows,
+    columns: parsed.columns,
+    mapping: parsed.mapping,
     clubChildren: scope.children.map((child) => ({
       id: child.id,
       firstName: child.firstName,

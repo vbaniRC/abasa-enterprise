@@ -15,6 +15,11 @@ name: RLS security tests
       - "app/dashboard/parents/_lib/parent-management-security.contract.test.ts"
       - "app/dashboard/parents/_lib/parent-guardians-security.contract.test.ts"
       - "app/dashboard/parents/_lib/parent-guardians.test.ts"
+      - "app/dashboard/parents/_lib/parent-import-croatian.test.ts"
+      - "app/dashboard/parents/_lib/parent-import-parse.ts"
+      - "app/dashboard/parents/_lib/parent-import-plan.ts"
+      - "app/dashboard/parents/_lib/parent-import-actions.ts"
+      - "app/dashboard/parents/_components/ParentImportWizard.tsx"
       - "app/dashboard/coaches/**"
       - "docs/security/coach-auth-paths-assessment.md"
       - "scripts/ci-rls-security-run.sh"
@@ -88,6 +93,7 @@ jobs:
           npx --yes tsx app/dashboard/parents/_lib/parent-management-security.contract.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parent-guardians-security.contract.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parent-guardians.test.ts
+          npx --yes tsx app/dashboard/parents/_lib/parent-import-croatian.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-management.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-management-security.contract.test.ts
           npx --yes tsx app/dashboard/coaches/coaches-list-client.test.ts
