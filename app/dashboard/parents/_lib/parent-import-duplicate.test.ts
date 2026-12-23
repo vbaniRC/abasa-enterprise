@@ -479,6 +479,15 @@ async function main() {
       "utf8"
     );
     assert.match(migration, /national like '0%'/);
+    assert.equal(reliableParentPhoneKey("3851234567"), "3851234567");
+    assert.equal(reliableParentPhoneKey("3851234567"), reliableParentPhoneKey("385 123 4567"));
+    assert.notEqual(reliableParentPhoneKey("3851234567"), reliableParentPhoneKey("01234567"));
+    const preview = planParentImportRows(
+      [mappedRow({ parent1Phone: "3851234567" })],
+      children,
+      [{ id: 12, firstName: "Iva", lastName: "Horvat", email: null, phone: "385 123 4567" }]
+    );
+    assert.equal(preview.rows[0]?.parents[0].identityKind, "possible_duplicate");
   });
 
   await pass("confirm stays closed until the duplicate-guard function is present", () => {

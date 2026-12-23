@@ -174,8 +174,6 @@ export function reliableParentPhoneKey(value: string | null | undefined) {
     if (national.length >= 8 && national.length <= 9) {
       return `385${national}`;
     }
-
-    return null;
   }
 
   if (digits.startsWith("0") && digits.length >= 9 && digits.length <= 10) {

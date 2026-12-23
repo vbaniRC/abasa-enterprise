@@ -55,10 +55,9 @@ begin
     if national like '0%' then
       national := substr(national, 2);
     end if;
-    if length(national) < 8 or length(national) > 9 then
-      return null;
+    if length(national) between 8 and 9 then
+      return '385' || national;
     end if;
-    return '385' || national;
   end if;
 
   if digits like '0%' and length(digits) between 9 and 10 then
