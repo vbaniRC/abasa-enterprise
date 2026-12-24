@@ -136,8 +136,17 @@ pass("delete parent checks links and does not delete members", () => {
   assert.doesNotMatch(body, /\.from\("members"\)\s*\.delete/);
   assert.doesNotMatch(body, /\.from\("members_parents"\)\s*\.delete/);
   assert.match(detail, /DeleteParentButton/);
+  assert.match(detail, /relationshipCount/);
   assert.match(button, /role="dialog"/);
+  assert.match(button, /setBusy\(true\)/);
   assert.doesNotMatch(button, /window\.confirm/);
+  assert.doesNotMatch(button, /useTransition/);
+});
+
+pass("edit duplicate check ignores an unchanged shared phone", () => {
+  const body = functionBody(actions, "updateParentContact");
+  assert.match(body, /emailChanged \? contact\.contact\.email : null/);
+  assert.match(body, /phoneChanged \? contact\.contact\.phone : null/);
 });
 
 pass("23. unlink deletes the link only", () => {

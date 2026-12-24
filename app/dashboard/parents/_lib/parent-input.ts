@@ -303,6 +303,12 @@ export function parentMatchesDirectorySearch(
     return false;
   }
 
+  const visible = term.replace(/[%_]/g, "");
+
+  if (!visible) {
+    return false;
+  }
+
   const haystack = [
     parent.firstName,
     parent.lastName,
@@ -313,7 +319,7 @@ export function parentMatchesDirectorySearch(
     .join(" ")
     .toLowerCase();
 
-  if (haystack.includes(term.replace(/[%_]/g, ""))) {
+  if (haystack.includes(visible)) {
     return true;
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useId, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { deleteParentContact } from "@/app/dashboard/parents/_lib/parent-management-actions";
@@ -11,6 +11,7 @@ type DeleteParentButtonProps = {
   parentId: number;
   parentName: string;
   linkedMemberCount: number;
+  visibleLinkedMemberCount?: number;
   canWrite: boolean;
 };
 
@@ -18,6 +19,7 @@ export function DeleteParentButton({
   parentId,
   parentName,
   linkedMemberCount,
+  visibleLinkedMemberCount = linkedMemberCount,
   canWrite,
 }: DeleteParentButtonProps) {
   const router = useRouter();
@@ -26,29 +28,30 @@ export function DeleteParentButton({
   const [message, setMessage] = useState<string | null>(
     canWrite ? null : PARENT_MANAGEMENT_PREPARED_MESSAGE
   );
-  const [isPending, startTransition] = useTransition();
+  const [busy, setBusy] = useState(false);
   const blocked = linkedMemberCount > 0;
+  const hiddenLinks = linkedMemberCount > visibleLinkedMemberCount;
 
-  function confirmDelete() {
-    if (!canWrite || isPending || blocked) {
+  async function confirmDelete() {
+    if (!canWrite || busy || blocked) {
       return;
     }
 
-    startTransition(() => {
-      void deleteParentContact({ parentId })
-        .then((result) => {
-          setMessage(result.message);
-          if (!result.ok) {
-            return;
-          }
-          setOpen(false);
-          router.push("/dashboard/parents");
-          router.refresh();
-        })
-        .catch(() => {
-          setMessage("Could not delete this parent. Refresh and try again.");
-        });
-    });
+    setBusy(true);
+    try {
+      const result = await deleteParentContact({ parentId });
+      setMessage(result.message);
+      if (!result.ok) {
+        return;
+      }
+      setOpen(false);
+      router.push("/dashboard/parents");
+      router.refresh();
+    } catch {
+      setMessage("Could not delete this parent. Refresh and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -56,7 +59,7 @@ export function DeleteParentButton({
       <button
         type="button"
         className="inline-flex items-center justify-center rounded-full border border-danger/25 px-5 py-3 text-sm font-semibold text-danger transition hover:bg-danger/10 disabled:opacity-60"
-        disabled={!canWrite || isPending}
+        disabled={!canWrite || busy}
         onClick={() => setOpen(true)}
       >
         Delete parent
@@ -67,7 +70,7 @@ export function DeleteParentButton({
           className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
           onClick={() => {
-            if (!isPending) setOpen(false);
+            if (!busy) setOpen(false);
           }}
         >
           <div
@@ -82,14 +85,16 @@ export function DeleteParentButton({
             </h2>
             <p className="mt-3 text-sm text-content">
               {blocked
-                ? `This parent is linked to ${linkedMemberCount} member${linkedMemberCount === 1 ? "" : "s"}. Unlink those members first. Deleting a parent never deletes a member.`
+                ? hiddenLinks
+                  ? `This parent still has ${linkedMemberCount} member relationship${linkedMemberCount === 1 ? "" : "s"}. Some of those links are not visible in this club view. Resolve every relationship before deleting the parent. Deleting a parent never deletes a member.`
+                  : `This parent is linked to ${linkedMemberCount} member${linkedMemberCount === 1 ? "" : "s"}. Unlink those members first. Deleting a parent never deletes a member.`
                 : "This removes the parent contact from this club. Linked members are not deleted. This cannot be undone."}
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-3">
               <button
                 type="button"
                 className={ui.btnSecondary}
-                disabled={isPending}
+                disabled={busy}
                 onClick={() => setOpen(false)}
               >
                 Cancel
@@ -97,10 +102,12 @@ export function DeleteParentButton({
               <button
                 type="button"
                 className="inline-flex items-center justify-center rounded-full border border-danger/25 px-5 py-3 text-sm font-semibold text-danger transition hover:bg-danger/10 disabled:opacity-60"
-                disabled={!canWrite || isPending || blocked}
-                onClick={confirmDelete}
+                disabled={!canWrite || busy || blocked}
+                onClick={() => {
+                  void confirmDelete();
+                }}
               >
-                {isPending ? "Deleting..." : "Delete"}
+                {busy ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>

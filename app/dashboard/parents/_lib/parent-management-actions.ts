@@ -138,6 +138,7 @@ export type ClubParentRecord = {
   email: string | null;
   phone: string | null;
   linkedMembers: LinkedMemberRecord[];
+  relationshipCount: number;
 };
 
 const PARENT_ID_MAX = 2_147_483_647;
@@ -757,6 +758,7 @@ export async function getClubParent(
       email: data.email,
       phone: data.phone,
       linkedMembers,
+      relationshipCount: (links ?? []).length,
     },
   };
 }
@@ -815,8 +817,8 @@ export async function updateParentContact(input: {
     const duplicate = await rejectDuplicateCreate(
       supabase,
       contact.contact.clubId,
-      contact.contact.email,
-      contact.contact.phone,
+      emailChanged ? contact.contact.email : null,
+      phoneChanged ? contact.contact.phone : null,
       input.sharedPhoneConfirmed,
       input.sharedPhoneConfirmedPhone,
       parsedId

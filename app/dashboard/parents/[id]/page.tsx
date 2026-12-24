@@ -81,7 +81,8 @@ export default async function EditParentPage({ params }: PageProps) {
           <DeleteParentButton
             parentId={parent.id}
             parentName={`${parent.firstName} ${parent.lastName}`.trim()}
-            linkedMemberCount={parent.linkedMembers.length}
+            linkedMemberCount={parent.relationshipCount}
+            visibleLinkedMemberCount={parent.linkedMembers.length}
             canWrite={status.canWrite}
           />
         </ModuleCard>

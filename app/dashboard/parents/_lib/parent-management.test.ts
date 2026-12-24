@@ -372,6 +372,9 @@ pass("directory search matches phone keys and member filters stay local", () => 
   assert.equal(parentMatchesDirectorySearch(parent, "091111222"), true);
   assert.equal(parentMatchesDirectorySearch(parent, "Horvat"), true);
   assert.equal(parentMatchesDirectorySearch(parent, "missing"), false);
+  assert.equal(parentMatchesDirectorySearch(parent, "%"), false);
+  assert.equal(parentMatchesDirectorySearch(parent, "_"), false);
+  assert.equal(parentMatchesDirectorySearch(parent, "Hor%vat"), true);
   assert.equal(
     memberMatchesDirectoryFilter(
       { id: 14, firstName: "Mia", lastName: "Horvat" },
