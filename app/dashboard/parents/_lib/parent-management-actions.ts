@@ -24,20 +24,27 @@ import {
 import {
   activeParentLimitReached,
   isFailure,
+  PARENT_DELETE_LINKED_MESSAGE,
+  decideParentDeletion,
+  memberMatchesDirectoryFilter,
+  parentMatchesDirectorySearch,
   parentsVisibleToClub,
   parentSearchOrFilter,
   parseParentContact,
   parseParentRelation,
+  parentRelationLabel,
   type ParentDirectoryRow,
 } from "./parent-input";
 import {
   buildParentsExportWorkbook,
   parentExportName,
+  parentsDirectoryFilterLabel,
   parentsExportDate,
   parentsExportFilename,
 } from "./parents-export";
 import {
   formatParentsLinkedChildren,
+  formatParentsLinkedRelationships,
   parseParentsExportColumns,
   type ParentsPrintRow,
 } from "./parents-print-columns";
@@ -131,6 +138,7 @@ export type ClubParentRecord = {
   email: string | null;
   phone: string | null;
   linkedMembers: LinkedMemberRecord[];
+  relationshipCount: number;
 };
 
 const PARENT_ID_MAX = 2_147_483_647;
@@ -284,13 +292,19 @@ async function rejectDuplicateCreate(
   email: string | null,
   phone: string | null,
   sharedPhoneConfirmed: unknown,
-  sharedPhoneConfirmedPhone: unknown
+  sharedPhoneConfirmedPhone: unknown,
+  excludeParentId?: number
 ): Promise<ParentCreateActionResult | null> {
-  const candidates = await loadClubParentCandidates(supabase, clubId);
+  const loaded = await loadClubParentCandidates(supabase, clubId);
 
-  if (candidates === "error") {
+  if (loaded === "error") {
     return { ok: false, message: "Unable to verify existing parent contacts." };
   }
+
+  const candidates =
+    excludeParentId == null
+      ? loaded
+      : loaded.filter((candidate) => candidate.id !== excludeParentId);
 
   const decision = decideParentCreateDuplicates({
     match: matchParentCreateDuplicates({ email, phone }, candidates),
@@ -376,48 +390,93 @@ export async function searchClubParents(
   return { ok: true, parents: visible };
 }
 
-async function linkedMembersForParents(clubId: string, parentIds: number[]) {
-  const counts = new Map<number, number>();
+async function loadClubDirectoryParents(
+  supabase: ReturnType<typeof getMembersAdminClient>,
+  clubId: string
+) {
+  const rows = await loadPagedRows<{
+    id: number;
+    club_id: string;
+    first_name: string;
+    last_name: string;
+    email: string | null;
+    phone: string | null;
+  }>((from, to) =>
+    supabase
+      .from("parents")
+      .select("id, club_id, first_name, last_name, email, phone")
+      .eq("club_id", clubId)
+      .order("last_name", { ascending: true })
+      .order("first_name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
+
+  if (rows === "error") {
+    return "error" as const;
+  }
+
+  return parentsVisibleToClub(
+    rows.map((row) => ({
+      id: row.id,
+      clubId: row.club_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      email: row.email,
+      phone: row.phone,
+    })),
+    clubId
+  );
+}
+
+async function linkedDirectoryMembers(
+  clubId: string,
+  parentIds: number[]
+): Promise<Map<number, LinkedMemberRecord[]> | null> {
+  const grouped = new Map<number, LinkedMemberRecord[]>();
 
   if (parentIds.length === 0) {
-    return counts;
+    return grouped;
   }
 
   const supabase = getMembersAdminClient();
-  const links: Array<{ parent_id: number; member_id: number }> = [];
+  const links: Array<{ parent_id: number; member_id: number; relation: string | null }> = [];
 
   for (const parentChunk of chunkIds(parentIds)) {
-    const page = await loadPagedRows<{ parent_id: number; member_id: number }>(
-      (from, to) =>
-        supabase
-          .from("members_parents")
-          .select("parent_id, member_id")
-          .in("parent_id", parentChunk)
-          .order("parent_id", { ascending: true })
-          .order("member_id", { ascending: true })
-          .range(from, to)
+    const page = await loadPagedRows<{
+      parent_id: number;
+      member_id: number;
+      relation: string | null;
+    }>((from, to) =>
+      supabase
+        .from("members_parents")
+        .select("parent_id, member_id, relation")
+        .in("parent_id", parentChunk)
+        .order("parent_id", { ascending: true })
+        .order("member_id", { ascending: true })
+        .range(from, to)
     );
 
     if (page === "error") {
-      console.error("[parents] link counts failed");
+      console.error("[parents] directory links failed");
       return null;
     }
 
     links.push(...page);
   }
 
-  if (links.length === 0) {
-    return counts;
-  }
-
   const memberIds = Array.from(new Set(links.map((link) => link.member_id)));
-  const members: Array<{ id: number }> = [];
+  const members: Array<{ id: number; first_name: string; last_name: string }> = [];
 
   for (const memberChunk of chunkIds(memberIds)) {
-    const page = await loadPagedRows<{ id: number }>((from, to) =>
+    const page = await loadPagedRows<{
+      id: number;
+      first_name: string;
+      last_name: string;
+    }>((from, to) =>
       supabase
         .from("members")
-        .select("id")
+        .select("id, first_name, last_name")
         .eq("club_id", clubId)
         .in("id", memberChunk)
         .order("id", { ascending: true })
@@ -425,33 +484,113 @@ async function linkedMembersForParents(clubId: string, parentIds: number[]) {
     );
 
     if (page === "error") {
-      console.error("[parents] link count members failed");
+      console.error("[parents] directory member names failed");
       return null;
     }
 
     members.push(...page);
   }
 
-  const clubMemberIds = new Set(members.map((member) => member.id));
+  const membersById = new Map(members.map((member) => [member.id, member]));
 
   for (const link of links) {
-    if (!clubMemberIds.has(link.member_id)) {
-      continue;
-    }
-
-    counts.set(link.parent_id, (counts.get(link.parent_id) ?? 0) + 1);
+    const member = membersById.get(link.member_id);
+    if (!member) continue;
+    const current = grouped.get(link.parent_id) ?? [];
+    current.push({
+      memberId: member.id,
+      firstName: member.first_name,
+      lastName: member.last_name,
+      relation: link.relation,
+    });
+    grouped.set(link.parent_id, current);
   }
 
-  return counts;
+  return grouped;
+}
+
+async function parentIdsLinkedToMemberFilter(
+  clubId: string,
+  rawMember: string
+): Promise<Set<number> | "error" | null> {
+  const term = rawMember.trim();
+  if (!term) return null;
+
+  const supabase = getMembersAdminClient();
+  const members = await loadPagedRows<{
+    id: number;
+    first_name: string;
+    last_name: string;
+  }>((from, to) =>
+    supabase
+      .from("members")
+      .select("id, first_name, last_name")
+      .eq("club_id", clubId)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
+
+  if (members === "error") {
+    console.error("[parents] member filter failed");
+    return "error";
+  }
+
+  const memberIds = members
+    .filter((member) =>
+      memberMatchesDirectoryFilter(
+        {
+          id: member.id,
+          firstName: member.first_name,
+          lastName: member.last_name,
+        },
+        term
+      )
+    )
+    .map((member) => member.id);
+
+  if (memberIds.length === 0) {
+    return new Set();
+  }
+
+  const parentIds = new Set<number>();
+
+  for (const memberChunk of chunkIds(memberIds)) {
+    const page = await loadPagedRows<{ parent_id: number }>((from, to) =>
+      supabase
+        .from("members_parents")
+        .select("parent_id, member_id")
+        .in("member_id", memberChunk)
+        .order("parent_id", { ascending: true })
+        .range(from, to)
+    );
+
+    if (page === "error") {
+      console.error("[parents] member filter links failed");
+      return "error";
+    }
+
+    for (const link of page) {
+      parentIds.add(link.parent_id);
+    }
+  }
+
+  return parentIds;
 }
 
 export async function listClubParentDirectory(
   rawQuery = "",
-  rawPage: string | number = 1
+  rawPage: string | number = 1,
+  rawMember = ""
 ): Promise<
   | {
       ok: true;
-      parents: Array<ParentDirectoryRow & { linkedMemberCount: number }>;
+      parents: Array<
+        ParentDirectoryRow & {
+          linkedMemberCount: number;
+          linkedMembers: string;
+          relationships: string;
+        }
+      >;
       page: number;
       totalPages: number;
       totalCount: number;
@@ -471,79 +610,59 @@ export async function listClubParentDirectory(
   }
 
   const term = typeof rawQuery === "string" ? rawQuery : "";
-  const filter = parentSearchOrFilter(term);
+  const memberTerm = typeof rawMember === "string" ? rawMember : "";
   const pageNumber = Math.max(1, Number(rawPage) || 1);
-
-  if (!filter && term.trim()) {
-    return {
-      ok: true,
-      parents: [],
-      page: 1,
-      totalPages: 1,
-      totalCount: 0,
-    };
-  }
-
   const supabase = getMembersAdminClient();
-  let countQuery = supabase
-    .from("parents")
-    .select("id", { count: "exact", head: true })
-    .eq("club_id", clubId);
-  let query = supabase
-    .from("parents")
-    .select("id, club_id, first_name, last_name, email, phone")
-    .eq("club_id", clubId)
-    .order("last_name", { ascending: true })
-    .order("first_name", { ascending: true });
+  const loaded = await loadClubDirectoryParents(supabase, clubId);
 
-  if (filter) {
-    countQuery = countQuery.or(filter);
-    query = query.or(filter);
-  }
-
-  const from = (pageNumber - 1) * DIRECTORY_PAGE_SIZE;
-  const [{ count, error: countError }, { data, error }] = await Promise.all([
-    countQuery,
-    query.range(from, from + DIRECTORY_PAGE_SIZE - 1),
-  ]);
-
-  if (countError || error) {
-    console.error("[parents] directory failed", {
-      code: countError?.code ?? error?.code,
-    });
+  if (loaded === "error") {
+    console.error("[parents] directory failed");
     return { ok: false, message: PARENT_MANAGEMENT_PREPARED_MESSAGE };
   }
 
-  const visible = parentsVisibleToClub(
-    (data ?? []).map((row) => ({
-      id: row.id,
-      clubId: row.club_id,
-      firstName: row.first_name,
-      lastName: row.last_name,
-      email: row.email,
-      phone: row.phone,
-    })),
-    clubId
-  );
-  const counts = await linkedMembersForParents(
+  let visible = loaded.filter((parent) => parentMatchesDirectorySearch(parent, term));
+  const linkedFilter = await parentIdsLinkedToMemberFilter(clubId, memberTerm);
+
+  if (linkedFilter === "error") {
+    return { ok: false, message: "Unable to filter by linked member." };
+  }
+
+  if (linkedFilter) {
+    visible = visible.filter((parent) => linkedFilter.has(parent.id));
+  }
+
+  const totalCount = visible.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / DIRECTORY_PAGE_SIZE));
+  const safePage = Math.min(pageNumber, totalPages);
+  const from = (safePage - 1) * DIRECTORY_PAGE_SIZE;
+  const pageRows = visible.slice(from, from + DIRECTORY_PAGE_SIZE);
+  const links = await linkedDirectoryMembers(
     clubId,
-    visible.map((parent) => parent.id)
+    pageRows.map((parent) => parent.id)
   );
 
-  if (!counts) {
+  if (!links) {
     return { ok: false, message: "Unable to load linked members." };
   }
 
-  const totalCount = count ?? 0;
-
   return {
     ok: true,
-    parents: visible.map((parent) => ({
-      ...parent,
-      linkedMemberCount: counts.get(parent.id) ?? 0,
-    })),
-    page: pageNumber,
-    totalPages: Math.max(1, Math.ceil(totalCount / DIRECTORY_PAGE_SIZE)),
+    parents: pageRows.map((parent) => {
+      const linked = links.get(parent.id) ?? [];
+      return {
+        ...parent,
+        linkedMemberCount: linked.length,
+        linkedMembers: linked
+          .map((member) => `${member.firstName} ${member.lastName}`.trim())
+          .filter(Boolean)
+          .join("; "),
+        relationships: Array.from(
+          new Set(linked.map((member) => parentRelationLabel(member.relation)))
+        ).join("; "),
+      };
+    }),
+    page: safePage,
+    totalPages,
     totalCount,
   };
 }
@@ -639,6 +758,7 @@ export async function getClubParent(
       email: data.email,
       phone: data.phone,
       linkedMembers,
+      relationshipCount: (links ?? []).length,
     },
   };
 }
@@ -650,7 +770,9 @@ export async function updateParentContact(input: {
   email?: unknown;
   phone?: unknown;
   clientClubId?: unknown;
-}): Promise<MemberActionResult> {
+  sharedPhoneConfirmed?: unknown;
+  sharedPhoneConfirmedPhone?: unknown;
+}): Promise<ParentCreateActionResult> {
   const clubId = await managerClub();
   const closed = await rejectClosedWrites(clubId);
 
@@ -670,6 +792,43 @@ export async function updateParentContact(input: {
   }
 
   const supabase = getMembersAdminClient();
+  const { data: current, error: currentError } = await supabase
+    .from("parents")
+    .select("id, club_id, email, phone")
+    .eq("id", parsedId)
+    .eq("club_id", contact.contact.clubId)
+    .maybeSingle();
+
+  if (currentError) {
+    console.error("[parents] update lookup failed", { code: currentError.code });
+    return { ok: false, message: "Unable to update parent." };
+  }
+
+  if (!current || current.club_id !== contact.contact.clubId) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  const emailChanged =
+    (current.email ?? null) !== contact.contact.email;
+  const phoneChanged =
+    (current.phone ?? null) !== contact.contact.phone;
+
+  if (emailChanged || phoneChanged) {
+    const duplicate = await rejectDuplicateCreate(
+      supabase,
+      contact.contact.clubId,
+      emailChanged ? contact.contact.email : null,
+      phoneChanged ? contact.contact.phone : null,
+      input.sharedPhoneConfirmed,
+      input.sharedPhoneConfirmedPhone,
+      parsedId
+    );
+
+    if (duplicate) {
+      return duplicate;
+    }
+  }
+
   const patch: {
     first_name: string;
     last_name: string;
@@ -706,6 +865,87 @@ export async function updateParentContact(input: {
   revalidateParent(parsedId, linkedMemberIds);
 
   return { ok: true, message: "Parent updated." };
+}
+
+export async function deleteParentContact(input: {
+  parentId: number | string;
+  clientClubId?: unknown;
+}): Promise<MemberActionResult> {
+  const clubId = await managerClub();
+  const closed = await rejectClosedWrites(clubId);
+
+  if (closed) {
+    return closed;
+  }
+
+  if (
+    input.clientClubId != null &&
+    String(input.clientClubId) !== "" &&
+    String(input.clientClubId) !== clubId
+  ) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  const parsedId = parseParentId(input.parentId);
+
+  if (!parsedId || !clubId) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  const supabase = getMembersAdminClient();
+  const { data: parent, error: parentError } = await supabase
+    .from("parents")
+    .select("id, club_id")
+    .eq("id", parsedId)
+    .eq("club_id", clubId)
+    .maybeSingle();
+
+  if (parentError) {
+    console.error("[parents] delete lookup failed", { code: parentError.code });
+    return { ok: false, message: "Unable to delete parent." };
+  }
+
+  if (!parent || parent.club_id !== clubId) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  const { data: links, error: linkError } = await supabase
+    .from("members_parents")
+    .select("member_id")
+    .eq("parent_id", parsedId);
+
+  if (linkError || !links) {
+    console.error("[parents] delete relationship check failed", {
+      code: linkError?.code,
+    });
+    return { ok: false, message: "Unable to inspect parent relationships." };
+  }
+
+  const decision = decideParentDeletion(links.length);
+
+  if (!decision.ok) {
+    return { ok: false, message: PARENT_DELETE_LINKED_MESSAGE };
+  }
+
+  const { data, error } = await supabase
+    .from("parents")
+    .delete()
+    .eq("id", parsedId)
+    .eq("club_id", clubId)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[parents] delete failed", { code: error.code });
+    return { ok: false, message: "Unable to delete parent." };
+  }
+
+  if (!data) {
+    return { ok: false, message: "Parent not found." };
+  }
+
+  revalidateParent(parsedId);
+  return { ok: true, message: "Parent deleted." };
 }
 
 export async function createParentAndLink(input: {
@@ -1072,22 +1312,37 @@ async function loadClubName(
 async function linkedChildrenForExport(
   clubId: string,
   parentIds: number[]
-): Promise<Map<number, Array<{ firstName: string; lastName: string }>> | null> {
-  const grouped = new Map<number, Array<{ firstName: string; lastName: string }>>();
+): Promise<
+  Map<
+    number,
+    Array<{ firstName: string; lastName: string; relation: string | null }>
+  > | null
+> {
+  const grouped = new Map<
+    number,
+    Array<{ firstName: string; lastName: string; relation: string | null }>
+  >();
 
   if (parentIds.length === 0) {
     return grouped;
   }
 
   const supabase = getMembersAdminClient();
-  const links: Array<{ parent_id: number; member_id: number }> = [];
+  const links: Array<{
+    parent_id: number;
+    member_id: number;
+    relation: string | null;
+  }> = [];
 
   for (const parentChunk of chunkIds(parentIds)) {
-    const page = await loadPagedRows<{ parent_id: number; member_id: number }>(
-      (from, to) =>
+    const page = await loadPagedRows<{
+      parent_id: number;
+      member_id: number;
+      relation: string | null;
+    }>((from, to) =>
         supabase
           .from("members_parents")
-          .select("parent_id, member_id")
+          .select("parent_id, member_id, relation")
           .in("parent_id", parentChunk)
           .order("parent_id", { ascending: true })
           .order("member_id", { ascending: true })
@@ -1145,6 +1400,7 @@ async function linkedChildrenForExport(
     current.push({
       firstName: member.first_name,
       lastName: member.last_name,
+      relation: link.relation,
     });
     grouped.set(link.parent_id, current);
   }
@@ -1153,14 +1409,17 @@ async function linkedChildrenForExport(
 }
 
 export async function listParentsForExport(
-  rawQuery = ""
+  rawQuery = "",
+  rawMember = ""
 ): Promise<ParentsExportPayload> {
   const clubId = await managerClub();
   const exportedOn = parentsExportDate();
   const search = typeof rawQuery === "string" ? rawQuery : "";
+  const member = typeof rawMember === "string" ? rawMember : "";
+  const filterLabel = parentsDirectoryFilterLabel(search, member);
 
   if (!clubId) {
-    return { clubName: "Club", search, exportedOn, rows: [] };
+    return { clubName: "Club", search: filterLabel, exportedOn, rows: [] };
   }
 
   const schemaReady = await probeParentsClubSchemaLive();
@@ -1168,18 +1427,7 @@ export async function listParentsForExport(
   if (!schemaReady) {
     return {
       clubName: await loadClubName(getMembersAdminClient(), clubId),
-      search,
-      exportedOn,
-      rows: [],
-    };
-  }
-
-  const filter = parentSearchOrFilter(search);
-
-  if (!filter && search.trim()) {
-    return {
-      clubName: await loadClubName(getMembersAdminClient(), clubId),
-      search,
+      search: filterLabel,
       exportedOn,
       rows: [],
     };
@@ -1197,7 +1445,7 @@ export async function listParentsForExport(
   let from = 0;
 
   while (true) {
-    let query = supabase
+    const { data, error } = await supabase
       .from("parents")
       .select("id, club_id, first_name, last_name, email, phone, created_at")
       .eq("club_id", clubId)
@@ -1205,12 +1453,6 @@ export async function listParentsForExport(
       .order("first_name", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + EXPORT_PAGE_SIZE - 1);
-
-    if (filter) {
-      query = query.or(filter);
-    }
-
-    const { data, error } = await query;
 
     if (error) {
       throw new Error("Unable to export parents.");
@@ -1236,9 +1478,22 @@ export async function listParentsForExport(
     from += EXPORT_PAGE_SIZE;
   }
 
+  let visible = parents.filter((parent) =>
+    parentMatchesDirectorySearch(parent, search)
+  );
+  const linkedFilter = await parentIdsLinkedToMemberFilter(clubId, member);
+
+  if (linkedFilter === "error") {
+    throw new Error("Unable to export parents.");
+  }
+
+  if (linkedFilter) {
+    visible = visible.filter((parent) => linkedFilter.has(parent.id));
+  }
+
   const children = await linkedChildrenForExport(
     clubId,
-    parents.map((parent) => parent.id)
+    visible.map((parent) => parent.id)
   );
 
   if (!children) {
@@ -1247,13 +1502,17 @@ export async function listParentsForExport(
 
   return {
     clubName: await loadClubName(supabase, clubId),
-    search,
+    search: filterLabel,
     exportedOn,
-    rows: parents.map((parent) => ({
+    rows: visible.map((parent) => ({
       name: parentExportName(parent.firstName, parent.lastName),
       email: parent.email ?? "",
       phone: parent.phone ?? "",
       children: formatParentsLinkedChildren(children.get(parent.id) ?? []),
+      relationship: formatParentsLinkedRelationships(
+        children.get(parent.id) ?? [],
+        parentRelationLabel
+      ),
       created: parent.createdAt,
     })),
   };
@@ -1261,7 +1520,8 @@ export async function listParentsForExport(
 
 export async function exportParentsWorkbook(
   rawQuery = "",
-  columns?: readonly string[]
+  columns?: readonly string[],
+  rawMember = ""
 ): Promise<{
   filename: string;
   base64: string;
@@ -1271,7 +1531,7 @@ export async function exportParentsWorkbook(
   if (selected.length === 0) {
     throw new Error("Select at least one column.");
   }
-  const payload = await listParentsForExport(rawQuery);
+  const payload = await listParentsForExport(rawQuery, rawMember);
   const bytes = await buildParentsExportWorkbook(payload.rows, selected);
   return {
     filename: parentsExportFilename(payload.exportedOn),

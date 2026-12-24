@@ -17,6 +17,7 @@ export const PARENTS_PRINT_COLUMN_IDS = [
   "email",
   "phone",
   "children",
+  "relationship",
   "created",
 ] as const;
 
@@ -32,6 +33,7 @@ export const PARENTS_PRINT_DEFAULT_COLUMNS: readonly ParentsPrintColumnId[] = [
   "email",
   "phone",
   "children",
+  "relationship",
 ];
 
 export type ParentsPrintPreference = {
@@ -44,6 +46,7 @@ export type ParentsPrintRow = {
   email: string;
   phone: string;
   children: string;
+  relationship: string;
   created: string;
 };
 
@@ -128,6 +131,20 @@ export function formatParentsLinkedChildren(
 ): string {
   return children
     .map((child) => `${child.firstName} ${child.lastName}`.trim())
+    .filter(Boolean)
+    .join("; ");
+}
+
+export function formatParentsLinkedRelationships(
+  children: Array<{ firstName: string; lastName: string; relation: string | null }>,
+  labelFor: (relation: string | null) => string
+): string {
+  return children
+    .map((child) => {
+      const name = `${child.firstName} ${child.lastName}`.trim();
+      const relation = labelFor(child.relation);
+      return name ? `${name} (${relation})` : relation;
+    })
     .filter(Boolean)
     .join("; ");
 }

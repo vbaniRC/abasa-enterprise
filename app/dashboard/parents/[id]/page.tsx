@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
+import { DeleteParentButton } from "@/app/dashboard/parents/_components/DeleteParentButton";
 import { ParentChildrenManager } from "@/app/dashboard/parents/_components/ParentChildrenManager";
 import { ParentEditor } from "@/app/dashboard/parents/_components/ParentEditor";
 import {
@@ -73,6 +74,15 @@ export default async function EditParentPage({ params }: PageProps) {
           <ParentChildrenManager
             parentId={parent.id}
             linkedMembers={parent.linkedMembers}
+            canWrite={status.canWrite}
+          />
+        </ModuleCard>
+        <ModuleCard title="Delete parent">
+          <DeleteParentButton
+            parentId={parent.id}
+            parentName={`${parent.firstName} ${parent.lastName}`.trim()}
+            linkedMemberCount={parent.relationshipCount}
+            visibleLinkedMemberCount={parent.linkedMembers.length}
             canWrite={status.canWrite}
           />
         </ModuleCard>

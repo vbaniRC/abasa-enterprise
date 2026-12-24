@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { updateParentContact } from "@/app/dashboard/parents/_lib/parent-management-actions";
+import type { ParentCreateCandidate } from "@/app/dashboard/parents/_lib/parent-create-duplicates";
 import { PARENT_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/parents/_lib/parent-management-gate";
+import { reliableParentPhoneKey } from "@/app/dashboard/parents/_lib/parent-input";
 
 type ParentEditorProps = {
   parentId: number;
@@ -32,7 +34,13 @@ export function ParentEditor({
   const [message, setMessage] = useState<string | null>(
     canWrite ? null : PARENT_MANAGEMENT_PREPARED_MESSAGE
   );
+  const [candidates, setCandidates] = useState<ParentCreateCandidate[]>([]);
+  const [duplicateKind, setDuplicateKind] = useState<string | null>(null);
+  const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const sharedPhoneConfirmed =
+    confirmedPhone !== null &&
+    reliableParentPhoneKey(confirmedPhone) === reliableParentPhoneKey(form.phone);
 
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,9 +56,13 @@ export function ParentEditor({
         lastName: form.lastName,
         email: form.email,
         phone: form.phone,
+        sharedPhoneConfirmed,
+        sharedPhoneConfirmedPhone: confirmedPhone,
       })
         .then((result) => {
           setMessage(result.message);
+          setDuplicateKind(result.duplicateKind ?? null);
+          setCandidates(result.candidates ?? []);
         })
         .catch(() => {
           setMessage("Could not save this parent. Refresh and try again.");
@@ -117,13 +129,41 @@ export function ParentEditor({
             id="edit-parent-phone"
             className={ui.input}
             value={form.phone}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, phone: event.target.value }))
-            }
+            onChange={(event) => {
+              setConfirmedPhone(null);
+              setForm((current) => ({ ...current, phone: event.target.value }));
+            }}
             disabled={!canWrite || isPending}
           />
         </div>
       </div>
+      {candidates.length > 0 ? (
+        <section className="space-y-3 rounded-2xl border border-panel p-4">
+          <h3 className="text-base font-semibold text-heading">Existing parent profiles</h3>
+          <ul className="space-y-2">
+            {candidates.map((candidate) => (
+              <li key={candidate.id} className="text-sm text-heading">
+                {candidate.firstName} {candidate.lastName}
+                {candidate.email ? ` · ${candidate.email}` : ""}
+                {candidate.phone ? ` · ${candidate.phone}` : ""}
+              </li>
+            ))}
+          </ul>
+          {duplicateKind === "possible_duplicate" ? (
+            <label className="flex items-start gap-2 text-sm text-content">
+              <input
+                type="checkbox"
+                checked={sharedPhoneConfirmed}
+                disabled={!canWrite || isPending}
+                onChange={(event) =>
+                  setConfirmedPhone(event.target.checked ? form.phone : null)
+                }
+              />
+              <span>This is a shared family phone. Keep this parent profile.</span>
+            </label>
+          ) : null}
+        </section>
+      ) : null}
       <button type="submit" className={ui.btnPrimary} disabled={!canWrite || isPending}>
         Save changes
       </button>

@@ -8,6 +8,7 @@ import {
   PARENTS_PRINT_STORAGE_KEY,
   defaultParentsPrintPreference,
   formatParentsLinkedChildren,
+  formatParentsLinkedRelationships,
   moveParentsPrintColumn,
   parseParentsExportColumns,
   parseParentsPrintColumns,
@@ -27,6 +28,7 @@ const sample: ParentsPrintRow = {
   email: "sime.djuric@example-club.hr",
   phone: "+385 91 111 222",
   children: "Mia Horvat; Luka Horvat",
+  relationship: "Mia Horvat (Mother); Luka Horvat (Father)",
   created: "2024-03-09T10:00:00.000Z",
 };
 
@@ -43,6 +45,7 @@ test("column registry includes schema-supported parent fields only", () => {
     "email",
     "phone",
     "children",
+    "relationship",
     "created",
   ]);
   assert.equal(PARENTS_PRINT_COLUMN_IDS.includes("address" as never), false);
@@ -55,6 +58,7 @@ test("print columns keep a valid custom order and drop unknown ids", () => {
     "email",
     "phone",
     "children",
+    "relationship",
   ]);
   assert.equal(serializeParentsPrintColumns(["created", "name"]), "created,name");
 });
@@ -76,6 +80,20 @@ test("linked children stay readable names in one cell", () => {
     "Mia Horvat; Luka Horvat"
   );
   assert.equal(parentsPrintCell(sample, "children"), "Mia Horvat; Luka Horvat");
+  assert.equal(
+    formatParentsLinkedRelationships(
+      [
+        { firstName: "Mia", lastName: "Horvat", relation: "mother" },
+        { firstName: "Luka", lastName: "Horvat", relation: "father" },
+      ],
+      (relation) => (relation === "mother" ? "Mother" : "Father")
+    ),
+    "Mia Horvat (Mother); Luka Horvat (Father)"
+  );
+  assert.equal(
+    parentsPrintCell(sample, "relationship"),
+    "Mia Horvat (Mother); Luka Horvat (Father)"
+  );
   assert.equal(parentsPrintCell(sample, "created"), "2024-03-09");
 });
 
@@ -97,11 +115,11 @@ test("print and excel preferences use separate storage keys", () => {
     },
   };
   writeParentsPrintPreference(storage, {
-    order: ["phone", "name", "email", "children", "created"],
+    order: ["phone", "name", "email", "children", "relationship", "created"],
     selected: ["phone", "name"],
   });
   writeParentsExcelPreference(storage, {
-    order: ["created", "name", "email", "phone", "children"],
+    order: ["created", "name", "email", "phone", "children", "relationship"],
     selected: ["created"],
   });
   assert.deepEqual(readParentsPrintPreference(storage).selected, ["phone", "name"]);
@@ -110,6 +128,6 @@ test("print and excel preferences use separate storage keys", () => {
   assert.equal(store.has(PARENTS_EXCEL_STORAGE_KEY), true);
   assert.deepEqual(
     selectedParentsPrintColumns(defaultParentsPrintPreference()),
-    ["name", "email", "phone", "children"]
+    ["name", "email", "phone", "children", "relationship"]
   );
 });

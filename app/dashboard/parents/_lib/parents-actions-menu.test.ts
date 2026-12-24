@@ -25,11 +25,12 @@ test("parents header moves Add Parent and Import into the Actions menu", () => {
   assert.ok(importExcel > add);
   assert.ok(print > importExcel);
   assert.ok(excel > print);
-  assert.match(actions, /ACTIONS/);
+  assert.match(actions, />\s*Actions\s*</);
   assert.match(actions, /href="\/dashboard\/parents\/new"/);
   assert.match(actions, /href="\/dashboard\/parents\/import"/);
   assert.match(actions, /ParentsPrintDialog/);
   assert.match(actions, /exportParentsWorkbook/);
+  assert.match(actions, /member/);
   assert.match(actions, /aria-haspopup="menu"/);
   assert.match(actions, /ArrowDown/);
   assert.match(actions, /Escape/);
