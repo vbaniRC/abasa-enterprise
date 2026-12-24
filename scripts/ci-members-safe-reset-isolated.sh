@@ -88,9 +88,10 @@ insert into public.members (id, club_id, first_name, last_name, email, oib, exte
   (1, '11111111-1111-1111-1111-111111111111', 'Protected', 'Roster', 'protected.roster@example.test', '12345678903', 'SAFE-1', true, '11111111-1111-1111-1111-111111111111/1/photo.jpg'),
   (2, '11111111-1111-1111-1111-111111111111', 'Eligible', 'Member', 'eligible.member@example.test', '00000000001', 'SAFE-2', true, '11111111-1111-1111-1111-111111111111/2/photo.jpg'),
   (3, '11111111-1111-1111-1111-111111111111', 'Paid', 'Member', 'paid.member@example.test', null, 'SAFE-3', true, null),
-  (4, '22222222-2222-2222-2222-222222222222', 'Other', 'Club', 'other.club@example.test', null, 'SAFE-B', true, null);
+  (4, '22222222-2222-2222-2222-222222222222', 'Other', 'Club', 'other.club@example.test', null, 'SAFE-B', true, null),
+  (5, '11111111-1111-1111-1111-111111111111', 'Already', 'Inactive', 'already.inactive@example.test', null, 'SAFE-5', false, null);
 
-select setval(pg_get_serial_sequence('public.members', 'id'), 4);
+select setval(pg_get_serial_sequence('public.members', 'id'), 5);
 
 insert into public.parents (id, club_id, first_name, last_name) values
   (10, '11111111-1111-1111-1111-111111111111', 'Parent', 'One'),
@@ -107,7 +108,8 @@ insert into public.members_groups (member_id, group_id) values
   (4, '44444444-4444-4444-4444-444444444444');
 
 insert into public.training_session_members (session_id, member_id, club_id) values
-  ('55555555-5555-5555-5555-555555555555', 1, '11111111-1111-1111-1111-111111111111');
+  ('55555555-5555-5555-5555-555555555555', 1, '11111111-1111-1111-1111-111111111111'),
+  ('55555555-5555-5555-5555-555555555555', 5, '11111111-1111-1111-1111-111111111111');
 
 insert into public.training_session_attendance (session_id, member_id, club_id, status) values
   ('55555555-5555-5555-5555-555555555555', 1, '11111111-1111-1111-1111-111111111111', 'present');
@@ -147,7 +149,8 @@ expect_eq "coach rejected" "$COACH" "forbidden"
 
 PREFLIGHT_A="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.preflight_members_safe_reset()::text;")"
 echo "$PREFLIGHT_A" | grep -q '"eligible_for_deletion": 1' || fail "club A eligible count"
-echo "$PREFLIGHT_A" | grep -q '"requiring_deactivation": 2' || fail "club A protected count"
+echo "$PREFLIGHT_A" | grep -q '"requiring_deactivation": 2' || fail "club A deactivation count"
+echo "$PREFLIGHT_A" | grep -q '"retained_protected": 3' || fail "club A retained protected count"
 echo "$PREFLIGHT_A" | grep -q '"blocked_by_other_dependencies": 1' || fail "club A financial block count"
 echo "$PREFLIGHT_A" | grep -q '"financial_records_requiring_protection": 1' || fail "club A payment count"
 echo "PASS club A preflight counts"
@@ -167,6 +170,22 @@ expect_eq "missing confirmation" "$MISSING_CONFIRM" "confirmation_mismatch"
 STALE="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.execute_members_safe_reset('RESET CLUB MEMBERS', 'stale') ->> 'code';")"
 expect_eq "stale preflight" "$STALE" "stale_preflight"
 
+# Concurrent member insert must wait while the reset lock is held.
+LOCK_SQL="begin; lock table public.members in share row exclusive mode; select pg_sleep(4); commit;"
+sudo -u postgres psql -d "$DB_NAME" -c "$LOCK_SQL" >/tmp/safe-reset-table-lock.log 2>&1 &
+TABLE_LOCK_PID=$!
+sleep 1
+set +e
+INSERT_WAIT="$(sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "set lock_timeout = '1s'; insert into public.members (club_id, first_name, last_name, active) values ('11111111-1111-1111-1111-111111111111', 'Concurrent', 'Insert', true);" 2>&1)"
+INSERT_STATUS=$?
+set -e
+if [[ "$INSERT_STATUS" -eq 0 ]]; then
+  fail "concurrent member insert was not blocked by the reset table lock"
+fi
+echo "$INSERT_WAIT" | grep -qi "lock timeout\\|canceling statement" || fail "concurrent insert failed for an unexpected reason: ${INSERT_WAIT}"
+echo "PASS concurrent member insert blocked"
+wait "$TABLE_LOCK_PID" || true
+
 # Concurrent reset: hold the club advisory lock in another session.
 LOCK_SQL="select pg_advisory_lock(hashtext('members_safe_reset'), hashtext('11111111-1111-1111-1111-111111111111')); select pg_sleep(8);"
 sudo -u postgres psql -d "$DB_NAME" -c "$LOCK_SQL" >/tmp/safe-reset-lock.log 2>&1 &
@@ -182,8 +201,15 @@ RESULT_A="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.execut
 echo "$RESULT_A" | grep -q '"ok": true' || fail "club A reset failed: ${RESULT_A}"
 echo "$RESULT_A" | grep -q '"deleted_count": 1' || fail "club A deleted count"
 echo "$RESULT_A" | grep -q '"deactivated_count": 2' || fail "club A deactivated count"
+echo "$RESULT_A" | grep -q '"retained_protected_count": 3' || fail "club A retained protected count"
 echo "PASS club A reset executed"
 
+PREFLIGHT_AFTER="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.preflight_members_safe_reset()::text;")"
+echo "$PREFLIGHT_AFTER" | grep -q '"requiring_deactivation": 0' || fail "post-reset deactivation count"
+echo "$PREFLIGHT_AFTER" | grep -q '"retained_protected": 3' || fail "post-reset retained protected count"
+echo "PASS post-reset deactivation count excludes inactive members"
+
+expect_eq "already inactive protected member remains" "$(scalar "select count(*)::text from public.members where id = 5 and not active")" "1"
 expect_eq "protected member remains" "$(scalar "select count(*)::text from public.members where id = 1")" "1"
 expect_eq "protected member inactive" "$(scalar "select active::text from public.members where id = 1")" "false"
 expect_eq "protected member id unchanged" "$(scalar "select id::text from public.members where id = 1")" "1"

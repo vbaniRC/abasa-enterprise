@@ -181,6 +181,7 @@ declare
   v_total integer := 0;
   v_eligible integer := 0;
   v_deactivate integer := 0;
+  v_retained integer := 0;
   v_blocked integer := 0;
   v_parent_links integer := 0;
   v_group_links integer := 0;
@@ -240,6 +241,7 @@ begin
   select
     count(*)::integer,
     count(*) filter (where not protected)::integer,
+    count(*) filter (where protected and active)::integer,
     count(*) filter (where protected)::integer,
     count(*) filter (where has_other_block)::integer,
     md5(
@@ -259,6 +261,7 @@ begin
     v_total,
     v_eligible,
     v_deactivate,
+    v_retained,
     v_blocked,
     v_fingerprint
   from classified;
@@ -310,6 +313,7 @@ begin
     'total_members', v_total,
     'eligible_for_deletion', v_eligible,
     'requiring_deactivation', v_deactivate,
+    'retained_protected', v_retained,
     'blocked_by_other_dependencies', v_blocked,
     'parent_relationships_affected', v_parent_links,
     'group_memberships_affected', v_group_links,
@@ -320,6 +324,7 @@ begin
       v_total::text || '|' ||
       v_eligible::text || '|' ||
       v_deactivate::text || '|' ||
+      v_retained::text || '|' ||
       v_blocked::text || '|' ||
       v_parent_links::text || '|' ||
       v_group_links::text || '|' ||
@@ -481,6 +486,10 @@ begin
     );
   end if;
 
+  -- Block concurrent member inserts, updates, and deletes for this reset.
+  -- Row locks alone do not stop a new member from being committed mid-reset.
+  lock table public.members in share row exclusive mode;
+
   perform 1
   from public.members as m
   where m.club_id = v_club_id
@@ -531,6 +540,10 @@ begin
     );
 
   get diagnostics v_deactivated = row_count;
+
+  if v_deactivated <> coalesce((v_plan ->> 'requiring_deactivation')::integer, -1) then
+    raise exception 'Safe Reset deactivation count mismatch';
+  end if;
 
   delete from public.members as m
   where m.club_id = v_club_id
@@ -584,7 +597,7 @@ begin
     'message', 'Club members reset completed.',
     'deleted_count', v_deleted,
     'deactivated_count', v_deactivated,
-    'retained_protected_count', coalesce((v_plan ->> 'requiring_deactivation')::integer, 0),
+    'retained_protected_count', coalesce((v_plan ->> 'retained_protected')::integer, 0),
     'photo_paths', v_photo_paths,
     'club_name', v_plan ->> 'club_name'
   );

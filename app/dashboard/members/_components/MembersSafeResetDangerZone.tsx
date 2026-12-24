@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -30,6 +30,7 @@ export function MembersSafeResetDangerZone() {
   const [preflight, setPreflight] = useState<MembersSafeResetPreflight | null>(
     null
   );
+  const resetInFlight = useRef(false);
 
   async function openDialog() {
     setBusy(true);
@@ -53,7 +54,7 @@ export function MembersSafeResetDangerZone() {
   }
 
   async function confirmReset() {
-    if (!preflight || busy) {
+    if (!preflight || busy || resetInFlight.current) {
       return;
     }
 
@@ -61,6 +62,7 @@ export function MembersSafeResetDangerZone() {
       return;
     }
 
+    resetInFlight.current = true;
     setBusy(true);
     setMessage(null);
     try {
@@ -95,6 +97,7 @@ export function MembersSafeResetDangerZone() {
     } catch {
       setMessage("Unable to reset club members.");
     } finally {
+      resetInFlight.current = false;
       setBusy(false);
     }
   }

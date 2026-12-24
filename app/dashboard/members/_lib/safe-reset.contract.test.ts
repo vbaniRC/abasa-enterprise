@@ -60,6 +60,9 @@ describe("Members Safe Reset contract", () => {
     assert.match(migration, /private\.can_manage_club/);
     assert.match(migration, /members_safe_reset_constraints_ok/);
     assert.match(migration, /pg_try_advisory_xact_lock/);
+    assert.match(migration, /lock table public\.members in share row exclusive mode/);
+    assert.match(migration, /count\(\*\) filter \(where protected and active\)/);
+    assert.match(ui, /resetInFlight/);
     assert.match(migration, /writes_enabled boolean not null default false/);
     assert.doesNotMatch(migration, /delete from public\.training_session_members/i);
     assert.doesNotMatch(migration, /delete from public\.parents/i);
