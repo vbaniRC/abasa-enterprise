@@ -192,13 +192,21 @@ test("print header uses All programmes and All groups when filters are empty", (
 
 test("export actions stay on the signed-in club and ignore the current page", () => {
   const actions = readFileSync("app/dashboard/members/_lib/actions.ts", "utf8");
-  const exportFn = actions.slice(actions.indexOf("export async function listMembersForExport"));
+  const exportFn = actions.slice(
+    actions.indexOf("export async function listMembersForExport"),
+    actions.indexOf("export type MembersGroupedPrintPayload")
+  );
+  const exportLoader = actions.slice(
+    actions.indexOf("async function loadMembersForExport"),
+    actions.indexOf("async function loadMemberGroupLinks")
+  );
   const filterNames = actions.slice(actions.indexOf("function membersPrintFilterNames"));
   const workbookFn = actions.slice(actions.indexOf("export async function exportMembersWorkbook"));
   assert.match(exportFn, /resolveMembersListScope/);
-  assert.match(exportFn, /\.eq\("club_id", scope\.clubId\)/);
-  assert.match(exportFn, /EXPORT_PAGE_SIZE/);
-  assert.match(exportFn, /\.order\("id", \{ ascending: false \}\)/);
+  assert.match(exportFn, /loadMembersForExport/);
+  assert.match(exportLoader, /\.eq\("club_id", scope\.clubId\)/);
+  assert.match(exportLoader, /EXPORT_PAGE_SIZE/);
+  assert.match(exportLoader, /\.order\("id", \{ ascending: false \}\)/);
   assert.match(exportFn, /membersPrintFilterNames/);
   assert.match(filterNames, /selectedProgramId/);
   assert.match(filterNames, /selectedGroupIds/);
@@ -207,7 +215,7 @@ test("export actions stay on the signed-in club and ignore the current page", ()
   assert.match(actions, /MEMBERSHIP_PAGE_SIZE/);
   assert.match(actions, /MEMBER_ID_FILTER_CHUNK/);
   assert.match(actions, /if \(left\.created_at === null\) return -1/);
-  assert.match(exportFn, /loadMembersForIdChunks/);
+  assert.match(exportLoader, /loadMembersForIdChunks/);
   assert.match(actions, /retainClubGroupIds/);
   assert.match(actions, /uniqueMemberIds/);
   assert.doesNotMatch(exportFn, /parsed\.page/);

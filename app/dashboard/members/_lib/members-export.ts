@@ -19,6 +19,10 @@ import {
   type MembersPrintColumnId,
   type MembersPrintRow,
 } from "@/app/dashboard/members/_lib/members-print-columns";
+import {
+  membersPrintGroupHeading,
+  type MembersPrintGroupSection,
+} from "@/app/dashboard/members/_lib/members-print-groups";
 
 export const MEMBERS_EXPORT_COLUMNS = ["Name", "Email", "Phone", "Status"] as const;
 
@@ -168,6 +172,34 @@ export function membersPrintPageSize(
   return membersPrintUsesLandscape(columns) ? "A4 landscape" : "A4 portrait";
 }
 
+export function membersPrintGroupStyles(): string {
+  return `
+    .members-print-group { margin: 0 0 18px; }
+    .members-print-group-title {
+      margin: 16px 0 8px;
+      color: #0a4a32;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      break-after: avoid;
+      page-break-after: avoid;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .members-print-group table {
+      break-before: avoid;
+      page-break-before: avoid;
+    }
+    .members-print-group thead,
+    .members-print-group tbody tr:first-child {
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+  `;
+}
+
 export function membersPrintStyles(
   columns: readonly MembersPrintColumnId[],
   locale?: MembersExportLocale | string | null
@@ -246,6 +278,7 @@ export function buildMembersPrintHtml(input: {
   rows: Array<MembersExportRow | MembersPrintRow>;
   columns?: readonly MembersPrintColumnId[];
   locale?: MembersExportLocale | string | null;
+  groupSections?: readonly MembersPrintGroupSection[];
 }): string {
   const messages = membersExportMessages(input.locale);
   const columns =
@@ -269,18 +302,52 @@ export function buildMembersPrintHtml(input: {
         `<th>${escapeMembersExportHtml(membersPrintColumnLabel(column, messages.locale))}</th>`
     )
     .join("");
-  const body = input.rows
-    .map((row) => {
-      const printRow = asMembersPrintRow(row);
-      const cells = columns
-        .map((column) => {
-          const value = membersPrintCell(printRow, column, messages.locale);
-          return `<td>${escapeMembersExportHtml(value || "—")}</td>`;
-        })
-        .join("");
-      return `<tr>${cells}</tr>`;
-    })
-    .join("");
+  const renderRows = (rows: Array<MembersExportRow | MembersPrintRow>) =>
+    rows
+      .map((row) => {
+        const printRow = asMembersPrintRow(row);
+        const cells = columns
+          .map((column) => {
+            const value = membersPrintCell(printRow, column, messages.locale);
+            return `<td>${escapeMembersExportHtml(value || "—")}</td>`;
+          })
+          .join("");
+        return `<tr>${cells}</tr>`;
+      })
+      .join("");
+  const emptyRow = `<tr><td colspan="${columns.length}">${escapeMembersExportHtml(messages.emptyMembers)}</td></tr>`;
+  const body = renderRows(input.rows);
+  const groupSections = input.groupSections ?? [];
+  const tables =
+    groupSections.length > 0
+      ? groupSections
+          .map((section) => {
+            const heading = escapeMembersExportHtml(
+              membersPrintGroupHeading(section.name)
+            );
+            return `<section class="members-print-group">
+    <h2 class="members-print-group-title">${heading}</h2>
+    <table>
+      <thead>
+        <tr>${header}</tr>
+      </thead>
+      <tbody>
+        ${renderRows(section.rows)}
+      </tbody>
+    </table>
+  </section>`;
+          })
+          .join("\n  ")
+      : `<table>
+    <thead>
+      <tr>${header}</tr>
+    </thead>
+    <tbody>
+      ${body || emptyRow}
+    </tbody>
+  </table>`;
+  const groupStyles =
+    groupSections.length > 0 ? membersPrintGroupStyles() : "";
 
   return `<!DOCTYPE html>
 <html lang="${messages.htmlLang}">
@@ -288,7 +355,7 @@ export function buildMembersPrintHtml(input: {
   <meta charset="utf-8" />
   <title>${clubName} — ${escapeMembersExportHtml(messages.documentTitleSuffix)}</title>
   <style>
-    ${membersPrintStyles(columns, messages.locale)}
+    ${membersPrintStyles(columns, messages.locale)}${groupStyles}
   </style>
 </head>
 <body class="members-print">
@@ -301,14 +368,7 @@ export function buildMembersPrintHtml(input: {
     <div><dt>${escapeMembersExportHtml(messages.reportDate)}</dt><dd>${exportedOn}</dd></div>
     <div><dt>${escapeMembersExportHtml(messages.totalMembers)}</dt><dd>${totalMembers}</dd></div>
   </dl>
-  <table>
-    <thead>
-      <tr>${header}</tr>
-    </thead>
-    <tbody>
-      ${body || `<tr><td colspan="${columns.length}">${escapeMembersExportHtml(messages.emptyMembers)}</td></tr>`}
-    </tbody>
-  </table>
+  ${tables}
   <p class="members-print-footer">${messages.brand}</p>
 </body>
 </html>`;

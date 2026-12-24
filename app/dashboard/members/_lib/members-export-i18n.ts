@@ -42,6 +42,8 @@ export type MembersExportMessages = {
   exportToExcel: string;
   selectedColumnsPreview: string;
   selectAtLeastOneColumn: string;
+  printByGroups: string;
+  selectAtLeastOneGroup: string;
   closePdfDialog: string;
   closeExcelDialog: string;
   moveColumnUp: (label: string) => string;
@@ -82,6 +84,8 @@ const EN: MembersExportMessages = {
   exportToExcel: "Export to Excel",
   selectedColumnsPreview: "Selected columns",
   selectAtLeastOneColumn: "Select at least one column.",
+  printByGroups: "Print by Groups",
+  selectAtLeastOneGroup: "Select at least one group to print by groups.",
   closePdfDialog: "Close PDF report customization",
   closeExcelDialog: "Close Excel report customization",
   moveColumnUp: (label) => `Move ${label} up`,
@@ -132,6 +136,8 @@ const HR: MembersExportMessages = {
   exportToExcel: "Izvezi u Excel",
   selectedColumnsPreview: "Pregled odabranih stupaca",
   selectAtLeastOneColumn: "Odaberite najmanje jedan stupac.",
+  printByGroups: "Print by Groups",
+  selectAtLeastOneGroup: "Odaberite najmanje jednu grupu za ispis po grupama.",
   closePdfDialog: "Zatvori prilagodbu PDF izvještaja",
   closeExcelDialog: "Zatvori prilagodbu Excel izvještaja",
   moveColumnUp: (label) => `Pomakni ${label} gore`,
