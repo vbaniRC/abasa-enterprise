@@ -32,6 +32,7 @@ const BLOCK_EVENTS = [
   "touchend",
   "touchcancel",
   "drop",
+  "dragend",
 ] as const;
 
 const SHIELD_MS = 450;
@@ -55,6 +56,7 @@ export default function ScreenSaver() {
   const shieldTimerRef = useRef<number | null>(null);
   const shieldMaxTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
+  const dragActiveRef = useRef(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const syncBlockersRef = useRef<() => void>(() => {});
 
@@ -77,6 +79,7 @@ export default function ScreenSaver() {
       clearShieldTimer();
       clearShieldMaxTimer();
       pointerDownRef.current = false;
+      dragActiveRef.current = false;
       if (shieldRef.current) {
         shieldRef.current = false;
         setShieldActive(false);
@@ -95,7 +98,7 @@ export default function ScreenSaver() {
       }, SHIELD_MS);
       shieldMaxTimerRef.current = window.setTimeout(() => {
         shieldMaxTimerRef.current = null;
-        releaseShield();
+        if (!pointerDownRef.current && !dragActiveRef.current) releaseShield();
       }, SHIELD_MAX_MS);
       syncBlockersRef.current();
     }
@@ -135,9 +138,11 @@ export default function ScreenSaver() {
       if (!("clientX" in event) || !("clientY" in event)) return false;
       const pointer = event as PointerEvent;
       const origin = shownPointerRef.current;
-      return Boolean(
-        origin && origin.x === pointer.clientX && origin.y === pointer.clientY
-      );
+      if (!origin) {
+        shownPointerRef.current = { x: pointer.clientX, y: pointer.clientY };
+        return true;
+      }
+      return origin.x === pointer.clientX && origin.y === pointer.clientY;
     }
 
     function dismissVisibleOverlay(event: Event) {
@@ -147,6 +152,10 @@ export default function ScreenSaver() {
 
       if (event.type === "pointerdown" || event.type === "touchstart") {
         pointerDownRef.current = true;
+      }
+
+      if (event.type === "dragenter" || event.type === "dragover") {
+        dragActiveRef.current = true;
       }
 
       armShield();
@@ -204,7 +213,13 @@ export default function ScreenSaver() {
 
       if (event.type === "keyup" && pointerDownRef.current) return;
 
-      if (event.type === "click" || event.type === "keyup" || event.type === "drop") {
+      if (event.type === "drop" || event.type === "dragend") {
+        dragActiveRef.current = false;
+        releaseShield();
+        return;
+      }
+
+      if (event.type === "click" || event.type === "keyup") {
         releaseShield();
       }
     }
@@ -213,6 +228,9 @@ export default function ScreenSaver() {
       if (!visibleRef.current && !shieldRef.current) return;
       if (!event.isTrusted) return;
       event.preventDefault();
+      dragActiveRef.current = true;
+      if (visibleRef.current) dismissVisibleOverlay(event);
+      else armShield();
     }
 
     function syncBlockers() {
@@ -309,10 +327,11 @@ export default function ScreenSaver() {
     if (!parent) return;
 
     const siblings = Array.from(parent.children).filter((child) => child !== overlay);
-    for (const sibling of siblings) sibling.setAttribute("inert", "");
+    const blocked = siblings.filter((sibling) => !sibling.hasAttribute("inert"));
+    for (const sibling of blocked) sibling.setAttribute("inert", "");
 
     return () => {
-      for (const sibling of siblings) sibling.removeAttribute("inert");
+      for (const sibling of blocked) sibling.removeAttribute("inert");
     };
   }, [visible, shieldActive]);
 

@@ -210,6 +210,9 @@ test("screen saver overlay stays isolated from auth, imports, and exports", () =
   assert.match(component, /popstate/);
   assert.match(component, /beforeprint/);
   assert.match(component, /setAttribute\("inert", ""\)/);
+  assert.match(component, /!sibling\.hasAttribute\("inert"\)/);
+  assert.match(component, /dragActiveRef/);
+  assert.match(component, /shownPointerRef\.current = \{ x: pointer\.clientX, y: pointer\.clientY \}/);
   assert.match(component, /passive: true/);
   assert.match(styles, /@media print/);
   assert.match(styles, /abasa-ocean-float 6s ease-in-out infinite/);
