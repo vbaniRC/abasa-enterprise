@@ -38,6 +38,7 @@ const BLOCK_EVENTS = [
 const SHIELD_MS = 450;
 const SHIELD_MAX_MS = 2000;
 const SHIELD_STUCK_MS = 30000;
+const DRAG_ABANDON_GRACE_MS = 400;
 
 function subscribeToNothing() {
   return () => {};
@@ -61,6 +62,7 @@ export default function ScreenSaver() {
   const dragActiveRef = useRef(false);
   const dragSessionRef = useRef(false);
   const dragSeenSinceFocusRef = useRef(false);
+  const dragLeftAtRef = useRef(0);
   const escapeHeldRef = useRef(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const syncBlockersRef = useRef<() => void>(() => {});
@@ -189,38 +191,49 @@ export default function ScreenSaver() {
       }
 
       if (event.type === "dragenter" || event.type === "dragover") {
-        dragActiveRef.current = true;
-        dragSessionRef.current = true;
-        dragSeenSinceFocusRef.current = true;
+        markDragReturned();
       }
 
       armShield();
       controller.noteActivity();
     }
 
+    function markDragReturned() {
+      dragSeenSinceFocusRef.current = true;
+      dragActiveRef.current = true;
+      dragSessionRef.current = true;
+    }
+
+    function markDragLeftWindow() {
+      if (!dragSessionRef.current) return;
+      dragSeenSinceFocusRef.current = false;
+      dragLeftAtRef.current = Date.now();
+    }
+
+    function releaseAbandonedDrag(event: Event) {
+      if (!dragSessionRef.current || !event.isTrusted || event.type !== "pointermove") {
+        return false;
+      }
+      if (!document.hasFocus() || dragSeenSinceFocusRef.current) return false;
+      if (Date.now() - dragLeftAtRef.current < DRAG_ABANDON_GRACE_MS) return false;
+      releaseShield();
+      return true;
+    }
+
     function onActivity(event: Event) {
       rememberPointer(event);
 
+      if (dragSessionRef.current && event.isTrusted && event.type === "dragenter") {
+        markDragReturned();
+        if (visibleRef.current) dismissVisibleOverlay(event);
+        else armShield();
+        return;
+      }
+
+      if (releaseAbandonedDrag(event)) return;
+
       if (visibleRef.current || shieldRef.current) {
         dismissVisibleOverlay(event);
-        return;
-      }
-
-      if (dragSessionRef.current && event.isTrusted && event.type === "dragenter") {
-        dragSeenSinceFocusRef.current = true;
-        dragActiveRef.current = true;
-        armShield();
-        return;
-      }
-
-      if (
-        dragSessionRef.current &&
-        event.isTrusted &&
-        document.hasFocus() &&
-        !dragSeenSinceFocusRef.current &&
-        (event.type === "pointermove" || event.type === "pointerdown")
-      ) {
-        releaseShield();
         return;
       }
 
@@ -316,11 +329,16 @@ export default function ScreenSaver() {
       if (!event.isTrusted) return;
       event.preventDefault();
       event.stopPropagation();
-      dragSeenSinceFocusRef.current = true;
-      dragActiveRef.current = true;
-      dragSessionRef.current = true;
+      markDragReturned();
       if (visibleRef.current) dismissVisibleOverlay(event);
       else armShield();
+    }
+
+    function onDragLeave(event: Event) {
+      if (!dragSessionRef.current || !event.isTrusted) return;
+      const related = "relatedTarget" in event ? (event as DragEvent).relatedTarget : null;
+      if (related instanceof Node && document.documentElement.contains(related)) return;
+      markDragLeftWindow();
     }
 
     function syncBlockers() {
@@ -369,12 +387,16 @@ export default function ScreenSaver() {
     }
 
     function onWindowBlur() {
-      if (!shieldRef.current || dragSessionRef.current) return;
+      if (dragSessionRef.current) {
+        markDragLeftWindow();
+        return;
+      }
+      if (!shieldRef.current) return;
       releaseShield();
     }
 
     function onWindowFocus() {
-      if (dragSessionRef.current) dragSeenSinceFocusRef.current = false;
+      if (dragSessionRef.current) markDragLeftWindow();
     }
 
     for (const eventName of ACTIVITY_EVENTS) {
@@ -389,6 +411,7 @@ export default function ScreenSaver() {
     window.addEventListener("afterprint", onAfterPrint);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("focus", onWindowFocus);
+    document.addEventListener("dragleave", onDragLeave);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
@@ -407,6 +430,7 @@ export default function ScreenSaver() {
       window.removeEventListener("afterprint", onAfterPrint);
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("focus", onWindowFocus);
+      document.removeEventListener("dragleave", onDragLeave);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [mounted]);
