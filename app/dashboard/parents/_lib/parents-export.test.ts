@@ -8,6 +8,7 @@ import {
   buildParentsPrintHtml,
   escapeParentsExportHtml,
   parentExportName,
+  parentsDirectoryFilterLabel,
   parentsExportDate,
   parentsExportFilename,
   parentsPrintSearchLabel,
@@ -20,6 +21,7 @@ const fullRow = {
   email: "ana.kovac@example.com",
   phone: "+385 91 111 222",
   children: "Mia Horvat; Luka Horvat",
+  relationship: "Mia Horvat (Mother); Luka Horvat (Father)",
   created: "2024-03-09T10:00:00.000Z",
 };
 
@@ -36,6 +38,7 @@ test("workbook keeps Croatian characters and one row per parent", async () => {
       email: "",
       phone: "",
       children: "",
+      relationship: "",
       created: "",
     },
   ]);
@@ -44,10 +47,10 @@ test("workbook keeps Croatian characters and one row per parent", async () => {
   const sheet = workbook.getWorksheet("Parents");
   assert.ok(sheet);
   assert.deepEqual(
-    ["Full Name", "Email", "Phone", "Linked Children"].map(
+    ["Full Name", "Email", "Phone", "Linked Members", "Relationship"].map(
       (_, index) => sheet.getRow(1).getCell(index + 1).value
     ),
-    ["Full Name", "Email", "Phone", "Linked Children"]
+    ["Full Name", "Email", "Phone", "Linked Members", "Relationship"]
   );
   assert.equal(sheet.getRow(2).getCell(1).value, "Ana Kovač");
   assert.equal(sheet.getRow(2).getCell(3).value, "+385 91 111 222");
@@ -61,7 +64,7 @@ test("workbook exports selected columns in the chosen order", async () => {
   await workbook.xlsx.load(Buffer.from(bytes) as never);
   const sheet = workbook.getWorksheet("Parents");
   assert.ok(sheet);
-  assert.equal(sheet.getRow(1).getCell(1).value, "Linked Children");
+  assert.equal(sheet.getRow(1).getCell(1).value, "Linked Members");
   assert.equal(sheet.getRow(1).getCell(2).value, "Full Name");
   assert.equal(sheet.columnCount, 2);
 
@@ -70,7 +73,8 @@ test("workbook exports selected columns in the chosen order", async () => {
   await allBook.xlsx.load(Buffer.from(all) as never);
   const allSheet = allBook.getWorksheet("Parents");
   assert.ok(allSheet);
-  assert.equal(allSheet.getRow(2).getCell(5).value, "2024-03-09");
+  assert.equal(allSheet.getRow(2).getCell(5).value, "Mia Horvat (Mother); Luka Horvat (Father)");
+  assert.equal(allSheet.getRow(2).getCell(6).value, "2024-03-09");
 });
 
 test("workbook stores phone as text and blocks formula injection", async () => {
@@ -111,11 +115,16 @@ test("print document includes ABASA branding, English labels, and escaped text",
   assert.match(html, /<dt>Search<\/dt><dd>Horvat<\/dd>/);
   assert.match(html, /<dt>Report Date<\/dt><dd>2026-12-23<\/dd>/);
   assert.match(html, /<dt>Total Parents<\/dt><dd>1<\/dd>/);
-  assert.match(html, /<th>Full Name<\/th><th>Linked Children<\/th>/);
+  assert.match(html, /<th>Full Name<\/th><th>Linked Members<\/th>/);
   assert.match(html, /Mia Horvat; Luka Horvat/);
   assert.doesNotMatch(html, /OIB/);
   assert.equal(escapeParentsExportHtml("A&B"), "A&amp;B");
   assert.equal(parentsPrintSearchLabel(""), "All parents");
+  assert.equal(
+    parentsDirectoryFilterLabel("Horvat", "Mia"),
+    "Horvat · Linked member: Mia"
+  );
+  assert.equal(parentsDirectoryFilterLabel("", ""), "");
 });
 
 test("print and export actions stay on the signed-in club and ignore pagination", () => {
@@ -128,6 +137,8 @@ test("print and export actions stay on the signed-in club and ignore pagination"
   assert.match(exportFn, /managerClub/);
   assert.match(exportFn, /\.eq\("club_id", clubId\)/);
   assert.match(exportFn, /EXPORT_PAGE_SIZE/);
+  assert.match(exportFn, /parentMatchesDirectorySearch/);
+  assert.match(exportFn, /parentIdsLinkedToMemberFilter/);
   assert.doesNotMatch(exportFn, /DIRECTORY_PAGE_SIZE/);
   const linked = actions.slice(
     actions.indexOf("async function linkedChildrenForExport"),
@@ -139,6 +150,7 @@ test("print and export actions stay on the signed-in club and ignore pagination"
   const printPage = readFileSync("app/dashboard/parents/print/page.tsx", "utf8");
   assert.match(printPage, /requireClubManager/);
   assert.match(printPage, /listParentsForExport/);
+  assert.match(printPage, /searchParams\?\.member/);
   assert.match(printPage, /PrintParentsButton/);
   assert.doesNotMatch(printPage, /autoPrint/);
   assert.doesNotMatch(printPage, /print=1/);

@@ -23,9 +23,14 @@ type ParentsDirectoryActionsProps = {
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-function printHref(search: string, columns: ParentsPrintColumnId[]): string {
+function printHref(
+  search: string,
+  member: string,
+  columns: ParentsPrintColumnId[]
+): string {
   const query = new URLSearchParams();
   if (search) query.set("q", search);
+  if (member) query.set("member", member);
   query.set("columns", serializeParentsPrintColumns(columns));
   return `/dashboard/parents/print?${query.toString()}`;
 }
@@ -91,7 +96,7 @@ export function ParentsDirectoryActions({
     setBusy(true);
     setError(null);
     try {
-      const result = await exportParentsWorkbook(search, columns);
+      const result = await exportParentsWorkbook(search, columns, member);
       const binary = atob(result.base64);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) {
@@ -136,7 +141,7 @@ export function ParentsDirectoryActions({
             }
           }}
         >
-          ACTIONS
+          Actions
           <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
         </button>
 
@@ -202,7 +207,7 @@ export function ParentsDirectoryActions({
           onCancel={() => setPrintOpen(false)}
           onConfirm={(columns) => {
             setPrintOpen(false);
-            window.location.assign(printHref(search, columns));
+            window.location.assign(printHref(search, member, columns));
           }}
         />
       ) : null}

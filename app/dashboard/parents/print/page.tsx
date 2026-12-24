@@ -32,7 +32,8 @@ export default async function ParentsPrintPage({ searchParams }: PageProps) {
   const messages = parentsExportMessages();
   const columns = parseParentsPrintColumns(paramValue(searchParams?.columns));
   const search = paramValue(searchParams?.q)?.trim() ?? "";
-  const payload = await listParentsForExport(search);
+  const member = paramValue(searchParams?.member)?.trim() ?? "";
+  const payload = await listParentsForExport(search, member);
 
   return (
     <main className="parents-print mx-auto max-w-5xl bg-white px-6 py-8 text-neutral-900">

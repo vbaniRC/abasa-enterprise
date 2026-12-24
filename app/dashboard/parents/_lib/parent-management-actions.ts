@@ -38,11 +38,13 @@ import {
 import {
   buildParentsExportWorkbook,
   parentExportName,
+  parentsDirectoryFilterLabel,
   parentsExportDate,
   parentsExportFilename,
 } from "./parents-export";
 import {
   formatParentsLinkedChildren,
+  formatParentsLinkedRelationships,
   parseParentsExportColumns,
   type ParentsPrintRow,
 } from "./parents-print-columns";
@@ -1308,22 +1310,37 @@ async function loadClubName(
 async function linkedChildrenForExport(
   clubId: string,
   parentIds: number[]
-): Promise<Map<number, Array<{ firstName: string; lastName: string }>> | null> {
-  const grouped = new Map<number, Array<{ firstName: string; lastName: string }>>();
+): Promise<
+  Map<
+    number,
+    Array<{ firstName: string; lastName: string; relation: string | null }>
+  > | null
+> {
+  const grouped = new Map<
+    number,
+    Array<{ firstName: string; lastName: string; relation: string | null }>
+  >();
 
   if (parentIds.length === 0) {
     return grouped;
   }
 
   const supabase = getMembersAdminClient();
-  const links: Array<{ parent_id: number; member_id: number }> = [];
+  const links: Array<{
+    parent_id: number;
+    member_id: number;
+    relation: string | null;
+  }> = [];
 
   for (const parentChunk of chunkIds(parentIds)) {
-    const page = await loadPagedRows<{ parent_id: number; member_id: number }>(
-      (from, to) =>
+    const page = await loadPagedRows<{
+      parent_id: number;
+      member_id: number;
+      relation: string | null;
+    }>((from, to) =>
         supabase
           .from("members_parents")
-          .select("parent_id, member_id")
+          .select("parent_id, member_id, relation")
           .in("parent_id", parentChunk)
           .order("parent_id", { ascending: true })
           .order("member_id", { ascending: true })
@@ -1381,6 +1398,7 @@ async function linkedChildrenForExport(
     current.push({
       firstName: member.first_name,
       lastName: member.last_name,
+      relation: link.relation,
     });
     grouped.set(link.parent_id, current);
   }
@@ -1389,14 +1407,17 @@ async function linkedChildrenForExport(
 }
 
 export async function listParentsForExport(
-  rawQuery = ""
+  rawQuery = "",
+  rawMember = ""
 ): Promise<ParentsExportPayload> {
   const clubId = await managerClub();
   const exportedOn = parentsExportDate();
   const search = typeof rawQuery === "string" ? rawQuery : "";
+  const member = typeof rawMember === "string" ? rawMember : "";
+  const filterLabel = parentsDirectoryFilterLabel(search, member);
 
   if (!clubId) {
-    return { clubName: "Club", search, exportedOn, rows: [] };
+    return { clubName: "Club", search: filterLabel, exportedOn, rows: [] };
   }
 
   const schemaReady = await probeParentsClubSchemaLive();
@@ -1404,18 +1425,7 @@ export async function listParentsForExport(
   if (!schemaReady) {
     return {
       clubName: await loadClubName(getMembersAdminClient(), clubId),
-      search,
-      exportedOn,
-      rows: [],
-    };
-  }
-
-  const filter = parentSearchOrFilter(search);
-
-  if (!filter && search.trim()) {
-    return {
-      clubName: await loadClubName(getMembersAdminClient(), clubId),
-      search,
+      search: filterLabel,
       exportedOn,
       rows: [],
     };
@@ -1433,7 +1443,7 @@ export async function listParentsForExport(
   let from = 0;
 
   while (true) {
-    let query = supabase
+    const { data, error } = await supabase
       .from("parents")
       .select("id, club_id, first_name, last_name, email, phone, created_at")
       .eq("club_id", clubId)
@@ -1441,12 +1451,6 @@ export async function listParentsForExport(
       .order("first_name", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + EXPORT_PAGE_SIZE - 1);
-
-    if (filter) {
-      query = query.or(filter);
-    }
-
-    const { data, error } = await query;
 
     if (error) {
       throw new Error("Unable to export parents.");
@@ -1472,9 +1476,22 @@ export async function listParentsForExport(
     from += EXPORT_PAGE_SIZE;
   }
 
+  let visible = parents.filter((parent) =>
+    parentMatchesDirectorySearch(parent, search)
+  );
+  const linkedFilter = await parentIdsLinkedToMemberFilter(clubId, member);
+
+  if (linkedFilter === "error") {
+    throw new Error("Unable to export parents.");
+  }
+
+  if (linkedFilter) {
+    visible = visible.filter((parent) => linkedFilter.has(parent.id));
+  }
+
   const children = await linkedChildrenForExport(
     clubId,
-    parents.map((parent) => parent.id)
+    visible.map((parent) => parent.id)
   );
 
   if (!children) {
@@ -1483,13 +1500,17 @@ export async function listParentsForExport(
 
   return {
     clubName: await loadClubName(supabase, clubId),
-    search,
+    search: filterLabel,
     exportedOn,
-    rows: parents.map((parent) => ({
+    rows: visible.map((parent) => ({
       name: parentExportName(parent.firstName, parent.lastName),
       email: parent.email ?? "",
       phone: parent.phone ?? "",
       children: formatParentsLinkedChildren(children.get(parent.id) ?? []),
+      relationship: formatParentsLinkedRelationships(
+        children.get(parent.id) ?? [],
+        parentRelationLabel
+      ),
       created: parent.createdAt,
     })),
   };
@@ -1497,7 +1518,8 @@ export async function listParentsForExport(
 
 export async function exportParentsWorkbook(
   rawQuery = "",
-  columns?: readonly string[]
+  columns?: readonly string[],
+  rawMember = ""
 ): Promise<{
   filename: string;
   base64: string;
@@ -1507,7 +1529,7 @@ export async function exportParentsWorkbook(
   if (selected.length === 0) {
     throw new Error("Select at least one column.");
   }
-  const payload = await listParentsForExport(rawQuery);
+  const payload = await listParentsForExport(rawQuery, rawMember);
   const bytes = await buildParentsExportWorkbook(payload.rows, selected);
   return {
     filename: parentsExportFilename(payload.exportedOn),

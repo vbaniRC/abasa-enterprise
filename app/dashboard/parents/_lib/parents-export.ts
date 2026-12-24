@@ -28,6 +28,7 @@ const EXCEL_COLUMN_WIDTH: Record<ParentsPrintColumnId, number> = {
   email: 32,
   phone: 20,
   children: 40,
+  relationship: 36,
   created: 16,
 };
 
@@ -44,6 +45,18 @@ export function parentsExportDate(now: Date = new Date()): string {
 
 export function parentExportName(firstName: string, lastName: string): string {
   return `${firstName} ${lastName}`.trim();
+}
+
+export function parentsDirectoryFilterLabel(
+  search: string | null | undefined,
+  member: string | null | undefined
+): string {
+  const parts: string[] = [];
+  const query = search?.trim() ?? "";
+  const linkedMember = member?.trim() ?? "";
+  if (query) parts.push(query);
+  if (linkedMember) parts.push(`Linked member: ${linkedMember}`);
+  return parts.join(" · ");
 }
 
 export function parentsPrintSearchLabel(

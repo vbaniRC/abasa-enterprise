@@ -269,7 +269,7 @@ export function ParentCreateForm({
     });
   }
 
-  async function useExistingParent(parentId: number) {
+  async function applyExistingParent(parentId: number) {
     if (savedParentId) {
       setMessage("Parent already saved. Open the saved parent profile to finish linking.");
       return;
@@ -486,7 +486,7 @@ export function ParentCreateForm({
                   className={ui.btnSecondary}
                   disabled={formLocked}
                   onClick={() => {
-                    void useExistingParent(candidate.id);
+                    void applyExistingParent(candidate.id);
                   }}
                 >
                   Use existing profile

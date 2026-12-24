@@ -79,7 +79,8 @@ const EN: ParentsExportMessages = {
     name: "Full Name",
     email: "Email",
     phone: "Phone",
-    children: "Linked Children",
+    children: "Linked Members",
+    relationship: "Relationship",
     created: "Created Date",
   },
 };
@@ -118,7 +119,8 @@ const HR: ParentsExportMessages = {
     name: "Ime i prezime",
     email: "E-mail",
     phone: "Telefon",
-    children: "Povezana djeca",
+    children: "Povezani članovi",
+    relationship: "Odnos",
     created: "Datum unosa",
   },
 };

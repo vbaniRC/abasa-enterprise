@@ -19,6 +19,7 @@ name: RLS security tests
       - "app/dashboard/parents/_lib/parent-import-name-resolution.test.ts"
       - "app/dashboard/parents/_lib/parent-import-duplicate.test.ts"
       - "app/dashboard/parents/_lib/parent-create.test.ts"
+      - "app/dashboard/parents/_lib/parent-management.test.ts"
       - "app/dashboard/parents/_lib/parents-export.test.ts"
       - "app/dashboard/parents/_lib/parents-print-columns.test.ts"
       - "app/dashboard/parents/_lib/parents-actions-menu.test.ts"
@@ -106,6 +107,7 @@ jobs:
           npx --yes tsx app/dashboard/parents/_lib/parent-import-name-resolution.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parent-import-duplicate.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parent-create.test.ts
+          npx --yes tsx app/dashboard/parents/_lib/parent-management.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parents-export.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parents-print-columns.test.ts
           npx --yes tsx app/dashboard/parents/_lib/parents-actions-menu.test.ts
