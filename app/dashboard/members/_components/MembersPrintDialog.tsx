@@ -23,8 +23,12 @@ type MembersExportDialogKind = "pdf" | "excel";
 
 type MembersPrintDialogProps = {
   kind?: MembersExportDialogKind;
+  hasSelectedGroup?: boolean;
   onCancel: () => void;
-  onConfirm: (columns: MembersPrintColumnId[]) => void;
+  onConfirm: (
+    columns: MembersPrintColumnId[],
+    options?: { printByGroups: boolean }
+  ) => void;
 };
 
 function initialPreference(kind: MembersExportDialogKind): MembersPrintPreference {
@@ -37,6 +41,7 @@ function initialPreference(kind: MembersExportDialogKind): MembersPrintPreferenc
 
 export function MembersPrintDialog({
   kind = "pdf",
+  hasSelectedGroup = false,
   onCancel,
   onConfirm,
 }: MembersPrintDialogProps) {
@@ -46,6 +51,8 @@ export function MembersPrintDialog({
   const [preference, setPreference] = useState<MembersPrintPreference>(() =>
     initialPreference(kind)
   );
+  const [printByGroups, setPrintByGroups] = useState(false);
+  const [groupError, setGroupError] = useState(false);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -111,10 +118,14 @@ export function MembersPrintDialog({
 
   function confirmSelected() {
     if (!canConfirm) return;
+    if (kind === "pdf" && printByGroups && !hasSelectedGroup) {
+      setGroupError(true);
+      return;
+    }
     const storage = browserMembersPrintStorage();
     if (kind === "excel") writeMembersExcelPreference(storage, preference);
     else writeMembersPrintPreference(storage, preference);
-    onConfirm(selected);
+    onConfirm(selected, { printByGroups: kind === "pdf" && printByGroups });
   }
 
   return createPortal(
@@ -216,6 +227,27 @@ export function MembersPrintDialog({
               </p>
             )}
           </div>
+
+          {kind === "pdf" ? (
+            <div className="mt-4 rounded-2xl border border-panel bg-panel-inset px-3 py-2">
+              <label className="flex items-center gap-3 text-sm text-heading">
+                <input
+                  type="checkbox"
+                  checked={printByGroups}
+                  onChange={(event) => {
+                    setPrintByGroups(event.target.checked);
+                    setGroupError(false);
+                  }}
+                />
+                <span>{messages.printByGroups}</span>
+              </label>
+              {groupError ? (
+                <p className="mt-2 text-sm text-danger" role="alert">
+                  {messages.selectAtLeastOneGroup}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <footer className="flex flex-col-reverse gap-2 border-t border-panel px-5 py-4 sm:flex-row sm:justify-end sm:px-6">

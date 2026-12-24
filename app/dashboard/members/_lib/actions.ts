@@ -31,6 +31,12 @@ import {
   serializeMembersGroupFilter,
   uniqueMemberIds,
 } from "@/app/dashboard/members/_lib/members-group-filter";
+import {
+  buildMembersPrintGroupSections,
+  selectedMembersPrintGroups,
+  type MembersPrintGroupMembership,
+  type MembersPrintGroupSection,
+} from "@/app/dashboard/members/_lib/members-print-groups";
 import type {
   MemberActionResult,
   MemberRecord,
@@ -569,6 +575,94 @@ function membersPrintFilterNames(scope: MembersListScope): {
   };
 }
 
+const MEMBERS_EXPORT_COLUMNS =
+  "id, first_name, last_name, email, phone, active, created_at, external_code, date_of_birth, gender, address";
+
+async function loadMembersForExport(
+  scope: MembersListScope
+): Promise<MembersListRow[]> {
+  if (!scope.clubId || scope.empty) {
+    return [];
+  }
+
+  if (scope.filteredMemberIds) {
+    const matched = await loadMembersForIdChunks(scope, MEMBERS_EXPORT_COLUMNS);
+    matched.sort((left, right) => {
+      const created = compareMembersByCreatedAtDesc(left, right);
+      return created !== 0 ? created : right.id - left.id;
+    });
+    return matched;
+  }
+
+  const rows: MembersListRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const membersQuery = applyMembersListFilters(
+      scope.supabase
+        .from("members")
+        .select(MEMBERS_EXPORT_COLUMNS)
+        .eq("club_id", scope.clubId),
+      scope
+    );
+    const { data, error } = await membersQuery
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + EXPORT_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const page = (data ?? []) as unknown as MembersListRow[];
+    rows.push(...page);
+
+    if (page.length < EXPORT_PAGE_SIZE) {
+      break;
+    }
+    from += EXPORT_PAGE_SIZE;
+  }
+
+  return rows;
+}
+
+async function loadMemberGroupLinks(
+  supabase: MembersAdminClient,
+  groupIds: string[]
+): Promise<MembersPrintGroupMembership[]> {
+  const links: MembersPrintGroupMembership[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("members_groups")
+      .select("member_id, group_id")
+      .in("group_id", groupIds)
+      .order("member_id", { ascending: true })
+      .order("group_id", { ascending: true })
+      .range(from, from + MEMBERSHIP_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const page = data ?? [];
+    for (const row of page) {
+      if (row.member_id && row.group_id) {
+        links.push({ memberId: row.member_id, groupId: row.group_id });
+      }
+    }
+
+    if (page.length < MEMBERSHIP_PAGE_SIZE) {
+      break;
+    }
+
+    from += MEMBERSHIP_PAGE_SIZE;
+  }
+
+  return links;
+}
+
 /**
  * All members of the signed-in manager's club that match the active filters.
  * Pagination is ignored so the export is not limited to the current page.
@@ -588,56 +682,68 @@ export async function listMembersForExport(
     };
   }
 
-  const rows: MembersPrintRow[] = [];
-  const exportColumns =
-    "id, first_name, last_name, email, phone, active, created_at, external_code, date_of_birth, gender, address";
-
-  if (scope.filteredMemberIds) {
-    const matched = await loadMembersForIdChunks(scope, exportColumns);
-    matched.sort((left, right) => {
-      const created = compareMembersByCreatedAtDesc(left, right);
-      return created !== 0 ? created : right.id - left.id;
-    });
-    for (const member of matched) {
-      rows.push(toExportRow(member));
-    }
-  } else {
-    let from = 0;
-
-    while (true) {
-      const membersQuery = applyMembersListFilters(
-        scope.supabase
-          .from("members")
-          .select(exportColumns)
-          .eq("club_id", scope.clubId),
-        scope
-      );
-      const { data, error } = await membersQuery
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, from + EXPORT_PAGE_SIZE - 1);
-
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      const page = data ?? [];
-      for (const member of page) {
-        rows.push(toExportRow(member));
-      }
-
-      if (page.length < EXPORT_PAGE_SIZE) {
-        break;
-      }
-      from += EXPORT_PAGE_SIZE;
-    }
-  }
+  const members = await loadMembersForExport(scope);
 
   return {
     clubName: await loadClubName(scope.supabase, scope.clubId),
     ...membersPrintFilterNames(scope),
     exportedOn,
-    rows,
+    rows: members.map(toExportRow),
+  };
+}
+
+export type MembersGroupedPrintPayload = MembersExportPayload & {
+  selectedGroupCount: number;
+  sections: MembersPrintGroupSection[];
+};
+
+/**
+ * Same club-scoped export rows, split into the explicitly selected groups.
+ * Does not change the directory filter or write any records.
+ */
+export async function listMembersForGroupedPrint(
+  query: MembersQuery
+): Promise<MembersGroupedPrintPayload> {
+  const scope = await resolveMembersListScope(query);
+  const exportedOn = membersExportDate();
+  const selectedGroups = selectedMembersPrintGroups(
+    scope.groups,
+    scope.selectedGroupIds
+  );
+  const emptyPayload = {
+    clubName: scope.clubId ? await loadClubName(scope.supabase, scope.clubId) : "Club",
+    ...membersPrintFilterNames(scope),
+    exportedOn,
+    rows: [] as MembersPrintRow[],
+    selectedGroupCount: selectedGroups.length,
+    sections: [] as MembersPrintGroupSection[],
+  };
+
+  if (!scope.clubId || scope.empty || selectedGroups.length === 0) {
+    return emptyPayload;
+  }
+
+  const members = await loadMembersForExport(scope);
+  const memberships = await loadMemberGroupLinks(
+    scope.supabase,
+    selectedGroups.map((group) => group.id)
+  );
+  const sections = buildMembersPrintGroupSections({
+    groups: selectedGroups,
+    members: members.map((member) => ({
+      id: member.id,
+      row: toExportRow(member),
+    })),
+    memberships,
+  });
+
+  return {
+    clubName: await loadClubName(scope.supabase, scope.clubId),
+    ...membersPrintFilterNames(scope),
+    exportedOn,
+    rows: members.map(toExportRow),
+    selectedGroupCount: selectedGroups.length,
+    sections,
   };
 }
 

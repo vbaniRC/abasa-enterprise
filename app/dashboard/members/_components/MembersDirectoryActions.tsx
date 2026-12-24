@@ -7,6 +7,8 @@ import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { MembersPrintDialog } from "@/app/dashboard/members/_components/MembersPrintDialog";
 import { exportMembersWorkbook } from "@/app/dashboard/members/_lib/actions";
+import { parseMembersGroupFilter } from "@/app/dashboard/members/_lib/members-group-filter";
+import { MEMBERS_PRINT_BY_GROUPS_PARAM } from "@/app/dashboard/members/_lib/members-print-groups";
 import {
   serializeMembersPrintColumns,
   type MembersPrintColumnId,
@@ -28,7 +30,8 @@ const XLSX_MIME =
 
 function printHref(
   filters: MembersDirectoryActionsProps,
-  columns: MembersPrintColumnId[]
+  columns: MembersPrintColumnId[],
+  printByGroups: boolean
 ): string {
   const query = new URLSearchParams();
   if (filters.search) query.set("search", filters.search);
@@ -36,6 +39,7 @@ function printHref(
   if (filters.program) query.set("program", filters.program);
   if (filters.group) query.set("group", filters.group);
   query.set("columns", serializeMembersPrintColumns(columns));
+  if (printByGroups) query.set(MEMBERS_PRINT_BY_GROUPS_PARAM, "1");
   return `/dashboard/members/print?${query.toString()}`;
 }
 
@@ -180,10 +184,13 @@ export function MembersDirectoryActions(filters: MembersDirectoryActionsProps) {
       {printOpen ? (
         <MembersPrintDialog
           kind="pdf"
+          hasSelectedGroup={parseMembersGroupFilter(filters.group).length > 0}
           onCancel={() => setPrintOpen(false)}
-          onConfirm={(columns) => {
+          onConfirm={(columns, options) => {
             setPrintOpen(false);
-            window.location.assign(printHref(filters, columns));
+            window.location.assign(
+              printHref(filters, columns, Boolean(options?.printByGroups))
+            );
           }}
         />
       ) : null}

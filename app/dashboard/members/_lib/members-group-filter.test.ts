@@ -161,7 +161,10 @@ test("group ids are kept only when they belong to the current club options", () 
 
 test("PDF and Excel exports reuse the same multi-group scope and ignore the current page", () => {
   const actions = readFileSync("app/dashboard/members/_lib/actions.ts", "utf8");
-  const exportFn = actions.slice(actions.indexOf("export async function listMembersForExport"));
+  const exportFn = actions.slice(
+    actions.indexOf("async function loadMembersForExport"),
+    actions.indexOf("export async function exportMembersWorkbook")
+  );
   const printPage = readFileSync("app/dashboard/members/print/page.tsx", "utf8");
   const directoryActions = readFileSync(
     "app/dashboard/members/_components/MembersDirectoryActions.tsx",

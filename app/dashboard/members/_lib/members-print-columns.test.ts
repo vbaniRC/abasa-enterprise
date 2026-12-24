@@ -269,10 +269,13 @@ test("last column choice is stored without member personal data", () => {
 
 test("print stays club-scoped, filter-scoped, and free of OIB", () => {
   const actions = readFileSync("app/dashboard/members/_lib/actions.ts", "utf8");
-  const exportStart = actions.indexOf("export async function listMembersForExport");
+  const exportLoader = actions.slice(
+    actions.indexOf("async function loadMembersForExport"),
+    actions.indexOf("async function loadMemberGroupLinks")
+  );
   const exportFn = actions.slice(
-    exportStart,
-    actions.indexOf("export async function exportMembersWorkbook")
+    actions.indexOf("export async function listMembersForExport"),
+    actions.indexOf("export type MembersGroupedPrintPayload")
   );
   const printPage = readFileSync("app/dashboard/members/print/page.tsx", "utf8");
   const directory = readFileSync(
@@ -280,12 +283,14 @@ test("print stays club-scoped, filter-scoped, and free of OIB", () => {
     "utf8"
   );
   assert.match(exportFn, /resolveMembersListScope/);
-  assert.match(exportFn, /\.eq\("club_id", scope\.clubId\)/);
-  assert.match(exportFn, /EXPORT_PAGE_SIZE/);
+  assert.match(exportLoader, /\.eq\("club_id", scope\.clubId\)/);
+  assert.match(exportLoader, /EXPORT_PAGE_SIZE/);
   assert.doesNotMatch(exportFn, /parsed\.page/);
-  assert.doesNotMatch(exportFn, /oib/);
-  assert.match(exportFn, /external_code/);
-  assert.match(exportFn, /date_of_birth/);
+  assert.doesNotMatch(exportLoader, /parsed\.page/);
+  assert.doesNotMatch(exportLoader, /oib/);
+  assert.match(actions, /external_code/);
+  assert.match(actions, /date_of_birth/);
+  assert.match(exportLoader, /MEMBERS_EXPORT_COLUMNS/);
   assert.match(printPage, /requireClubManager/);
   assert.match(printPage, /listMembersForExport/);
   assert.match(printPage, /parseMembersPrintColumns/);
