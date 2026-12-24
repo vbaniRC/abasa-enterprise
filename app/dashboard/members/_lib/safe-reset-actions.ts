@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import {
+  getDashboardAccess,
+  isClubOwnerProfile,
+} from "@/app/dashboard/_lib/authz";
 import {
   getMembersAuthClient,
 } from "@/app/dashboard/members/_lib/server";
@@ -115,10 +118,16 @@ function parsePreflight(payload: RpcPayload): MembersSafeResetPreflightResult {
   };
 }
 
-async function requireSafeResetManager() {
-  const access = await requireClubManager();
-  if (!access.clubId) {
+async function requireSafeResetOwner() {
+  const access = await getDashboardAccess();
+  if (!access.profile || !access.clubId) {
     return { ok: false as const, message: "Club not found." };
+  }
+  if (!isClubOwnerProfile(access.profile)) {
+    return {
+      ok: false as const,
+      message: "Only the club owner can reset club members.",
+    };
   }
   return { ok: true as const, clubId: access.clubId };
 }
@@ -126,15 +135,15 @@ async function requireSafeResetManager() {
 export async function preflightMembersSafeReset(input?: {
   clientClubId?: unknown;
 }): Promise<MembersSafeResetPreflightResult> {
-  const manager = await requireSafeResetManager();
-  if (!manager.ok) {
-    return { ok: false, message: manager.message };
+  const owner = await requireSafeResetOwner();
+  if (!owner.ok) {
+    return { ok: false, message: owner.message };
   }
 
   if (
     input?.clientClubId != null &&
     String(input.clientClubId) !== "" &&
-    String(input.clientClubId) !== manager.clubId
+    String(input.clientClubId) !== owner.clubId
   ) {
     return { ok: false, message: "Club not found." };
   }
@@ -171,15 +180,15 @@ export async function executeMembersSafeReset(input: {
   fingerprint?: unknown;
   clientClubId?: unknown;
 }): Promise<MembersSafeResetExecuteResult> {
-  const manager = await requireSafeResetManager();
-  if (!manager.ok) {
-    return { ok: false, message: manager.message };
+  const owner = await requireSafeResetOwner();
+  if (!owner.ok) {
+    return { ok: false, message: owner.message };
   }
 
   if (
     input.clientClubId != null &&
     String(input.clientClubId) !== "" &&
-    String(input.clientClubId) !== manager.clubId
+    String(input.clientClubId) !== owner.clubId
   ) {
     return { ok: false, message: "Club not found." };
   }
@@ -226,6 +235,14 @@ export async function executeMembersSafeReset(input: {
       code: "writes_disabled",
       message: MEMBERS_SAFE_RESET_PREPARED_MESSAGE,
     };
+  }
+
+  const ownerBeforeExecute = await requireSafeResetOwner();
+  if (!ownerBeforeExecute.ok) {
+    return { ok: false, message: ownerBeforeExecute.message };
+  }
+  if (ownerBeforeExecute.clubId !== owner.clubId) {
+    return { ok: false, message: "Club not found." };
   }
 
   const supabase = getMembersAuthClient();
@@ -281,7 +298,7 @@ export async function executeMembersSafeReset(input: {
     const memberId = parts[1];
     if (
       !memberId ||
-      !isMemberPhotoPathOwnedByClub(photoPath, manager.clubId, memberId)
+      !isMemberPhotoPathOwnedByClub(photoPath, owner.clubId, memberId)
     ) {
       photoCleanupIncomplete = true;
       continue;
