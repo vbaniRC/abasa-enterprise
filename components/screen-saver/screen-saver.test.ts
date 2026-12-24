@@ -219,9 +219,10 @@ test("screen saver overlay stays isolated from auth, imports, and exports", () =
   assert.match(component, /key === "Escape"/);
   assert.match(component, /if \(escapeHeldRef\.current\) return;/);
   assert.match(component, /dragSessionRef/);
-  assert.match(component, /releaseShield\(true\)/);
-  assert.match(component, /DRAG_RETURN_MS/);
-  assert.match(component, /scheduleDragSessionEnd/);
+  assert.match(component, /dragSeenSinceFocusRef/);
+  assert.match(component, /event\.stopPropagation\(\)/);
+  assert.doesNotMatch(component, /DRAG_RETURN_MS/);
+  assert.doesNotMatch(component, /releaseShield\(true\)/);
   assert.doesNotMatch(component, /event\.type === "drop"\) releaseShield/);
   assert.doesNotMatch(component, /outsideWindow/);
   assert.doesNotMatch(component, /DRAG_IDLE_MS/);

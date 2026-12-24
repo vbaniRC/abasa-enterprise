@@ -38,7 +38,6 @@ const BLOCK_EVENTS = [
 const SHIELD_MS = 450;
 const SHIELD_MAX_MS = 2000;
 const SHIELD_STUCK_MS = 30000;
-const DRAG_RETURN_MS = 700;
 
 function subscribeToNothing() {
   return () => {};
@@ -61,7 +60,7 @@ export default function ScreenSaver() {
   const pointerDownRef = useRef(false);
   const dragActiveRef = useRef(false);
   const dragSessionRef = useRef(false);
-  const dragReturnTimerRef = useRef<number | null>(null);
+  const dragSeenSinceFocusRef = useRef(false);
   const escapeHeldRef = useRef(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const syncBlockersRef = useRef<() => void>(() => {});
@@ -91,17 +90,10 @@ export default function ScreenSaver() {
       return pointerDownRef.current || dragActiveRef.current || escapeHeldRef.current;
     }
 
-    function clearDragReturnTimer() {
-      if (dragReturnTimerRef.current === null) return;
-      window.clearTimeout(dragReturnTimerRef.current);
-      dragReturnTimerRef.current = null;
-    }
-
     function releaseShield(keepDragSession = false) {
       clearShieldTimer();
       clearShieldMaxTimer();
       clearShieldStuckTimer();
-      clearDragReturnTimer();
       pointerDownRef.current = false;
       dragActiveRef.current = false;
       if (!keepDragSession) dragSessionRef.current = false;
@@ -199,6 +191,7 @@ export default function ScreenSaver() {
       if (event.type === "dragenter" || event.type === "dragover") {
         dragActiveRef.current = true;
         dragSessionRef.current = true;
+        dragSeenSinceFocusRef.current = true;
       }
 
       armShield();
@@ -214,9 +207,20 @@ export default function ScreenSaver() {
       }
 
       if (dragSessionRef.current && event.isTrusted && event.type === "dragenter") {
-        clearDragReturnTimer();
+        dragSeenSinceFocusRef.current = true;
         dragActiveRef.current = true;
         armShield();
+        return;
+      }
+
+      if (
+        dragSessionRef.current &&
+        event.isTrusted &&
+        document.hasFocus() &&
+        !dragSeenSinceFocusRef.current &&
+        (event.type === "pointermove" || event.type === "pointerdown")
+      ) {
+        releaseShield();
         return;
       }
 
@@ -311,21 +315,12 @@ export default function ScreenSaver() {
       if (!visibleRef.current && !shieldRef.current && !dragSessionRef.current) return;
       if (!event.isTrusted) return;
       event.preventDefault();
-      clearDragReturnTimer();
+      event.stopPropagation();
+      dragSeenSinceFocusRef.current = true;
       dragActiveRef.current = true;
       dragSessionRef.current = true;
       if (visibleRef.current) dismissVisibleOverlay(event);
       else armShield();
-    }
-
-    function scheduleDragSessionEnd() {
-      if (!dragSessionRef.current) return;
-      clearDragReturnTimer();
-      dragReturnTimerRef.current = window.setTimeout(() => {
-        dragReturnTimerRef.current = null;
-        if (!dragSessionRef.current) return;
-        releaseShield();
-      }, DRAG_RETURN_MS);
     }
 
     function syncBlockers() {
@@ -353,40 +348,33 @@ export default function ScreenSaver() {
     syncBlockersRef.current = syncBlockers;
 
     function onVisibilityChange() {
-      releaseShield(dragSessionRef.current);
-      if (!document.hidden) scheduleDragSessionEnd();
+      if (!dragSessionRef.current) releaseShield();
       controller.handleVisibilityChange();
     }
 
     function onHistoryNavigation() {
-      releaseShield(dragSessionRef.current);
-      scheduleDragSessionEnd();
+      if (!dragSessionRef.current) releaseShield();
       controller.noteActivity();
     }
 
     function onBeforePrint() {
       printingRef.current = true;
-      releaseShield(dragSessionRef.current);
+      if (!dragSessionRef.current) releaseShield();
       controller.handleVisibilityChange();
     }
 
     function onAfterPrint() {
       printingRef.current = false;
-      scheduleDragSessionEnd();
       controller.noteActivity();
     }
 
     function onWindowBlur() {
-      if (!shieldRef.current) return;
-      if (dragSessionRef.current) {
-        releaseShield(true);
-        return;
-      }
+      if (!shieldRef.current || dragSessionRef.current) return;
       releaseShield();
     }
 
     function onWindowFocus() {
-      scheduleDragSessionEnd();
+      if (dragSessionRef.current) dragSeenSinceFocusRef.current = false;
     }
 
     for (const eventName of ACTIVITY_EVENTS) {
