@@ -37,6 +37,7 @@ const BLOCK_EVENTS = [
 
 const SHIELD_MS = 450;
 const SHIELD_MAX_MS = 2000;
+const SHIELD_STUCK_MS = 30000;
 
 function subscribeToNothing() {
   return () => {};
@@ -55,6 +56,7 @@ export default function ScreenSaver() {
   const shownPointerRef = useRef<{ x: number; y: number } | null>(null);
   const shieldTimerRef = useRef<number | null>(null);
   const shieldMaxTimerRef = useRef<number | null>(null);
+  const shieldStuckTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
   const dragActiveRef = useRef(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -75,9 +77,20 @@ export default function ScreenSaver() {
       shieldMaxTimerRef.current = null;
     }
 
+    function clearShieldStuckTimer() {
+      if (shieldStuckTimerRef.current === null) return;
+      window.clearTimeout(shieldStuckTimerRef.current);
+      shieldStuckTimerRef.current = null;
+    }
+
+    function shieldIsHeld() {
+      return pointerDownRef.current || dragActiveRef.current;
+    }
+
     function releaseShield() {
       clearShieldTimer();
       clearShieldMaxTimer();
+      clearShieldStuckTimer();
       pointerDownRef.current = false;
       dragActiveRef.current = false;
       if (shieldRef.current) {
@@ -87,19 +100,34 @@ export default function ScreenSaver() {
       syncBlockersRef.current();
     }
 
+    function scheduleShieldMaxTimer() {
+      clearShieldMaxTimer();
+      shieldMaxTimerRef.current = window.setTimeout(() => {
+        shieldMaxTimerRef.current = null;
+        if (shieldIsHeld()) {
+          scheduleShieldMaxTimer();
+          return;
+        }
+        releaseShield();
+      }, SHIELD_MAX_MS);
+    }
+
     function armShield() {
       shieldRef.current = true;
       setShieldActive(true);
       clearShieldTimer();
-      clearShieldMaxTimer();
       shieldTimerRef.current = window.setTimeout(() => {
         shieldTimerRef.current = null;
-        if (!pointerDownRef.current) releaseShield();
+        if (!shieldIsHeld()) releaseShield();
       }, SHIELD_MS);
-      shieldMaxTimerRef.current = window.setTimeout(() => {
-        shieldMaxTimerRef.current = null;
-        if (!pointerDownRef.current && !dragActiveRef.current) releaseShield();
-      }, SHIELD_MAX_MS);
+      scheduleShieldMaxTimer();
+      if (dragActiveRef.current) clearShieldStuckTimer();
+      if (shieldStuckTimerRef.current === null) {
+        shieldStuckTimerRef.current = window.setTimeout(() => {
+          shieldStuckTimerRef.current = null;
+          releaseShield();
+        }, SHIELD_STUCK_MS);
+      }
       syncBlockersRef.current();
     }
 
@@ -203,10 +231,11 @@ export default function ScreenSaver() {
         event.type === "touchcancel"
       ) {
         pointerDownRef.current = false;
+        if (dragActiveRef.current) return;
         clearShieldTimer();
         shieldTimerRef.current = window.setTimeout(() => {
           shieldTimerRef.current = null;
-          releaseShield();
+          if (!shieldIsHeld()) releaseShield();
         }, SHIELD_MS);
         return;
       }
@@ -219,7 +248,7 @@ export default function ScreenSaver() {
         return;
       }
 
-      if (event.type === "click" || event.type === "keyup") {
+      if ((event.type === "click" || event.type === "keyup") && !dragActiveRef.current) {
         releaseShield();
       }
     }
