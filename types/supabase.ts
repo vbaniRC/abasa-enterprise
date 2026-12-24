@@ -1219,6 +1219,14 @@ export type Database = {
         Args: { p_session_id: string }
         Returns: Json
       }
+      preflight_members_safe_reset: {
+        Args: { [_ in never]?: never }
+        Returns: Json
+      }
+      execute_members_safe_reset: {
+        Args: { p_confirmation: string; p_fingerprint: string }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

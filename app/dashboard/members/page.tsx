@@ -10,6 +10,7 @@ import { ClearMembersFilters } from "@/app/dashboard/members/_components/ClearMe
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
 import { MembersDirectoryActions } from "@/app/dashboard/members/_components/MembersDirectoryActions";
+import { MembersSafeResetDangerZone } from "@/app/dashboard/members/_components/MembersSafeResetDangerZone";
 import { MembersFilterSummary } from "@/app/dashboard/members/_components/MembersFilterSummary";
 import { MembersToolbar } from "@/app/dashboard/members/_components/MembersToolbar";
 import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
@@ -293,6 +294,8 @@ export default async function MembersPage({ searchParams }: PageProps) {
           </div>
         </div>
       </MembersCard>
+
+      {result.clubFound ? <MembersSafeResetDangerZone /> : null}
     </MembersShell>
   );
 }
