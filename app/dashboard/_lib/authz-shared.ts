@@ -36,6 +36,18 @@ export function isClubManagerProfile(profile: {
 }
 
 /**
+ * Existing club OWNER signals. Club creation sets profiles.is_owner.
+ * profiles.role = 'owner' is the explicit OWNER role.
+ * admin, superadmin, and other manager roles are not owners by themselves.
+ */
+export function isClubOwnerProfile(profile: {
+  role: string | null | undefined;
+  is_owner: boolean | null | undefined;
+}): boolean {
+  return Boolean(profile.is_owner) || profile.role === "owner";
+}
+
+/**
  * Role gate for manager-only routes. Missing club_id is allowed through so
  * callers can render EmptyClubDashboard / empty module states instead of
  * redirecting into a loop with /dashboard/access.

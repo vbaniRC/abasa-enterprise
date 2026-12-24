@@ -4,12 +4,19 @@
 -- Production execution requires separate explicit approval.
 --
 -- Purpose:
---   Manager-only club membership reset that permanently deletes eligible
+--   Owner-only club membership reset that permanently deletes eligible
 --   members and deactivates protected members. Historical training records,
 --   parent records, groups, coaches, and financial records are preserved.
 --
+-- Authorization:
+--   Only the authenticated OWNER of the caller's club may preflight or execute.
+--   OWNER uses the existing signals profiles.is_owner or profiles.role = 'owner'.
+--   private.can_manage_club() is not used. admin, superadmin, coach, and other
+--   non-owner roles are rejected. Club identity is resolved from auth.uid().
+--   Database function ownership does not grant club OWNER access.
+--
 -- Safety:
---   - Club identity comes from private.current_profile_club_id(), never the client.
+--   - Club identity comes from the authenticated profile, never the client.
 --   - Writes stay disabled until private.members_safe_reset_settings.writes_enabled is true.
 --   - Live foreign-key delete rules are verified inside the database. Mismatch fails closed.
 --   - The reset runs in one transaction and rolls back on any failure.
@@ -59,6 +66,77 @@ $$;
 revoke all on function private.members_safe_reset_writes_enabled() from public;
 revoke all on function private.members_safe_reset_writes_enabled() from anon;
 revoke all on function private.members_safe_reset_writes_enabled() from authenticated;
+
+-- Existing club OWNER definition:
+--   profiles.is_owner, set when the club is created, or
+--   profiles.role = 'owner'.
+-- Manager helpers such as private.can_manage_club() also allow admin and
+-- superadmin, so they are not used here.
+create or replace function private.members_safe_reset_authorize()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club_id uuid;
+  v_is_owner boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'unauthenticated',
+      'message', 'Authentication required.'
+    );
+  end if;
+
+  select
+    p.club_id,
+    coalesce(p.is_owner, false) or p.role = 'owner'
+  into v_club_id, v_is_owner
+  from public.profiles as p
+  where p.id = v_uid;
+
+  if not found or v_club_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_club',
+      'message', 'Club not found.'
+    );
+  end if;
+
+  if not exists (
+    select 1
+    from public.club as c
+    where c.id = v_club_id
+  ) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_club',
+      'message', 'Club not found.'
+    );
+  end if;
+
+  if not coalesce(v_is_owner, false) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'forbidden',
+      'message', 'Only the club owner can reset club members.'
+    );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'club_id', v_club_id
+  );
+end;
+$$;
+
+revoke all on function private.members_safe_reset_authorize() from public;
+revoke all on function private.members_safe_reset_authorize() from anon;
+revoke all on function private.members_safe_reset_authorize() from authenticated;
 
 create or replace function private.members_safe_reset_fk_delete_rule(
   p_table regclass,
@@ -346,27 +424,16 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := auth.uid();
+  v_auth jsonb;
   v_club_id uuid;
   v_plan jsonb;
 begin
-  if v_uid is null then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'unauthenticated',
-      'message', 'Authentication required.'
-    );
+  v_auth := private.members_safe_reset_authorize();
+  if coalesce((v_auth ->> 'ok')::boolean, false) is not true then
+    return v_auth;
   end if;
 
-  if not coalesce((select private.can_manage_club()), false) then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'forbidden',
-      'message', 'You do not have permission to reset club members.'
-    );
-  end if;
-
-  v_club_id := (select private.current_profile_club_id());
+  v_club_id := (v_auth ->> 'club_id')::uuid;
   if v_club_id is null then
     return jsonb_build_object(
       'ok', false,
@@ -409,7 +476,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := auth.uid();
+  v_auth jsonb;
   v_club_id uuid;
   v_plan jsonb;
   v_deleted integer := 0;
@@ -418,23 +485,12 @@ declare
   v_remaining_eligible integer := 0;
   v_protected_missing integer := 0;
 begin
-  if v_uid is null then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'unauthenticated',
-      'message', 'Authentication required.'
-    );
+  v_auth := private.members_safe_reset_authorize();
+  if coalesce((v_auth ->> 'ok')::boolean, false) is not true then
+    return v_auth;
   end if;
 
-  if not coalesce((select private.can_manage_club()), false) then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'forbidden',
-      'message', 'You do not have permission to reset club members.'
-    );
-  end if;
-
-  v_club_id := (select private.current_profile_club_id());
+  v_club_id := (v_auth ->> 'club_id')::uuid;
   if v_club_id is null then
     return jsonb_build_object(
       'ok', false,
@@ -505,6 +561,28 @@ begin
       'ok', false,
       'code', 'stale_preflight',
       'message', 'Member data changed after the preflight. Review the latest counts and try again.'
+    );
+  end if;
+
+  -- Revalidate OWNER authorization and the write gate immediately before writes.
+  v_auth := private.members_safe_reset_authorize();
+  if coalesce((v_auth ->> 'ok')::boolean, false) is not true then
+    return v_auth;
+  end if;
+
+  if (v_auth ->> 'club_id')::uuid is distinct from v_club_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_club',
+      'message', 'Club not found.'
+    );
+  end if;
+
+  if not private.members_safe_reset_writes_enabled() then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'writes_disabled',
+      'message', 'Safe Reset writes are disabled.'
     );
   end if;
 
@@ -615,9 +693,9 @@ grant execute on function public.execute_members_safe_reset(text, text) to authe
 grant execute on function public.execute_members_safe_reset(text, text) to service_role;
 
 comment on function public.preflight_members_safe_reset() is
-  'Manager-only Safe Reset preflight. Club id is resolved from the authenticated profile.';
+  'Owner-only Safe Reset preflight. Club id is resolved from the authenticated profile.';
 
 comment on function public.execute_members_safe_reset(text, text) is
-  'Manager-only atomic Safe Reset. Deletes eligible club members and deactivates protected members.';
+  'Owner-only atomic Safe Reset. Deletes eligible club members and deactivates protected members.';
 
 commit;

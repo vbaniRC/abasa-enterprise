@@ -61,6 +61,15 @@ expect_eq() {
   echo "PASS ${label}"
 }
 
+# Function owner is the migration applier, not the authenticated club OWNER.
+expect_eq "preflight security definer" "$(scalar "select prosecdef::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'preflight_members_safe_reset'")" "true"
+expect_eq "execute security definer" "$(scalar "select prosecdef::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'execute_members_safe_reset'")" "true"
+expect_eq "preflight function owner" "$(scalar "select pg_get_userbyid(p.proowner) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'preflight_members_safe_reset'")" "postgres"
+expect_eq "execute function owner" "$(scalar "select pg_get_userbyid(p.proowner) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'execute_members_safe_reset'")" "postgres"
+expect_eq "function owner can update members" "$(scalar "select has_table_privilege('postgres', 'public.members', 'UPDATE')::text")" "true"
+expect_eq "function owner can lock members" "$(scalar "select has_table_privilege('postgres', 'public.members', 'TRIGGER')::text")" "true"
+expect_eq "authenticated cannot execute authorize helper" "$(scalar "select has_function_privilege('authenticated', 'private.members_safe_reset_authorize()', 'EXECUTE')::text")" "false"
+
 # Synthetic clubs and actors. No real personal data.
 "${PSQL[@]}" -d "$DB_NAME" <<'SQL'
 insert into public.club (id, name) values
@@ -70,12 +79,20 @@ insert into public.club (id, name) values
 insert into auth.users (id) values
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
-  ('cccccccc-cccc-cccc-cccc-cccccccccccc');
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc'),
+  ('dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'),
+  ('ffffffff-ffff-ffff-ffff-ffffffffffff'),
+  ('99999999-9999-9999-9999-999999999999');
 
 insert into public.profiles (id, role, club_id, is_owner) values
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'admin', '11111111-1111-1111-1111-111111111111', true),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'admin', '22222222-2222-2222-2222-222222222222', true),
-  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'coach', '11111111-1111-1111-1111-111111111111', false);
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'coach', '11111111-1111-1111-1111-111111111111', false),
+  ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'admin', '11111111-1111-1111-1111-111111111111', false),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'superadmin', '11111111-1111-1111-1111-111111111111', false),
+  ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'owner', '11111111-1111-1111-1111-111111111111', false),
+  ('99999999-9999-9999-9999-999999999999', 'owner', null, true);
 
 insert into public.groups (id, club_id, name) values
   ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'Group A'),
@@ -147,6 +164,27 @@ expect_eq "unauthenticated preflight" "$UNAUTH" "unauthenticated"
 COACH="$(as_user "cccccccc-cccc-cccc-cccc-cccccccccccc" "select public.preflight_members_safe_reset() ->> 'code';")"
 expect_eq "coach rejected" "$COACH" "forbidden"
 
+MANAGER="$(as_user "dddddddd-dddd-dddd-dddd-dddddddddddd" "select public.preflight_members_safe_reset() ->> 'code';")"
+expect_eq "club A manager rejected" "$MANAGER" "forbidden"
+expect_eq "manager still satisfies can_manage_club" "$(as_user "dddddddd-dddd-dddd-dddd-dddddddddddd" "select private.can_manage_club()::text;")" "true"
+
+SUPERADMIN="$(as_user "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" "select public.preflight_members_safe_reset() ->> 'code';")"
+expect_eq "club A superadmin rejected" "$SUPERADMIN" "forbidden"
+
+MISSING_CLUB="$(as_user "99999999-9999-9999-9999-999999999999" "select public.preflight_members_safe_reset() ->> 'code';")"
+expect_eq "missing club identity rejected" "$MISSING_CLUB" "no_club"
+
+SERVICE_ROLE="$("${PSQL[@]}" -d "$DB_NAME" -t -A <<'SQL' | tail -n 1
+select set_config('request.jwt.claim.sub', '', false);
+set role service_role;
+select public.preflight_members_safe_reset() ->> 'code';
+SQL
+)"
+expect_eq "service role without user identity rejected" "$SERVICE_ROLE" "unauthenticated"
+
+ROLE_OWNER="$(as_user "ffffffff-ffff-ffff-ffff-ffffffffffff" "select public.preflight_members_safe_reset() ->> 'ok';")"
+expect_eq "explicit owner role authorized" "$ROLE_OWNER" "true"
+
 PREFLIGHT_A="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.preflight_members_safe_reset()::text;")"
 echo "$PREFLIGHT_A" | grep -q '"eligible_for_deletion": 1' || fail "club A eligible count"
 echo "$PREFLIGHT_A" | grep -q '"requiring_deactivation": 2' || fail "club A deactivation count"
@@ -158,8 +196,18 @@ echo "PASS club A preflight counts"
 FINGERPRINT_A="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.preflight_members_safe_reset() ->> 'fingerprint';")"
 FINGERPRINT_B="$(as_user "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" "select public.preflight_members_safe_reset() ->> 'fingerprint';")"
 
+PREFLIGHT_B_NAME="$(as_user "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" "select public.preflight_members_safe_reset() ->> 'club_name';")"
+expect_eq "club B owner resolves club B" "$PREFLIGHT_B_NAME" "Isolated Club B"
+
 # Open the isolated write gate only.
 "${PSQL[@]}" -d "$DB_NAME" -c "update private.members_safe_reset_settings set writes_enabled = true, updated_note = 'isolated test open' where id;"
+
+MANAGER_EXEC="$(as_user "dddddddd-dddd-dddd-dddd-dddddddddddd" "select public.execute_members_safe_reset('RESET CLUB MEMBERS', '${FINGERPRINT_A}') ->> 'code';")"
+expect_eq "direct manager execute rejected" "$MANAGER_EXEC" "forbidden"
+expect_eq "manager execute left club A members unchanged" "$(scalar "select count(*)::text from public.members where club_id = '11111111-1111-1111-1111-111111111111'")" "4"
+
+COACH_EXEC="$(as_user "cccccccc-cccc-cccc-cccc-cccccccccccc" "select public.execute_members_safe_reset('RESET CLUB MEMBERS', '${FINGERPRINT_A}') ->> 'code';")"
+expect_eq "direct coach execute rejected" "$COACH_EXEC" "forbidden"
 
 BAD_CONFIRM="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.execute_members_safe_reset('DELETE ALL MEMBERS', '${FINGERPRINT_A}') ->> 'code';")"
 expect_eq "incorrect confirmation" "$BAD_CONFIRM" "confirmation_mismatch"
@@ -195,7 +243,7 @@ CONCURRENT="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.exec
 expect_eq "concurrent reset rejected" "$CONCURRENT" "reset_in_progress"
 wait "$LOCK_PID" || true
 
-# Club B manager cannot reset club A: execute uses the manager's own club.
+# Club B owner cannot reset club A: execute uses the owner's own club.
 # First reset club A.
 RESULT_A="$(as_user "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "select public.execute_members_safe_reset('RESET CLUB MEMBERS', '${FINGERPRINT_A}')::text;")"
 echo "$RESULT_A" | grep -q '"ok": true' || fail "club A reset failed: ${RESULT_A}"
@@ -225,6 +273,8 @@ expect_eq "paid member remains" "$(scalar "select count(*)::text from public.mem
 expect_eq "paid member inactive" "$(scalar "select active::text from public.members where id = 3")" "false"
 expect_eq "payment unchanged" "$(scalar "select amount::text from public.payments where member_id = 3")" "25.00"
 expect_eq "other club member unchanged" "$(scalar "select count(*)::text from public.members where id = 4 and active and club_id = '22222222-2222-2222-2222-222222222222'")" "1"
+CLUB_B_OWNER_A="$(as_user "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" "select public.preflight_members_safe_reset() ->> 'club_name';")"
+expect_eq "club B owner cannot preflight club A" "$CLUB_B_OWNER_A" "Isolated Club B"
 expect_eq "other club parent link unchanged" "$(scalar "select count(*)::text from public.members_parents where member_id = 4")" "1"
 expect_eq "training session unchanged" "$(scalar "select count(*)::text from public.training_sessions where id = '55555555-5555-5555-5555-555555555555'")" "1"
 

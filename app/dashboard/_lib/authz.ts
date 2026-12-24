@@ -17,6 +17,7 @@ export {
   MANAGER_ROLES,
   allowsClubManagerAccess,
   isClubManagerProfile,
+  isClubOwnerProfile,
   navKeysForAccess,
   type ManagerRole,
   type NavLinkKey,

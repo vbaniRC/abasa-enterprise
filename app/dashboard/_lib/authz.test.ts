@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   allowsClubManagerAccess,
   isClubManagerProfile,
+  isClubOwnerProfile,
   navKeysForAccess,
 } from "@/app/dashboard/_lib/authz-shared";
 
@@ -22,6 +23,15 @@ pass("admin/superadmin/owner roles are managers", () => {
     true
   );
   assert.equal(isClubManagerProfile({ role: "owner", is_owner: false }), true);
+});
+
+pass("club owner signals are is_owner or role owner", () => {
+  assert.equal(isClubOwnerProfile({ role: "admin", is_owner: true }), true);
+  assert.equal(isClubOwnerProfile({ role: "owner", is_owner: false }), true);
+  assert.equal(isClubOwnerProfile({ role: "parent", is_owner: true }), true);
+  assert.equal(isClubOwnerProfile({ role: "admin", is_owner: false }), false);
+  assert.equal(isClubOwnerProfile({ role: "superadmin", is_owner: false }), false);
+  assert.equal(isClubOwnerProfile({ role: "coach", is_owner: false }), false);
 });
 
 pass("coach/parent/member are not managers", () => {

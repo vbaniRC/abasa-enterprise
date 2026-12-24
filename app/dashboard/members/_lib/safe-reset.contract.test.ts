@@ -40,11 +40,13 @@ describe("Members Safe Reset contract", () => {
     );
   });
 
-  it("uses manager authorization and server club identity", () => {
-    assert.match(actions, /requireClubManager/);
-    assert.match(actions, /access\.clubId/);
+  it("uses owner authorization and server club identity", () => {
+    assert.match(actions, /requireSafeResetOwner/);
+    assert.match(actions, /isClubOwnerProfile/);
+    assert.match(actions, /ownerBeforeExecute/);
     assert.match(actions, /clientClubId/);
     assert.match(actions, /getMembersAuthClient/);
+    assert.doesNotMatch(actions, /requireClubManager/);
     assert.doesNotMatch(actions, /getMembersAdminClient/);
     assert.match(actions, /preflight_members_safe_reset/);
     assert.match(actions, /execute_members_safe_reset/);
@@ -56,8 +58,10 @@ describe("Members Safe Reset contract", () => {
     assert.match(actions, /MEMBERS_SAFE_RESET_CONFIRMATION/);
     assert.match(actions, /stale_preflight/);
     assert.match(migration, /RESET CLUB MEMBERS/);
-    assert.match(migration, /private\.current_profile_club_id/);
-    assert.match(migration, /private\.can_manage_club/);
+    assert.match(migration, /private\.members_safe_reset_authorize/);
+    assert.match(migration, /p\.role = 'owner'/);
+    assert.match(migration, /coalesce\(p\.is_owner, false\)/);
+    assert.doesNotMatch(migration, /\(select private\.can_manage_club\(\)\)/);
     assert.match(migration, /members_safe_reset_constraints_ok/);
     assert.match(migration, /pg_try_advisory_xact_lock/);
     assert.match(migration, /lock table public\.members in share row exclusive mode/);
@@ -71,6 +75,8 @@ describe("Members Safe Reset contract", () => {
 
   it("renders the Danger Zone with accurate reset terminology", () => {
     assert.match(page, /MembersSafeResetDangerZone/);
+    assert.match(page, /isClubOwnerProfile/);
+    assert.match(page, /canResetClubMembers/);
     assert.match(ui, /Danger Zone/);
     assert.match(ui, /Reset Club Members/);
     assert.match(ui, /DANGER: CLUB MEMBERS RESET/);

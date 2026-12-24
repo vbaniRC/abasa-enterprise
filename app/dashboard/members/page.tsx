@@ -6,6 +6,10 @@ import {
 } from "@heroicons/react/24/outline";
 
 import { ModuleChip, ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  getDashboardAccess,
+  isClubOwnerProfile,
+} from "@/app/dashboard/_lib/authz";
 import { ClearMembersFilters } from "@/app/dashboard/members/_components/ClearMembersFilters";
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
@@ -78,6 +82,13 @@ export default async function MembersPage({ searchParams }: PageProps) {
   const groupSeq = paramValue(searchParams?.groupSeq)?.trim() ?? "";
   const page = Math.max(1, Number(paramValue(searchParams?.page) ?? "1") || 1);
   const result = await getMembers({ page, search, status, program, group });
+  const access = await getDashboardAccess();
+  const canResetClubMembers = Boolean(
+    result.clubFound &&
+      access.clubId &&
+      access.profile &&
+      isClubOwnerProfile(access.profile)
+  );
 
   // Drop invalid/cross-club program or group URL values, and strip unsupported
   // status=pending, so filters and pagination never keep a refused parameter.
@@ -295,7 +306,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
         </div>
       </MembersCard>
 
-      {result.clubFound ? <MembersSafeResetDangerZone /> : null}
+      {canResetClubMembers ? <MembersSafeResetDangerZone /> : null}
     </MembersShell>
   );
 }
