@@ -1,4 +1,5 @@
 import "./globals.css";
+import ScreenSaver from "@/components/screen-saver/ScreenSaver";
 import { AuthProvider } from "./providers/AuthProvider";
 import { ThemeProvider } from "./providers/ThemeProvider";
 import { UI_THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -20,7 +21,10 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            {children}
+            <ScreenSaver />
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>
