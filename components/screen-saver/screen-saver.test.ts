@@ -169,6 +169,13 @@ test("critical workflow detection reads busy labels without changing import modu
   );
   assert.equal(
     isCriticalWorkflowActive({
+      querySelector: () => null,
+      body: { innerText: "Saving…" },
+    }),
+    true
+  );
+  assert.equal(
+    isCriticalWorkflowActive({
       querySelector: () => ({}) as Element,
       body: { innerText: "" },
     }),
@@ -195,8 +202,16 @@ test("screen saver overlay stays isolated from auth, imports, and exports", () =
   assert.match(component, /touchstart/);
   assert.match(component, /visibilitychange/);
   assert.match(component, /removeEventListener/);
-  assert.match(component, /active\.blur\(\)/);
+  assert.match(component, /restoreFocusRef\.current\.blur\(\)/);
+  assert.match(component, /restore\.focus\(\)/);
   assert.match(component, /armShield\(\)/);
+  assert.match(component, /event\.isTrusted/);
+  assert.match(component, /pointercancel/);
+  assert.match(component, /popstate/);
+  assert.match(component, /beforeprint/);
+  assert.match(component, /setAttribute\("inert", ""\)/);
+  assert.match(component, /passive: true/);
+  assert.match(styles, /@media print/);
   assert.match(styles, /abasa-ocean-float 6s ease-in-out infinite/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(styles, /abasa-screensaver-in 700ms/);

@@ -16,7 +16,26 @@ const ACTIVITY_EVENTS = [
   "wheel",
   "scroll",
   "touchstart",
+  "dragenter",
+  "drop",
 ] as const;
+
+const BLOCK_EVENTS = [
+  "pointerdown",
+  "pointerup",
+  "pointercancel",
+  "click",
+  "keydown",
+  "keyup",
+  "wheel",
+  "touchstart",
+  "touchend",
+  "touchcancel",
+  "drop",
+] as const;
+
+const SHIELD_MS = 450;
+const SHIELD_MAX_MS = 2000;
 
 function subscribeToNothing() {
   return () => {};
@@ -26,34 +45,21 @@ export default function ScreenSaver() {
   const mounted = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [visible, setVisible] = useState(false);
   const [shieldActive, setShieldActive] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(false);
   const shieldRef = useRef(false);
+  const printingRef = useRef(false);
   const lastMoveAtRef = useRef(0);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const shownPointerRef = useRef<{ x: number; y: number } | null>(null);
   const shieldTimerRef = useRef<number | null>(null);
+  const shieldMaxTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const syncBlockersRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!mounted) return;
-
-    const controller = createScreenSaverController({
-      clock: {
-        now: () => Date.now(),
-        setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
-        clearTimeout: (id) => window.clearTimeout(id),
-      },
-      isHidden: () => document.hidden,
-      isCriticalWorkflowActive: () => isCriticalWorkflowActive(document),
-      onShow: () => {
-        const active = document.activeElement;
-        if (active instanceof HTMLElement) active.blur();
-        visibleRef.current = true;
-        setVisible(true);
-      },
-      onHide: () => {
-        visibleRef.current = false;
-        setVisible(false);
-      },
-    });
 
     function clearShieldTimer() {
       if (shieldTimerRef.current === null) return;
@@ -61,45 +67,99 @@ export default function ScreenSaver() {
       shieldTimerRef.current = null;
     }
 
+    function clearShieldMaxTimer() {
+      if (shieldMaxTimerRef.current === null) return;
+      window.clearTimeout(shieldMaxTimerRef.current);
+      shieldMaxTimerRef.current = null;
+    }
+
     function releaseShield() {
       clearShieldTimer();
+      clearShieldMaxTimer();
       pointerDownRef.current = false;
-      if (!shieldRef.current) return;
-      shieldRef.current = false;
-      setShieldActive(false);
+      if (shieldRef.current) {
+        shieldRef.current = false;
+        setShieldActive(false);
+      }
+      syncBlockersRef.current();
     }
 
     function armShield() {
       shieldRef.current = true;
       setShieldActive(true);
       clearShieldTimer();
+      clearShieldMaxTimer();
       shieldTimerRef.current = window.setTimeout(() => {
         shieldTimerRef.current = null;
         if (!pointerDownRef.current) releaseShield();
-      }, 450);
+      }, SHIELD_MS);
+      shieldMaxTimerRef.current = window.setTimeout(() => {
+        shieldMaxTimerRef.current = null;
+        releaseShield();
+      }, SHIELD_MAX_MS);
+      syncBlockersRef.current();
     }
 
-    function dismissFromActivity(event: Event) {
-      if (!visibleRef.current && !shieldRef.current) return false;
+    const controller = createScreenSaverController({
+      clock: {
+        now: () => Date.now(),
+        setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+        clearTimeout: (id) => window.clearTimeout(id),
+      },
+      isHidden: () => document.hidden || printingRef.current,
+      isCriticalWorkflowActive: () => isCriticalWorkflowActive(document),
+      onShow: () => {
+        const active = document.activeElement;
+        restoreFocusRef.current =
+          active instanceof HTMLElement && active !== document.body ? active : null;
+        if (restoreFocusRef.current) restoreFocusRef.current.blur();
+        shownPointerRef.current = lastPointerRef.current;
+        visibleRef.current = true;
+        setVisible(true);
+        syncBlockersRef.current();
+      },
+      onHide: () => {
+        visibleRef.current = false;
+        setVisible(false);
+      },
+    });
 
-      event.preventDefault();
-      event.stopPropagation();
+    function rememberPointer(event: Event) {
+      if (!("clientX" in event) || !("clientY" in event)) return;
+      const pointer = event as PointerEvent;
+      lastPointerRef.current = { x: pointer.clientX, y: pointer.clientY };
+    }
+
+    function isStationaryPointerMove(event: Event) {
+      if (event.type !== "pointermove" || !visibleRef.current) return false;
+      if (!("clientX" in event) || !("clientY" in event)) return false;
+      const pointer = event as PointerEvent;
+      const origin = shownPointerRef.current;
+      return Boolean(
+        origin && origin.x === pointer.clientX && origin.y === pointer.clientY
+      );
+    }
+
+    function dismissVisibleOverlay(event: Event) {
+      if (!visibleRef.current || !event.isTrusted || isStationaryPointerMove(event)) {
+        return;
+      }
 
       if (event.type === "pointerdown" || event.type === "touchstart") {
         pointerDownRef.current = true;
-        clearShieldTimer();
       }
 
-      if (visibleRef.current) {
-        armShield();
-        controller.noteActivity();
-      }
-
-      return true;
+      armShield();
+      controller.noteActivity();
     }
 
     function onActivity(event: Event) {
-      if (dismissFromActivity(event)) return;
+      rememberPointer(event);
+
+      if (visibleRef.current || shieldRef.current) {
+        dismissVisibleOverlay(event);
+        return;
+      }
 
       if (event.type === "pointermove") {
         const now = Date.now();
@@ -112,61 +172,155 @@ export default function ScreenSaver() {
       controller.noteActivity();
     }
 
-    function onShieldRelease(event: Event) {
-      if (!shieldRef.current) return;
+    function onBlockEvent(event: Event) {
+      if (!visibleRef.current && !shieldRef.current) return;
+      if (!event.isTrusted) return;
+
       event.preventDefault();
       event.stopPropagation();
-      releaseShield();
+
+      if (isStationaryPointerMove(event)) return;
+      if (visibleRef.current) dismissVisibleOverlay(event);
+
+      if (event.type === "pointerdown" || event.type === "touchstart") {
+        pointerDownRef.current = true;
+        clearShieldTimer();
+      }
+
+      if (
+        event.type === "pointerup" ||
+        event.type === "pointercancel" ||
+        event.type === "touchend" ||
+        event.type === "touchcancel"
+      ) {
+        pointerDownRef.current = false;
+        clearShieldTimer();
+        shieldTimerRef.current = window.setTimeout(() => {
+          shieldTimerRef.current = null;
+          releaseShield();
+        }, SHIELD_MS);
+        return;
+      }
+
+      if (event.type === "keyup" && pointerDownRef.current) return;
+
+      if (event.type === "click" || event.type === "keyup" || event.type === "drop") {
+        releaseShield();
+      }
     }
+
+    function onDragOver(event: Event) {
+      if (!visibleRef.current && !shieldRef.current) return;
+      if (!event.isTrusted) return;
+      event.preventDefault();
+    }
+
+    function syncBlockers() {
+      const active = visibleRef.current || shieldRef.current;
+      for (const eventName of BLOCK_EVENTS) {
+        window.removeEventListener(eventName, onBlockEvent, true);
+        if (active) {
+          window.addEventListener(eventName, onBlockEvent, {
+            capture: true,
+            passive: false,
+          });
+        }
+      }
+
+      window.removeEventListener("dragover", onDragOver, true);
+      if (active) {
+        window.addEventListener("dragover", onDragOver, {
+          capture: true,
+          passive: false,
+        });
+      }
+    }
+
+    syncBlockersRef.current = syncBlockers;
 
     function onVisibilityChange() {
       releaseShield();
       controller.handleVisibilityChange();
     }
 
-    function onShieldPointerUp(event: Event) {
+    function onHistoryNavigation() {
+      releaseShield();
+      controller.noteActivity();
+    }
+
+    function onBeforePrint() {
+      printingRef.current = true;
+      releaseShield();
+      controller.handleVisibilityChange();
+    }
+
+    function onAfterPrint() {
+      printingRef.current = false;
+      controller.noteActivity();
+    }
+
+    function onWindowBlur() {
       if (!shieldRef.current) return;
-      event.preventDefault();
-      event.stopPropagation();
-      pointerDownRef.current = false;
-      clearShieldTimer();
-      shieldTimerRef.current = window.setTimeout(() => {
-        shieldTimerRef.current = null;
-        releaseShield();
-      }, 450);
+      releaseShield();
     }
 
     for (const eventName of ACTIVITY_EVENTS) {
       window.addEventListener(eventName, onActivity, {
         capture: true,
-        passive: false,
+        passive: true,
       });
     }
 
-    window.addEventListener("pointerup", onShieldPointerUp, true);
-    window.addEventListener("touchend", onShieldPointerUp, true);
-    window.addEventListener("click", onShieldRelease, true);
-    window.addEventListener("keyup", onShieldRelease, true);
+    window.addEventListener("popstate", onHistoryNavigation);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    window.addEventListener("blur", onWindowBlur);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       controller.dispose();
-      clearShieldTimer();
+      releaseShield();
+      syncBlockersRef.current = () => {};
       for (const eventName of ACTIVITY_EVENTS) {
         window.removeEventListener(eventName, onActivity, true);
       }
-      window.removeEventListener("pointerup", onShieldPointerUp, true);
-      window.removeEventListener("touchend", onShieldPointerUp, true);
-      window.removeEventListener("click", onShieldRelease, true);
-      window.removeEventListener("keyup", onShieldRelease, true);
+      for (const eventName of BLOCK_EVENTS) {
+        window.removeEventListener(eventName, onBlockEvent, true);
+      }
+      window.removeEventListener("dragover", onDragOver, true);
+      window.removeEventListener("popstate", onHistoryNavigation);
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+      window.removeEventListener("blur", onWindowBlur);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [mounted]);
+
+  useEffect(() => {
+    if (!visible && !shieldActive) {
+      const restore = restoreFocusRef.current;
+      restoreFocusRef.current = null;
+      if (restore?.isConnected) restore.focus();
+      return;
+    }
+
+    const overlay = overlayRef.current;
+    const parent = overlay?.parentElement;
+    if (!parent) return;
+
+    const siblings = Array.from(parent.children).filter((child) => child !== overlay);
+    for (const sibling of siblings) sibling.setAttribute("inert", "");
+
+    return () => {
+      for (const sibling of siblings) sibling.removeAttribute("inert");
+    };
+  }, [visible, shieldActive]);
 
   if (!mounted || (!visible && !shieldActive)) return null;
 
   return (
     <div
+      ref={overlayRef}
       className={`${styles.overlay} ${visible ? styles.overlayVisible : styles.overlayShield}`}
       aria-hidden="true"
       data-abasa-screensaver={visible ? "visible" : "shield"}

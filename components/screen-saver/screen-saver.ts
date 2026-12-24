@@ -9,6 +9,12 @@ const CRITICAL_WORKFLOW_LABELS = [
   "Checking duplicates…",
   "Working…",
   "Preparing report…",
+  "Saving…",
+  "Saving...",
+  "Deleting…",
+  "Deleting...",
+  "Uploading…",
+  "Uploading...",
 ];
 
 export function isCriticalWorkflowActive(

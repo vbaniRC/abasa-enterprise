@@ -143,6 +143,12 @@
   }
 }
 
+@media print {
+  .overlay {
+    display: none !important;
+  }
+}
+
 @media (max-width: 640px) {
   .wordmark {
     font-size: clamp(2.25rem, 12vw, 3.5rem);
