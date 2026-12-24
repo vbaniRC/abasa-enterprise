@@ -280,7 +280,78 @@ export function parentSearchOrFilter(raw: string): string | null {
     `first_name.ilike.${quoted}`,
     `last_name.ilike.${quoted}`,
     `email.ilike.${quoted}`,
+    `phone.ilike.${quoted}`,
   ].join(",");
+}
+
+export function parentMatchesDirectorySearch(
+  parent: {
+    firstName: string;
+    lastName: string;
+    email: string | null;
+    phone: string | null;
+  },
+  raw: string
+): boolean {
+  const term = raw.trim().slice(0, 80).toLowerCase();
+
+  if (!term) {
+    return true;
+  }
+
+  if (UNSAFE_SEARCH.test(raw) || /[\u0000-\u001F]/.test(raw)) {
+    return false;
+  }
+
+  const haystack = [
+    parent.firstName,
+    parent.lastName,
+    `${parent.firstName} ${parent.lastName}`,
+    parent.email ?? "",
+    parent.phone ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  if (haystack.includes(term.replace(/[%_]/g, ""))) {
+    return true;
+  }
+
+  const queryKey = reliableParentPhoneKey(raw);
+  const phoneKey = reliableParentPhoneKey(parent.phone);
+
+  return Boolean(queryKey && phoneKey && phoneKey === queryKey);
+}
+
+export function memberMatchesDirectoryFilter(
+  member: { id: number; firstName: string; lastName: string },
+  raw: string
+): boolean {
+  const term = raw.trim().slice(0, 80).toLowerCase();
+
+  if (!term || UNSAFE_SEARCH.test(raw) || /[\u0000-\u001F]/.test(raw)) {
+    return false;
+  }
+
+  if (/^\d+$/.test(term) && String(member.id) === term) {
+    return true;
+  }
+
+  const name = `${member.firstName} ${member.lastName}`.toLowerCase();
+  return name.includes(term);
+}
+
+export const PARENT_DELETE_LINKED_MESSAGE =
+  "This parent is still linked to one or more members. Unlink those members before deleting the parent. Members are not deleted.";
+
+export function decideParentDeletion(linkedMemberCount: number):
+  | { ok: true }
+  | { ok: false; message: string } {
+  if (linkedMemberCount > 0) {
+    return { ok: false, message: PARENT_DELETE_LINKED_MESSAGE };
+  }
+
+  return { ok: true };
 }
 
 export function parentsVisibleToClub<T extends { clubId: string }>(

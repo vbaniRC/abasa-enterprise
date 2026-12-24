@@ -33,7 +33,12 @@ function functionBody(source: string, name: string) {
 }
 
 pass("5. link, unlink, edit, and create check the gate before a write", () => {
-  for (const name of ["updateParentContact", "createParentAndLink", "createParentContact"]) {
+  for (const name of [
+    "updateParentContact",
+    "createParentAndLink",
+    "createParentContact",
+    "deleteParentContact",
+  ]) {
     const body = functionBody(actions, name);
     const decision = body.indexOf("rejectClosedWrites");
     const write = body.search(/\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
@@ -56,8 +61,10 @@ pass("7. every parent mutation asks for a club manager", () => {
     "searchClubParents",
     "getClubParent",
     "updateParentContact",
+    "deleteParentContact",
     "createParentAndLink",
     "createParentContact",
+    "listClubParentDirectory",
     "listParentsForExport",
     "exportParentsWorkbook",
     "previewParentCreateDuplicates",
@@ -116,6 +123,21 @@ pass("detail and directory show club and load errors instead of hiding them", ()
   assert.match(detail, /loaded\.message/);
   assert.match(directory, /directory\.message/);
   assert.match(forms, /searchGeneration/);
+});
+
+pass("delete parent checks links and does not delete members", () => {
+  const body = functionBody(actions, "deleteParentContact");
+  const detail = read("app/dashboard/parents/[id]/page.tsx");
+  const button = read("app/dashboard/parents/_components/DeleteParentButton.tsx");
+  assert.match(body, /rejectClosedWrites/);
+  assert.match(body, /decideParentDeletion/);
+  assert.match(body, /\.from\("parents"\)\s*\.delete\(\)/);
+  assert.match(body, /\.eq\("club_id", clubId\)/);
+  assert.doesNotMatch(body, /\.from\("members"\)\s*\.delete/);
+  assert.doesNotMatch(body, /\.from\("members_parents"\)\s*\.delete/);
+  assert.match(detail, /DeleteParentButton/);
+  assert.match(button, /role="dialog"/);
+  assert.doesNotMatch(button, /window\.confirm/);
 });
 
 pass("23. unlink deletes the link only", () => {

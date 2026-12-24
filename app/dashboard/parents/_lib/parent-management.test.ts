@@ -17,6 +17,9 @@ import {
   linkDuplicateDecision,
   parentsClubIdFromOpenApi,
   parentsVisibleToClub,
+  decideParentDeletion,
+  memberMatchesDirectoryFilter,
+  parentMatchesDirectorySearch,
   parentSearchOrFilter,
   parseParentContact,
   parseParentRelation,
@@ -349,11 +352,35 @@ pass("30. search filter cannot drop the club constraint by itself", () => {
   const quoted = parentSearchOrFilter("ana@example.com");
   assert.equal(
     quoted,
-    'first_name.ilike."%ana@example.com%",last_name.ilike."%ana@example.com%",email.ilike."%ana@example.com%"'
+    'first_name.ilike."%ana@example.com%",last_name.ilike."%ana@example.com%",email.ilike."%ana@example.com%",phone.ilike."%ana@example.com%"'
   );
   const filter = parentSearchOrFilter("Ana Horvat");
-  assert.equal(filter, 'first_name.ilike."%Ana Horvat%",last_name.ilike."%Ana Horvat%",email.ilike."%Ana Horvat%"');
+  assert.equal(
+    filter,
+    'first_name.ilike."%Ana Horvat%",last_name.ilike."%Ana Horvat%",email.ilike."%Ana Horvat%",phone.ilike."%Ana Horvat%"'
+  );
   assert.equal(parentsVisibleToClub([{ clubId: OTHER_CLUB }], SESSION_CLUB).length, 0);
+});
+
+pass("directory search matches phone keys and member filters stay local", () => {
+  const parent = {
+    firstName: "Ana",
+    lastName: "Horvat",
+    email: "ana@example.com",
+    phone: "+385 91 111 222",
+  };
+  assert.equal(parentMatchesDirectorySearch(parent, "091111222"), true);
+  assert.equal(parentMatchesDirectorySearch(parent, "Horvat"), true);
+  assert.equal(parentMatchesDirectorySearch(parent, "missing"), false);
+  assert.equal(
+    memberMatchesDirectoryFilter(
+      { id: 14, firstName: "Mia", lastName: "Horvat" },
+      "mia"
+    ),
+    true
+  );
+  assert.equal(decideParentDeletion(2).ok, false);
+  assert.equal(decideParentDeletion(0).ok, true);
 });
 
 pass("exact true is the only enabled gate value", () => {

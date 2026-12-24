@@ -17,6 +17,7 @@ const menuItemClassName =
 
 type ParentsDirectoryActionsProps = {
   search: string;
+  member?: string;
 };
 
 const XLSX_MIME =
@@ -29,7 +30,10 @@ function printHref(search: string, columns: ParentsPrintColumnId[]): string {
   return `/dashboard/parents/print?${query.toString()}`;
 }
 
-export function ParentsDirectoryActions({ search }: ParentsDirectoryActionsProps) {
+export function ParentsDirectoryActions({
+  search,
+  member = "",
+}: ParentsDirectoryActionsProps) {
   const [open, setOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
