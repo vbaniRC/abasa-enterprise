@@ -219,6 +219,8 @@ test("screen saver overlay stays isolated from auth, imports, and exports", () =
   assert.match(component, /key === "Escape"/);
   assert.match(component, /if \(escapeHeldRef\.current\) return;/);
   assert.match(component, /dragSessionRef/);
+  assert.match(component, /releaseShield\(dragSessionRef\.current\)/);
+  assert.match(component, /dragSessionRef\.current\) return;/);
   assert.doesNotMatch(component, /outsideWindow/);
   assert.doesNotMatch(component, /DRAG_IDLE_MS/);
   assert.match(component, /shownPointerRef\.current = \{ x: pointer\.clientX, y: pointer\.clientY \}/);

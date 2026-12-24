@@ -89,13 +89,13 @@ export default function ScreenSaver() {
       return pointerDownRef.current || dragActiveRef.current || escapeHeldRef.current;
     }
 
-    function releaseShield() {
+    function releaseShield(keepDragSession = false) {
       clearShieldTimer();
       clearShieldMaxTimer();
       clearShieldStuckTimer();
       pointerDownRef.current = false;
       dragActiveRef.current = false;
-      dragSessionRef.current = false;
+      if (!keepDragSession) dragSessionRef.current = false;
       escapeHeldRef.current = false;
       if (shieldRef.current) {
         shieldRef.current = false;
@@ -227,7 +227,7 @@ export default function ScreenSaver() {
     }
 
     function onBlockEvent(event: Event) {
-      if (!visibleRef.current && !shieldRef.current) return;
+      if (!visibleRef.current && !shieldRef.current && !dragSessionRef.current) return;
       if (!event.isTrusted) return;
 
       event.preventDefault();
@@ -274,6 +274,7 @@ export default function ScreenSaver() {
         (event as KeyboardEvent).key === "Escape"
       ) {
         dragActiveRef.current = false;
+        dragSessionRef.current = false;
         escapeHeldRef.current = true;
         return;
       }
@@ -313,9 +314,10 @@ export default function ScreenSaver() {
 
     function syncBlockers() {
       const active = visibleRef.current || shieldRef.current;
+      const dragGuarded = active || dragSessionRef.current;
       for (const eventName of BLOCK_EVENTS) {
         window.removeEventListener(eventName, onBlockEvent, true);
-        if (active) {
+        if (active || (dragSessionRef.current && (eventName === "drop" || eventName === "dragend"))) {
           window.addEventListener(eventName, onBlockEvent, {
             capture: true,
             passive: false,
@@ -324,7 +326,7 @@ export default function ScreenSaver() {
       }
 
       window.removeEventListener("dragover", onDragOver, true);
-      if (active || dragSessionRef.current) {
+      if (dragGuarded) {
         window.addEventListener("dragover", onDragOver, {
           capture: true,
           passive: false,
@@ -335,18 +337,18 @@ export default function ScreenSaver() {
     syncBlockersRef.current = syncBlockers;
 
     function onVisibilityChange() {
-      releaseShield();
+      releaseShield(dragSessionRef.current);
       controller.handleVisibilityChange();
     }
 
     function onHistoryNavigation() {
-      releaseShield();
+      releaseShield(dragSessionRef.current);
       controller.noteActivity();
     }
 
     function onBeforePrint() {
       printingRef.current = true;
-      releaseShield();
+      releaseShield(dragSessionRef.current);
       controller.handleVisibilityChange();
     }
 
@@ -356,7 +358,7 @@ export default function ScreenSaver() {
     }
 
     function onWindowBlur() {
-      if (!shieldRef.current) return;
+      if (!shieldRef.current || dragSessionRef.current) return;
       releaseShield();
     }
 
