@@ -38,7 +38,6 @@ const BLOCK_EVENTS = [
 const SHIELD_MS = 450;
 const SHIELD_MAX_MS = 2000;
 const SHIELD_STUCK_MS = 30000;
-const DRAG_IDLE_MS = 1500;
 
 function subscribeToNothing() {
   return () => {};
@@ -58,9 +57,9 @@ export default function ScreenSaver() {
   const shieldTimerRef = useRef<number | null>(null);
   const shieldMaxTimerRef = useRef<number | null>(null);
   const shieldStuckTimerRef = useRef<number | null>(null);
-  const dragIdleTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
   const dragActiveRef = useRef(false);
+  const escapeHeldRef = useRef(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const syncBlockersRef = useRef<() => void>(() => {});
 
@@ -85,34 +84,17 @@ export default function ScreenSaver() {
       shieldStuckTimerRef.current = null;
     }
 
-    function clearDragIdleTimer() {
-      if (dragIdleTimerRef.current === null) return;
-      window.clearTimeout(dragIdleTimerRef.current);
-      dragIdleTimerRef.current = null;
-    }
-
-    function noteDragActivity() {
-      dragActiveRef.current = true;
-      clearDragIdleTimer();
-      dragIdleTimerRef.current = window.setTimeout(() => {
-        dragIdleTimerRef.current = null;
-        if (!dragActiveRef.current) return;
-        dragActiveRef.current = false;
-        if (!pointerDownRef.current && shieldRef.current) releaseShield();
-      }, DRAG_IDLE_MS);
-    }
-
     function shieldIsHeld() {
-      return pointerDownRef.current || dragActiveRef.current;
+      return pointerDownRef.current || dragActiveRef.current || escapeHeldRef.current;
     }
 
     function releaseShield() {
       clearShieldTimer();
       clearShieldMaxTimer();
       clearShieldStuckTimer();
-      clearDragIdleTimer();
       pointerDownRef.current = false;
       dragActiveRef.current = false;
+      escapeHeldRef.current = false;
       if (shieldRef.current) {
         shieldRef.current = false;
         setShieldActive(false);
@@ -145,6 +127,7 @@ export default function ScreenSaver() {
       if (shieldStuckTimerRef.current === null) {
         shieldStuckTimerRef.current = window.setTimeout(() => {
           shieldStuckTimerRef.current = null;
+          if (dragActiveRef.current) return;
           releaseShield();
         }, SHIELD_STUCK_MS);
       }
@@ -203,7 +186,7 @@ export default function ScreenSaver() {
       }
 
       if (event.type === "dragenter" || event.type === "dragover") {
-        noteDragActivity();
+        dragActiveRef.current = true;
       }
 
       armShield();
@@ -275,6 +258,17 @@ export default function ScreenSaver() {
         (event as KeyboardEvent).key === "Escape"
       ) {
         dragActiveRef.current = false;
+        escapeHeldRef.current = true;
+        return;
+      }
+
+      if (
+        event.type === "keyup" &&
+        escapeHeldRef.current &&
+        "key" in event &&
+        (event as KeyboardEvent).key === "Escape"
+      ) {
+        escapeHeldRef.current = false;
         releaseShield();
         return;
       }
@@ -294,24 +288,9 @@ export default function ScreenSaver() {
       if (!visibleRef.current && !shieldRef.current) return;
       if (!event.isTrusted) return;
       event.preventDefault();
-      noteDragActivity();
+      dragActiveRef.current = true;
       if (visibleRef.current) dismissVisibleOverlay(event);
       else armShield();
-    }
-
-    function onDragLeave(event: Event) {
-      if (!dragActiveRef.current || !event.isTrusted) return;
-      const drag = event as DragEvent;
-      if (drag.relatedTarget) return;
-      const leftWindow =
-        drag.clientX <= 0 ||
-        drag.clientY <= 0 ||
-        drag.clientX >= window.innerWidth ||
-        drag.clientY >= window.innerHeight;
-      if (!leftWindow) return;
-      dragActiveRef.current = false;
-      clearDragIdleTimer();
-      if (!pointerDownRef.current && shieldRef.current) releaseShield();
     }
 
     function syncBlockers() {
@@ -327,13 +306,11 @@ export default function ScreenSaver() {
       }
 
       window.removeEventListener("dragover", onDragOver, true);
-      window.removeEventListener("dragleave", onDragLeave, true);
       if (active) {
         window.addEventListener("dragover", onDragOver, {
           capture: true,
           passive: false,
         });
-        window.addEventListener("dragleave", onDragLeave, true);
       }
     }
 
@@ -389,7 +366,6 @@ export default function ScreenSaver() {
         window.removeEventListener(eventName, onBlockEvent, true);
       }
       window.removeEventListener("dragover", onDragOver, true);
-      window.removeEventListener("dragleave", onDragLeave, true);
       window.removeEventListener("popstate", onHistoryNavigation);
       window.removeEventListener("beforeprint", onBeforePrint);
       window.removeEventListener("afterprint", onAfterPrint);
