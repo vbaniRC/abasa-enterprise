@@ -43,8 +43,10 @@ PSQL=(sudo -u postgres psql -v ON_ERROR_STOP=1 -X -q)
 "${PSQL[@]}" -d postgres -c "drop database if exists ${DB_NAME};"
 "${PSQL[@]}" -d postgres -c "create database ${DB_NAME};"
 
-"${PSQL[@]}" -d "$DB_NAME" -f "$SCHEMA"
-"${PSQL[@]}" -d "$DB_NAME" -f "$MIGRATION"
+# Feed SQL on stdin. The postgres OS user cannot read the GitHub Actions
+# checkout path, so psql -f fails with Permission denied.
+"${PSQL[@]}" -d "$DB_NAME" < "$SCHEMA"
+"${PSQL[@]}" -d "$DB_NAME" < "$MIGRATION"
 
 scalar() {
   "${PSQL[@]}" -d "$DB_NAME" -t -A -c "$1"
