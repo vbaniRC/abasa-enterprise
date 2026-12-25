@@ -21,26 +21,24 @@ export const dynamic = "force-dynamic";
 
 export default async function RecordPaymentPage() {
   const context = await loadClubFinanceContext();
-  const members =
-    !isPaymentsFailure(context)
-      ? (
-          await getPaymentsAdminClient()
-            .from("members")
-            .select("id, first_name, last_name")
-            .eq("club_id", context.clubId)
-            .order("last_name")
-        ).data ?? []
-      : [];
-  const charges =
-    !isPaymentsFailure(context)
-      ? (
-          await getPaymentsAdminClient()
-            .from("membership_charges")
-            .select("id, member_id, member_name, gross_amount_minor, allocated_minor, currency, status")
-            .eq("club_id", context.clubId)
-            .in("status", ["OPEN", "PARTIALLY_PAID", "OVERDUE"])
-        ).data ?? []
-      : [];
+  const membersResult = !isPaymentsFailure(context)
+    ? await getPaymentsAdminClient()
+        .from("members")
+        .select("id, first_name, last_name")
+        .eq("club_id", context.clubId)
+        .order("last_name")
+    : { data: [], error: null };
+  const chargesResult = !isPaymentsFailure(context)
+    ? await getPaymentsAdminClient()
+        .from("membership_charges")
+        .select("id, member_id, member_name, gross_amount_minor, allocated_minor, currency, status")
+        .eq("club_id", context.clubId)
+        .in("status", ["OPEN", "PARTIALLY_PAID", "OVERDUE"])
+    : { data: [], error: null };
+  const members = membersResult.data ?? [];
+  const charges = chargesResult.data ?? [];
+  const membersLoadFailed = Boolean(membersResult.error);
+  const chargesLoadFailed = Boolean(chargesResult.error);
 
   return (
     <ModuleShell
@@ -51,6 +49,10 @@ export default async function RecordPaymentPage() {
     >
       {isPaymentsFailure(context) ? (
         <ModuleAlert tone="warning">{context.message}</ModuleAlert>
+      ) : membersLoadFailed ? (
+        <ModuleAlert tone="warning">
+          Club members could not be loaded. Payment recording is unavailable until the member list loads.
+        </ModuleAlert>
       ) : members.length === 0 ? (
         <ModuleCard title="Record payment">
           <PaymentsEmptyState
@@ -63,7 +65,13 @@ export default async function RecordPaymentPage() {
           title="Payment details"
           description="Select the member, optional charge, amount, and method. Allocation follows the existing payment rules."
         >
-          {charges.length === 0 ? (
+          {chargesLoadFailed ? (
+            <div className="mb-5">
+              <ModuleAlert tone="warning">
+                Open membership charges could not be loaded. A payment can still be recorded as unallocated.
+              </ModuleAlert>
+            </div>
+          ) : charges.length === 0 ? (
             <p className="mb-5 text-sm leading-6 text-content-muted">
               No open membership charges are available. A payment can still be recorded as unallocated.
             </p>

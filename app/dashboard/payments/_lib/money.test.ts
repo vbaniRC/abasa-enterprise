@@ -30,4 +30,8 @@ describe("membership payments money", () => {
   it("formats money for display", () => {
     assert.match(formatMoney(9050, "EUR", "en"), /90\.50|90,50/);
   });
+
+  it("falls back when the display locale is structurally invalid", () => {
+    assert.equal(formatMoney(12000, "EUR", "hr_HR"), formatMoney(12000, "EUR", "en"));
+  });
 });

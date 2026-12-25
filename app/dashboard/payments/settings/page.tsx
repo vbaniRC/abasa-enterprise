@@ -58,7 +58,7 @@ export default async function PaymentsSettingsPage() {
                 label="Suggested rate"
                 value={
                   context.suggestion.suggestedRateBps === null
-                    ? "VAT configuration requires confirmation."
+                    ? "No verified country rate is available."
                     : `${bpsToPercentString(context.suggestion.suggestedRateBps)}%`
                 }
               />

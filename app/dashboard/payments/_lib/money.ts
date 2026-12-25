@@ -107,6 +107,15 @@ export function minorToDecimalString(minor: number, currency: string): string {
   return `${sign}${whole}.${fraction}`;
 }
 
+function displayLocale(locale: string): string {
+  try {
+    Intl.NumberFormat(locale);
+    return locale;
+  } catch {
+    return "en";
+  }
+}
+
 export function formatMoney(
   minor: number,
   currency: string,
@@ -115,7 +124,7 @@ export function formatMoney(
   const code = assertCurrencyCode(currency);
   const decimal = minorToDecimalString(minor, code);
   const asNumber = Number(decimal);
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(displayLocale(locale), {
     style: "currency",
     currency: code,
   }).format(asNumber);

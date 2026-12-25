@@ -108,7 +108,7 @@ export default async function BillingPage({ searchParams }: PageProps) {
           <ModuleCard title="Preview lines">
             {loaded.preview.lines.length === 0 ? (
               <PaymentsEmptyState
-                title="No billing periods available"
+                title="No members available"
                 message="No members are available for this billing preview. No charges were created."
               />
             ) : (

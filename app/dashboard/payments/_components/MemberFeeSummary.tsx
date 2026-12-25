@@ -10,6 +10,18 @@ import {
   type MemberFeeDisplay,
 } from "@/app/dashboard/payments/_lib/fee-display";
 import { formatMoney } from "@/app/dashboard/payments/_lib/money";
+import type { PricingResult } from "@/app/dashboard/payments/_lib/pricing";
+
+function discountOrExemptionLabel(pricing: PricingResult): string | null {
+  if (pricing.status === "exempt") return "Exempt";
+  if (
+    pricing.source === "family_discount" ||
+    pricing.source === "individual_discount"
+  ) {
+    return pricingSourceLabel(pricing);
+  }
+  return null;
+}
 
 export function MemberFeeSummary({
   display,
@@ -38,13 +50,12 @@ export function MemberFeeSummary({
   const upcomingSource = display.upcoming
     ? pricingSourceLabel(display.upcoming)
     : null;
+  const currentDiscount = discountOrExemptionLabel(display.current);
+  const upcomingDiscount = display.upcoming
+    ? discountOrExemptionLabel(display.upcoming)
+    : null;
   const discountOrExemption =
-    display.current.status === "exempt"
-      ? "Exempt"
-      : display.current.source === "family_discount" ||
-          display.current.source === "individual_discount"
-        ? pricingSourceLabel(display.current)
-        : "None";
+    currentDiscount ?? (!currentAmount ? upcomingDiscount : null) ?? "None";
   const vatNeedsConfirmation = display.vatLabel
     .toLowerCase()
     .includes("requires confirmation");

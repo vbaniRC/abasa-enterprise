@@ -28,9 +28,23 @@ export async function GroupFeePanel({ groupId }: { groupId: string }) {
   const fees = (await loadGroupFees(context.clubId)).filter(
     (fee) => fee.groupId === groupId
   );
-  const current = fees.find((fee) => fee.active) ?? fees[0] ?? null;
   const today = clubLocalDate(new Date(), context.timezone);
+  const activeFees = fees.filter((fee) => fee.active);
+  const effectiveToday = activeFees.find(
+    (fee) =>
+      fee.effectiveFrom <= today && (!fee.effectiveTo || fee.effectiveTo >= today)
+  );
+  const upcomingFee = activeFees
+    .filter((fee) => fee.effectiveFrom > today)
+    .sort((left, right) => left.effectiveFrom.localeCompare(right.effectiveFrom))[0];
+  const endedFee = activeFees
+    .filter((fee) => fee.effectiveTo && fee.effectiveTo < today)
+    .sort((left, right) => (right.effectiveTo ?? "").localeCompare(left.effectiveTo ?? ""))[0];
+  const current = effectiveToday ?? upcomingFee ?? endedFee ?? fees[0] ?? null;
   const notYetEffective = Boolean(current && current.effectiveFrom > today);
+  const windowEnded = Boolean(
+    current && current.effectiveTo && current.effectiveTo < today
+  );
 
   return (
     <ModuleCard
@@ -64,6 +78,12 @@ export async function GroupFeePanel({ groupId }: { groupId: string }) {
           {notYetEffective ? (
             <p className="mt-4 text-sm leading-6 text-content-muted">
               This configured fee starts on {formatFeeDate(current.effectiveFrom)} and is
+              not currently payable.
+            </p>
+          ) : null}
+          {windowEnded && current?.effectiveTo ? (
+            <p className="mt-4 text-sm leading-6 text-content-muted">
+              This configured fee ended on {formatFeeDate(current.effectiveTo)} and is
               not currently payable.
             </p>
           ) : null}
