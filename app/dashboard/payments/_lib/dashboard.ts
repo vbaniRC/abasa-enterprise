@@ -5,6 +5,7 @@ export type DashboardCharge = {
   grossAmountMinor: number;
   allocatedMinor: number;
   status: string;
+  dueOn?: string;
 };
 
 export type DashboardPayment = {
@@ -26,7 +27,9 @@ export type CurrencyDashboard = {
 export function buildCurrencyDashboards(input: {
   charges: ReadonlyArray<DashboardCharge & { vatAmountMinor: number }>;
   payments: readonly DashboardPayment[];
+  today?: string;
 }): CurrencyDashboard[] {
+  const today = input.today ?? new Date().toISOString().slice(0, 10);
   const currencies = new Set<string>();
   for (const charge of input.charges) currencies.add(charge.currency);
   for (const payment of input.payments) currencies.add(payment.currency);
@@ -50,7 +53,14 @@ export function buildCurrencyDashboards(input: {
         charge.grossAmountMinor - charge.allocatedMinor
       );
       outstandingMinor = addMinor(outstandingMinor, outstanding);
-      if (charge.status === "OVERDUE") {
+      const overdue =
+        charge.status === "OVERDUE" ||
+        (outstanding > 0 &&
+          charge.status !== "PAID" &&
+          charge.status !== "DRAFT" &&
+          Boolean(charge.dueOn) &&
+          today > (charge.dueOn ?? ""));
+      if (overdue) {
         overdueMinor = addMinor(overdueMinor, outstanding);
       }
       vatMinor = addMinor(vatMinor, charge.vatAmountMinor);

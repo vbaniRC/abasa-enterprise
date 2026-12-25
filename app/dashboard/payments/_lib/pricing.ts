@@ -136,10 +136,18 @@ function applyDiscount(
   }
 ): number {
   if (discount.kind === "percent_discount") {
-    const cut = percentOfMinor(baseMinor, discount.percentBps ?? 0);
+    const percentBps = discount.percentBps ?? 0;
+    if (percentBps < 0) {
+      throw new Error("Discount percentage cannot be negative.");
+    }
+    const cut = percentOfMinor(baseMinor, percentBps);
     return Math.max(0, subtractMinor(baseMinor, cut));
   }
-  return Math.max(0, subtractMinor(baseMinor, discount.amountMinor ?? 0));
+  const amountMinor = discount.amountMinor ?? 0;
+  if (amountMinor < 0) {
+    throw new Error("Fixed discount cannot be negative.");
+  }
+  return Math.max(0, subtractMinor(baseMinor, amountMinor));
 }
 
 export function resolveMembershipPrice(input: {
@@ -250,6 +258,12 @@ export function resolveMembershipPrice(input: {
         "Individual discount currency does not match the group fee."
       );
     }
+    if (
+      (override.kind === "fixed_discount" && (override.amountMinor ?? 0) < 0) ||
+      (override.kind === "percent_discount" && (override.percentBps ?? 0) < 0)
+    ) {
+      return review(["override_conflict"], "Discount cannot be negative.");
+    }
     const discounted = applyDiscount(amountMinor, {
       kind: override.kind,
       amountMinor: override.amountMinor,
@@ -276,6 +290,14 @@ export function resolveMembershipPrice(input: {
         ["incompatible_currency"],
         "Family discount currency does not match the group fee."
       );
+    }
+    if (
+      (input.familyDiscount.kind === "fixed_discount" &&
+        (input.familyDiscount.amountMinor ?? 0) < 0) ||
+      (input.familyDiscount.kind === "percent_discount" &&
+        (input.familyDiscount.percentBps ?? 0) < 0)
+    ) {
+      return review(["override_conflict"], "Family discount cannot be negative.");
     }
     const discounted = applyDiscount(amountMinor, input.familyDiscount);
     discountMinor = amountMinor - discounted;

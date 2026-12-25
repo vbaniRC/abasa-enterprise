@@ -13,10 +13,76 @@ import {
 import type { BillingFrequency, FamilyDiscount, GroupFeeConfig, MemberOverride } from "@/app/dashboard/payments/_lib/pricing";
 import { resolveMembershipPrice } from "@/app/dashboard/payments/_lib/pricing";
 import {
+  selectVatConfigurationForDate,
   suggestVatConfiguration,
   type ClubVatConfiguration,
   type VerifiedVatCatalogRow,
 } from "@/app/dashboard/payments/_lib/vat";
+import { billingPeriodBounds } from "@/app/dashboard/payments/_lib/billing";
+
+const PAGE_SIZE = 1000;
+
+async function fetchAllRows<T>(
+  loadPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await loadPage(from, from + PAGE_SIZE - 1);
+    if (error) {
+      throw new Error(error.message || "Unable to load membership payment data.");
+    }
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) return rows;
+  }
+}
+
+function mapVatRow(row: {
+  treatment: ClubVatConfiguration["treatment"];
+  category: string | null;
+  rate_bps: number;
+  exemption_reason: string | null;
+  price_includes_vat: boolean;
+  confirmed: boolean;
+  effective_from: string;
+  version: number;
+}): ClubVatConfiguration {
+  return {
+    treatment: row.treatment,
+    category: row.category,
+    rateBps: row.rate_bps,
+    exemptionReason: row.exemption_reason,
+    priceIncludesVat: row.price_includes_vat,
+    confirmed: row.confirmed,
+    effectiveFrom: row.effective_from,
+    version: row.version,
+  };
+}
+
+function mapFamilyDiscount(row: {
+  kind: FamilyDiscount["kind"];
+  amount_minor: number | null;
+  percent_bps: number | null;
+  currency: string | null;
+  effective_from: string;
+  effective_to: string | null;
+  reason: string;
+  active: boolean;
+}): FamilyDiscount {
+  return {
+    kind: row.kind,
+    amountMinor: row.amount_minor === null ? null : Number(row.amount_minor),
+    percentBps: row.percent_bps,
+    currency: row.currency,
+    effectiveFrom: row.effective_from,
+    effectiveTo: row.effective_to,
+    reason: row.reason,
+    active: row.active,
+  };
+}
 
 export function isPaymentsFailure<T extends { ok: boolean }>(
   value: T
@@ -99,16 +165,7 @@ export async function loadClubFinanceContext() {
   });
 
   const vat: ClubVatConfiguration | null = vatResult.data
-    ? {
-        treatment: vatResult.data.treatment,
-        category: vatResult.data.category,
-        rateBps: vatResult.data.rate_bps,
-        exemptionReason: vatResult.data.exemption_reason,
-        priceIncludesVat: vatResult.data.price_includes_vat,
-        confirmed: vatResult.data.confirmed,
-        effectiveFrom: vatResult.data.effective_from,
-        version: vatResult.data.version,
-      }
+    ? mapVatRow(vatResult.data)
     : null;
 
   return {
@@ -129,15 +186,31 @@ export async function loadClubFinanceContext() {
 
 export async function loadGroupFees(clubId: string): Promise<GroupFeeConfig[]> {
   const supabase = getPaymentsAdminClient();
-  const { data, error } = await supabase
-    .from("group_membership_fees")
-    .select("group_id, amount_minor, currency, frequency, effective_from, effective_to, active, groups(name)")
-    .eq("club_id", clubId);
-  if (error || !data) return [];
+  let data: Array<{
+    group_id: string;
+    amount_minor: number;
+    currency: string;
+    frequency: GroupFeeConfig["frequency"];
+    effective_from: string;
+    effective_to: string | null;
+    active: boolean;
+    groups: { name?: string } | { name?: string }[] | null;
+  }> = [];
+  try {
+    data = await fetchAllRows((from, to) =>
+      supabase
+        .from("group_membership_fees")
+        .select("group_id, amount_minor, currency, frequency, effective_from, effective_to, active, groups(name)")
+        .eq("club_id", clubId)
+        .range(from, to)
+    );
+  } catch {
+    return [];
+  }
   return data.map((row) => ({
     groupId: row.group_id,
     groupName:
-      (row.groups as { name?: string } | null)?.name ??
+      (Array.isArray(row.groups) ? row.groups[0]?.name : row.groups?.name) ??
       "Group",
     amountMinor: Number(row.amount_minor),
     currency: row.currency,
@@ -155,36 +228,66 @@ export async function loadPaymentsDashboard() {
   }
 
   const supabase = getPaymentsAdminClient();
-  const [{ data: charges }, { data: payments }] = await Promise.all([
-    supabase
-      .from("membership_charges")
-      .select("currency, gross_amount_minor, allocated_minor, status, vat_amount_minor, member_name, member_id")
-      .eq("club_id", context.clubId),
-    supabase
-      .from("membership_payments")
-      .select("currency, amount_minor, reversed, method, member_id")
-      .eq("club_id", context.clubId),
+  try {
+  const [charges, payments] = await Promise.all([
+    fetchAllRows<{
+      currency: string;
+      gross_amount_minor: number;
+      allocated_minor: number;
+      status: string;
+      vat_amount_minor: number;
+      member_name: string;
+      member_id: number | null;
+      due_on: string;
+    }>((from, to) =>
+      supabase
+        .from("membership_charges")
+        .select("currency, gross_amount_minor, allocated_minor, status, vat_amount_minor, member_name, member_id, due_on")
+        .eq("club_id", context.clubId)
+        .range(from, to)
+    ),
+    fetchAllRows<{
+      currency: string;
+      amount_minor: number;
+      reversed: boolean;
+      method: string;
+      member_id: number | null;
+    }>((from, to) =>
+      supabase
+        .from("membership_payments")
+        .select("currency, amount_minor, reversed, method, member_id")
+        .eq("club_id", context.clubId)
+        .range(from, to)
+    ),
   ]);
 
   return {
     ...context,
     dashboards: buildCurrencyDashboards({
-      charges: (charges ?? []).map((row) => ({
+      charges: charges.map((row) => ({
         currency: row.currency,
         grossAmountMinor: Number(row.gross_amount_minor),
         allocatedMinor: Number(row.allocated_minor),
         status: row.status,
+        dueOn: row.due_on,
         vatAmountMinor: Number(row.vat_amount_minor),
       })),
-      payments: (payments ?? []).map((row) => ({
+      payments: payments.map((row) => ({
         currency: row.currency,
         amountMinor: Number(row.amount_minor),
         reversed: Boolean(row.reversed),
       })),
     }),
-    charges: charges ?? [],
-    payments: payments ?? [],
+    charges,
+    payments,
   };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof Error ? error.message : "Unable to load the payments dashboard.",
+      access: context.access,
+    };
+  }
 }
 
 export async function loadBillingPreview(frequency: BillingFrequency, anchorDate: string) {
@@ -194,32 +297,130 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
   }
 
   const supabase = getPaymentsAdminClient();
-  const [{ data: members }, { data: links }, { data: overrides }, groupFees] =
-    await Promise.all([
-      supabase
-        .from("members")
-        .select("id, first_name, last_name, active")
-        .eq("club_id", context.clubId),
-      supabase.from("members_groups").select("member_id, group_id"),
+  try {
+  const periodStart = billingPeriodBounds(frequency, anchorDate).periodStart;
+  const [members, overrides, groupFees, familyDiscounts, historyRows] = await Promise.all([
+    fetchAllRows<{ id: number; first_name: string; last_name: string; active: boolean | null }>(
+      (from, to) =>
+        supabase
+          .from("members")
+          .select("id, first_name, last_name, active")
+          .eq("club_id", context.clubId)
+          .range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
       supabase
         .from("member_fee_overrides")
         .select("*")
         .eq("club_id", context.clubId)
-        .eq("active", true),
-      loadGroupFees(context.clubId),
-    ]);
+        .eq("active", true)
+        .range(from, to)
+    ),
+    loadGroupFees(context.clubId),
+    fetchAllRows<{
+      parent_id: number;
+      kind: FamilyDiscount["kind"];
+      amount_minor: number | null;
+      percent_bps: number | null;
+      currency: string | null;
+      effective_from: string;
+      effective_to: string | null;
+      reason: string;
+      active: boolean;
+    }>((from, to) =>
+      supabase
+        .from("family_fee_discounts")
+        .select("*")
+        .eq("club_id", context.clubId)
+        .eq("active", true)
+        .range(from, to)
+    ),
+    fetchAllRows<{ new_value: Record<string, unknown> | null }>((from, to) =>
+      supabase
+        .from("club_vat_configuration_history")
+        .select("new_value")
+        .eq("club_id", context.clubId)
+        .range(from, to)
+    ),
+  ]);
 
-  const memberIds = new Set((members ?? []).map((member) => member.id));
+  const memberIds = members.map((member) => member.id);
+  const links: Array<{ member_id: number; group_id: string }> = [];
+  const parentLinks: Array<{ member_id: number; parent_id: number }> = [];
+  for (let index = 0; index < memberIds.length; index += 100) {
+    const chunk = memberIds.slice(index, index + 100);
+    if (chunk.length === 0) continue;
+    links.push(
+      ...(await fetchAllRows<{ member_id: number; group_id: string }>((from, to) =>
+        supabase
+          .from("members_groups")
+          .select("member_id, group_id")
+          .in("member_id", chunk)
+          .range(from, to)
+      ))
+    );
+    parentLinks.push(
+      ...(await fetchAllRows<{ member_id: number; parent_id: number }>((from, to) =>
+        supabase
+          .from("members_parents")
+          .select("member_id, parent_id")
+          .in("member_id", chunk)
+          .range(from, to)
+      ))
+    );
+  }
+
   const groupsByMember = new Map<number, string[]>();
-  for (const link of links ?? []) {
-    if (!memberIds.has(link.member_id)) continue;
+  for (const link of links) {
     const current = groupsByMember.get(link.member_id) ?? [];
     current.push(link.group_id);
     groupsByMember.set(link.member_id, current);
   }
 
+  const discountByParent = new Map<number, FamilyDiscount>();
+  for (const row of familyDiscounts) {
+    discountByParent.set(row.parent_id, mapFamilyDiscount(row));
+  }
+  const discountsByMember = new Map<number, FamilyDiscount[]>();
+  for (const link of parentLinks) {
+    const discount = discountByParent.get(link.parent_id);
+    if (!discount) continue;
+    const current = discountsByMember.get(link.member_id) ?? [];
+    current.push(discount);
+    discountsByMember.set(link.member_id, current);
+  }
+
+  const history = historyRows
+    .map((row) => row.new_value)
+    .filter((value): value is Record<string, unknown> => Boolean(value))
+    .map((value) =>
+      mapVatRow({
+        treatment: value.treatment as ClubVatConfiguration["treatment"],
+        category: (value.category as string | null) ?? null,
+        rate_bps: Number(value.rate_bps ?? 0),
+        exemption_reason: (value.exemption_reason as string | null) ?? null,
+        price_includes_vat: Boolean(value.price_includes_vat),
+        confirmed: Boolean(value.confirmed),
+        effective_from: String(value.effective_from ?? ""),
+        version: Number(value.version ?? 0),
+      })
+    );
+  const vat = selectVatConfigurationForDate(context.vat, history, periodStart);
+
   const overrideByMember = new Map<number, MemberOverride>();
-  for (const row of overrides ?? []) {
+  for (const row of overrides as Array<{
+    member_id: number;
+    kind: MemberOverride["kind"];
+    amount_minor: number | null;
+    percent_bps: number | null;
+    currency: string | null;
+    frequency: MemberOverride["frequency"];
+    selected_group_id: string | null;
+    effective_from: string;
+    effective_to: string | null;
+    reason: string;
+    active: boolean;
+  }>) {
     overrideByMember.set(row.member_id, {
       kind: row.kind,
       amountMinor: row.amount_minor === null ? null : Number(row.amount_minor),
@@ -238,21 +439,32 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
     clubId: context.clubId,
     frequency,
     anchorDate,
-    members: (members ?? []).map((member) => ({
-      memberId: member.id,
-      firstName: member.first_name,
-      lastName: member.last_name,
-      active: member.active !== false,
-      groupIds: groupsByMember.get(member.id) ?? [],
-      override: overrideByMember.get(member.id) ?? null,
-      familyDiscount: null,
-    })),
+    members: members.map((member) => {
+      const discounts = discountsByMember.get(member.id) ?? [];
+      return {
+        memberId: member.id,
+        firstName: member.first_name,
+        lastName: member.last_name,
+        active: member.active !== false,
+        groupIds: groupsByMember.get(member.id) ?? [],
+        override: overrideByMember.get(member.id) ?? null,
+        familyDiscount: discounts.length === 1 ? discounts[0] : null,
+        familyDiscountConflict: discounts.length > 1,
+      };
+    }),
     groupFees,
-    vat: context.vat,
+    vat,
     suggestion: context.suggestion,
   });
 
-  return { ...context, preview };
+  return { ...context, vat, preview };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof Error ? error.message : "Unable to load the billing preview.",
+      access: context.access,
+    };
+  }
 }
 
 export async function loadMemberPayments(memberId: number) {
@@ -273,9 +485,10 @@ export async function loadMemberPayments(memberId: number) {
     return { ok: false as const, message: "Member not found in this club.", access: context.access };
   }
 
-  const [{ data: links }, { data: override }, { data: charges }, { data: payments }, groupFees] =
+  const [{ data: links }, { data: parentLinks }, { data: override }, { data: charges }, { data: payments }, groupFees] =
     await Promise.all([
       supabase.from("members_groups").select("group_id").eq("member_id", memberId),
+      supabase.from("members_parents").select("parent_id").eq("member_id", memberId),
       supabase
         .from("member_fee_overrides")
         .select("*")
@@ -313,13 +526,38 @@ export async function loadMemberPayments(memberId: number) {
       }
     : null;
 
-  const pricing = resolveMembershipPrice({
-    onDate: new Date().toISOString().slice(0, 10),
-    memberGroupIds: (links ?? []).map((link) => link.group_id),
-    groupFees,
-    override: mappedOverride,
-    familyDiscount: null,
-  });
+  const parentIds = (parentLinks ?? []).map((link) => link.parent_id);
+  const { data: familyRows } = parentIds.length
+    ? await supabase
+        .from("family_fee_discounts")
+        .select("*")
+        .eq("club_id", context.clubId)
+        .eq("active", true)
+        .in("parent_id", parentIds)
+    : { data: [] };
+  const familyDiscounts = (familyRows ?? []).map((row) => mapFamilyDiscount(row));
+  const today = new Date().toISOString().slice(0, 10);
+  const pricing =
+    familyDiscounts.length > 1
+      ? {
+          status: "review" as const,
+          source: "none" as const,
+          amountMinor: null,
+          currency: null,
+          frequency: null,
+          groupId: null,
+          groupName: null,
+          discountMinor: 0,
+          reviewReasons: ["override_conflict" as const],
+          explanation: "More than one family discount applies and requires review.",
+        }
+      : resolveMembershipPrice({
+          onDate: today,
+          memberGroupIds: (links ?? []).map((link) => link.group_id),
+          groupFees,
+          override: mappedOverride,
+          familyDiscount: familyDiscounts[0] ?? null,
+        });
 
   return {
     ...context,

@@ -24,6 +24,7 @@ export type BillingMemberInput = {
   groupIds: string[];
   override: MemberOverride | null;
   familyDiscount: FamilyDiscount | null;
+  familyDiscountConflict?: boolean;
 };
 
 export type BillingPreviewLine = {
@@ -151,6 +152,31 @@ export function buildBillingPreview(input: {
 
   for (const member of input.members) {
     if (!member.active) continue;
+    if (member.familyDiscountConflict) {
+      reviewMembers += 1;
+      lines.push({
+        memberId: member.memberId,
+        memberName: `${member.firstName} ${member.lastName}`.trim(),
+        pricing: {
+          status: "review",
+          source: "none",
+          amountMinor: null,
+          currency: null,
+          frequency: null,
+          groupId: null,
+          groupName: null,
+          discountMinor: 0,
+          reviewReasons: ["override_conflict"],
+          explanation: "More than one family discount applies and requires review.",
+        },
+        billable: false,
+        exempt: false,
+        netAmountMinor: 0,
+        vatAmountMinor: 0,
+        grossAmountMinor: 0,
+      });
+      continue;
+    }
     const pricing = resolveMembershipPrice({
       onDate: bounds.periodStart,
       memberGroupIds: member.groupIds,
@@ -159,7 +185,11 @@ export function buildBillingPreview(input: {
       familyDiscount: member.familyDiscount,
     });
 
-    if (pricing.frequency && pricing.frequency !== input.frequency) {
+    if (
+      pricing.status !== "exempt" &&
+      pricing.frequency &&
+      pricing.frequency !== input.frequency
+    ) {
       pricing.status = "review";
       pricing.reviewReasons = [...pricing.reviewReasons, "incompatible_frequency"];
       pricing.explanation =

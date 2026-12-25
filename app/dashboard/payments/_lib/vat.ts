@@ -76,6 +76,58 @@ export function normalizeClubClassification(
   return null;
 }
 
+const COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  CROATIA: "HR",
+  HRVATSKA: "HR",
+  GERMANY: "DE",
+  DEUTSCHLAND: "DE",
+  AUSTRIA: "AT",
+  SLOVENIA: "SI",
+  ITALY: "IT",
+  HUNGARY: "HU",
+  "BOSNIA AND HERZEGOVINA": "BA",
+  SERBIA: "RS",
+  "UNITED KINGDOM": "GB",
+  "UNITED STATES": "US",
+  FRANCE: "FR",
+  SPAIN: "ES",
+  NETHERLANDS: "NL",
+  BELGIUM: "BE",
+  SWITZERLAND: "CH",
+  POLAND: "PL",
+  CZECHIA: "CZ",
+  "CZECH REPUBLIC": "CZ",
+  IRELAND: "IE",
+  PORTUGAL: "PT",
+  SWEDEN: "SE",
+  NORWAY: "NO",
+  DENMARK: "DK",
+  FINLAND: "FI",
+};
+
+export function normalizeCountryCode(
+  value: string | null | undefined
+): string | null {
+  const normalized = value?.trim().toUpperCase() ?? "";
+  if (!normalized) return null;
+  if (/^[A-Z]{2}$/.test(normalized)) return normalized;
+  return COUNTRY_NAME_TO_CODE[normalized] ?? null;
+}
+
+export function selectVatConfigurationForDate(
+  current: ClubVatConfiguration | null,
+  history: readonly ClubVatConfiguration[],
+  onDate: string
+): ClubVatConfiguration | null {
+  const candidates = [...history, ...(current ? [current] : [])].filter(
+    (config) => config.confirmed && config.effectiveFrom <= onDate
+  );
+  if (candidates.length === 0) return null;
+  return candidates.reduce((latest, config) =>
+    config.version >= latest.version ? config : latest
+  );
+}
+
 export function suggestVatConfiguration(input: {
   countryCode: string | null | undefined;
   classification: string | null | undefined;
@@ -83,7 +135,7 @@ export function suggestVatConfiguration(input: {
   onDate: string;
 }): VatSuggestion {
   const classification = normalizeClubClassification(input.classification);
-  const countryCode = input.countryCode?.trim().toUpperCase() || null;
+  const countryCode = normalizeCountryCode(input.countryCode);
 
   const suggestedTreatment: VatTreatment | null =
     classification === "amateur"

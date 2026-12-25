@@ -225,6 +225,7 @@ create table if not exists public.membership_payment_allocations (
   payment_id uuid not null references public.membership_payments(id) on delete restrict,
   charge_id uuid not null references public.membership_charges(id) on delete restrict,
   amount_minor bigint not null check (amount_minor > 0),
+  reversed boolean not null default false,
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -347,5 +348,222 @@ $$;
 
 revoke all on function public.membership_payments_writes_enabled() from public, anon, authenticated;
 grant execute on function public.membership_payments_writes_enabled() to service_role;
+
+create or replace function private.membership_charge_status(
+  p_gross bigint,
+  p_allocated bigint,
+  p_due_on date,
+  p_today date
+)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p_allocated < 0 or p_allocated > p_gross then
+    raise exception 'Allocated amount is outside the charge balance.';
+  end if;
+  if p_allocated = p_gross then
+    return 'PAID';
+  end if;
+  if p_today > p_due_on then
+    return 'OVERDUE';
+  end if;
+  if p_allocated = 0 then
+    return 'OPEN';
+  end if;
+  return 'PARTIALLY_PAID';
+end;
+$$;
+
+revoke all on function private.membership_charge_status(bigint, bigint, date, date) from public, anon, authenticated;
+
+create or replace function public.record_membership_payment(
+  p_club_id uuid,
+  p_member_id bigint,
+  p_member_name text,
+  p_amount_minor bigint,
+  p_currency text,
+  p_paid_on date,
+  p_method text,
+  p_external_reference text,
+  p_notes text,
+  p_charge_id uuid,
+  p_actor_id uuid,
+  p_today date
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_charge public.membership_charges%rowtype;
+  v_payment_id uuid;
+  v_apply bigint := 0;
+  v_outstanding bigint;
+begin
+  if not private.membership_payments_writes_enabled() then
+    raise exception 'Membership payment writes are disabled.';
+  end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then
+    raise exception 'Payment amount must be greater than zero.';
+  end if;
+
+  if p_charge_id is not null then
+    select *
+      into v_charge
+      from public.membership_charges
+      where id = p_charge_id
+        and club_id = p_club_id
+      for update;
+    if not found then
+      raise exception 'Charge not found in this club.';
+    end if;
+    if v_charge.member_id is distinct from p_member_id then
+      raise exception 'Charge does not belong to the selected member.';
+    end if;
+    if v_charge.currency <> p_currency then
+      raise exception 'Payment and charge currencies must match.';
+    end if;
+    if v_charge.status in ('CANCELLED', 'DRAFT', 'PAID') then
+      raise exception 'Payments can be allocated only to open charges.';
+    end if;
+    v_outstanding := v_charge.gross_amount_minor - v_charge.allocated_minor;
+    if v_outstanding <= 0 then
+      raise exception 'Charge has no outstanding balance.';
+    end if;
+    v_apply := least(p_amount_minor, v_outstanding);
+  end if;
+
+  insert into public.membership_payments (
+    club_id, member_id, member_name, amount_minor, allocated_minor, currency,
+    paid_on, method, external_reference, notes, provider, recorded_by
+  ) values (
+    p_club_id, p_member_id, p_member_name, p_amount_minor, v_apply, p_currency,
+    p_paid_on, p_method, p_external_reference, p_notes, 'manual', p_actor_id
+  )
+  returning id into v_payment_id;
+
+  if v_apply > 0 then
+    insert into public.membership_payment_allocations (
+      club_id, payment_id, charge_id, amount_minor, created_by
+    ) values (
+      p_club_id, v_payment_id, p_charge_id, v_apply, p_actor_id
+    );
+
+    update public.membership_charges
+      set allocated_minor = allocated_minor + v_apply,
+          status = private.membership_charge_status(
+            gross_amount_minor,
+            allocated_minor + v_apply,
+            due_on,
+            p_today
+          )
+      where id = p_charge_id
+        and club_id = p_club_id;
+  end if;
+
+  return v_payment_id;
+end;
+$$;
+
+revoke all on function public.record_membership_payment(uuid, bigint, text, bigint, text, date, text, text, text, uuid, uuid, date) from public, anon, authenticated;
+grant execute on function public.record_membership_payment(uuid, bigint, text, bigint, text, date, text, text, text, uuid, uuid, date) to service_role;
+
+create or replace function public.reverse_membership_payment(
+  p_club_id uuid,
+  p_payment_id uuid,
+  p_reason text,
+  p_actor_id uuid,
+  p_today date
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_payment public.membership_payments%rowtype;
+  v_allocation public.membership_payment_allocations%rowtype;
+  v_charge public.membership_charges%rowtype;
+begin
+  if not private.membership_payments_writes_enabled() then
+    raise exception 'Membership payment writes are disabled.';
+  end if;
+  if p_reason is null or length(trim(p_reason)) = 0 then
+    raise exception 'A correction reason is required.';
+  end if;
+
+  select *
+    into v_payment
+    from public.membership_payments
+    where id = p_payment_id
+      and club_id = p_club_id
+    for update;
+  if not found then
+    raise exception 'Payment not found in this club.';
+  end if;
+  if v_payment.reversed then
+    raise exception 'Payment is already reversed.';
+  end if;
+
+  for v_allocation in
+    select *
+      from public.membership_payment_allocations
+      where payment_id = p_payment_id
+        and club_id = p_club_id
+        and reversed = false
+      for update
+  loop
+    select *
+      into v_charge
+      from public.membership_charges
+      where id = v_allocation.charge_id
+        and club_id = p_club_id
+      for update;
+    if not found then
+      raise exception 'Allocated charge was not found.';
+    end if;
+    if v_charge.allocated_minor < v_allocation.amount_minor then
+      raise exception 'Charge allocation cannot be reversed safely.';
+    end if;
+
+    update public.membership_charges
+      set allocated_minor = allocated_minor - v_allocation.amount_minor,
+          status = case
+            when status = 'CANCELLED' then status
+            else private.membership_charge_status(
+              gross_amount_minor,
+              allocated_minor - v_allocation.amount_minor,
+              due_on,
+              p_today
+            )
+          end
+      where id = v_charge.id
+        and club_id = p_club_id;
+
+    update public.membership_payment_allocations
+      set reversed = true
+      where id = v_allocation.id;
+  end loop;
+
+  insert into public.membership_financial_corrections (
+    club_id, payment_id, kind, amount_minor, currency, reason, actor_id
+  ) values (
+    p_club_id, p_payment_id, 'reversal', v_payment.amount_minor, v_payment.currency, p_reason, p_actor_id
+  );
+
+  update public.membership_payments
+    set reversed = true,
+        allocated_minor = 0
+    where id = p_payment_id
+      and club_id = p_club_id;
+end;
+$$;
+
+revoke all on function public.reverse_membership_payment(uuid, uuid, text, uuid, date) from public, anon, authenticated;
+grant execute on function public.reverse_membership_payment(uuid, uuid, text, uuid, date) to service_role;
 
 commit;

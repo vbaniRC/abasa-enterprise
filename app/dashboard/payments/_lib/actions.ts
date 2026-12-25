@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
-import { allocatePayment } from "@/app/dashboard/payments/_lib/allocation";
 import { assertPreviewCanGenerate } from "@/app/dashboard/payments/_lib/billing";
 import {
   loadBillingPreview,
@@ -19,7 +18,11 @@ import {
   readMembershipPaymentsWritesEnabled,
 } from "@/app/dashboard/payments/_lib/gate";
 import { parseDecimalToMinor, parsePercentToBps } from "@/app/dashboard/payments/_lib/money";
-import type { BillingFrequency } from "@/app/dashboard/payments/_lib/pricing";
+import {
+  BILLING_FREQUENCIES,
+  OVERRIDE_KINDS,
+  type BillingFrequency,
+} from "@/app/dashboard/payments/_lib/pricing";
 import { parseVatRateToBps, type VatTreatment } from "@/app/dashboard/payments/_lib/vat";
 
 export type PaymentsActionResult =
@@ -69,6 +72,13 @@ async function audit(
     entity_type: entityType,
     entity_id: entityId ?? null,
   });
+}
+
+function dayBefore(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 function revalidatePayments() {
@@ -216,11 +226,56 @@ export async function saveGroupMembershipFeeAction(
   }
 
   const currency = text(formData, "currency").toUpperCase();
+  const frequency = text(formData, "frequency");
+  const effectiveFrom = text(formData, "effective_from");
+  const effectiveTo = text(formData, "effective_to") || null;
+  if (!(BILLING_FREQUENCIES as readonly string[]).includes(frequency)) {
+    return { ok: false, message: "Select a billing frequency." };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) {
+    return { ok: false, message: "Enter an effective date." };
+  }
   let amountMinor = 0;
   try {
     amountMinor = parseDecimalToMinor(text(formData, "amount"), currency);
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Invalid fee amount." };
+  }
+  if (amountMinor < 0) {
+    return { ok: false, message: "Group membership fee cannot be negative." };
+  }
+
+  const { data: existingFees, error: existingError } = await gate.supabase
+    .from("group_membership_fees")
+    .select("id, effective_from, effective_to")
+    .eq("club_id", gate.clubId)
+    .eq("group_id", groupId)
+    .eq("active", true);
+  if (existingError) {
+    return { ok: false, message: "Unable to load the current group fee." };
+  }
+
+  for (const fee of existingFees ?? []) {
+    if (fee.effective_to && fee.effective_to < effectiveFrom) continue;
+    if (fee.effective_from < effectiveFrom) {
+      const { error: closeError } = await gate.supabase
+        .from("group_membership_fees")
+        .update({ effective_to: dayBefore(effectiveFrom) })
+        .eq("id", fee.id)
+        .eq("club_id", gate.clubId);
+      if (closeError) {
+        return { ok: false, message: "Unable to close the previous group fee." };
+      }
+    } else {
+      const { error: deactivateError } = await gate.supabase
+        .from("group_membership_fees")
+        .update({ active: false })
+        .eq("id", fee.id)
+        .eq("club_id", gate.clubId);
+      if (deactivateError) {
+        return { ok: false, message: "Unable to replace the previous group fee." };
+      }
+    }
   }
 
   const { error } = await gate.supabase.from("group_membership_fees").insert({
@@ -228,9 +283,9 @@ export async function saveGroupMembershipFeeAction(
     group_id: groupId,
     amount_minor: amountMinor,
     currency,
-    frequency: text(formData, "frequency"),
-    effective_from: text(formData, "effective_from"),
-    effective_to: text(formData, "effective_to") || null,
+    frequency,
+    effective_from: effectiveFrom,
+    effective_to: effectiveTo,
     active: text(formData, "active") !== "no",
     created_by: gate.access.user.id,
   });
@@ -268,15 +323,12 @@ export async function saveMemberFeeOverrideAction(
     return { ok: false, message: "Member not found in this club." };
   }
 
-  await gate.supabase
-    .from("member_fee_overrides")
-    .update({ active: false })
-    .eq("club_id", gate.clubId)
-    .eq("member_id", memberId)
-    .eq("active", true);
-
   const kind = text(formData, "kind");
+  if (!(OVERRIDE_KINDS as readonly string[]).includes(kind)) {
+    return { ok: false, message: "Select an override type." };
+  }
   const currency = text(formData, "currency").toUpperCase() || null;
+  const frequency = kind === "exemption" ? null : text(formData, "frequency") || null;
   let amountMinor: number | null = null;
   let percentBps: number | null = null;
   try {
@@ -289,6 +341,39 @@ export async function saveMemberFeeOverrideAction(
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Invalid override." };
   }
+  if (amountMinor !== null && amountMinor < 0) {
+    return { ok: false, message: "Override amount cannot be negative." };
+  }
+  if ((kind === "custom_fee" || kind === "explicit_fee") && (amountMinor === null || !currency || !frequency)) {
+    return { ok: false, message: "Custom and explicit fees need an amount, currency, and frequency." };
+  }
+  if (kind === "fixed_discount" && amountMinor === null) {
+    return { ok: false, message: "Enter a fixed discount amount." };
+  }
+  if (kind === "percent_discount" && percentBps === null) {
+    return { ok: false, message: "Enter a discount percentage." };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text(formData, "effective_from"))) {
+    return { ok: false, message: "Enter an effective date." };
+  }
+
+  const { data: previousOverride } = await gate.supabase
+    .from("member_fee_overrides")
+    .select("id")
+    .eq("club_id", gate.clubId)
+    .eq("member_id", memberId)
+    .eq("active", true)
+    .maybeSingle();
+
+  const { error: deactivateError } = await gate.supabase
+    .from("member_fee_overrides")
+    .update({ active: false })
+    .eq("club_id", gate.clubId)
+    .eq("member_id", memberId)
+    .eq("active", true);
+  if (deactivateError) {
+    return { ok: false, message: "Unable to replace the current override." };
+  }
 
   const { error } = await gate.supabase.from("member_fee_overrides").insert({
     club_id: gate.clubId,
@@ -298,7 +383,7 @@ export async function saveMemberFeeOverrideAction(
     amount_minor: amountMinor,
     percent_bps: percentBps,
     currency,
-    frequency: text(formData, "frequency") || null,
+    frequency,
     selected_group_id: text(formData, "selected_group_id") || null,
     effective_from: text(formData, "effective_from"),
     effective_to: text(formData, "effective_to") || null,
@@ -307,6 +392,13 @@ export async function saveMemberFeeOverrideAction(
     created_by: gate.access.user.id,
   });
   if (error) {
+    if (previousOverride?.id) {
+      await gate.supabase
+        .from("member_fee_overrides")
+        .update({ active: true })
+        .eq("id", previousOverride.id)
+        .eq("club_id", gate.clubId);
+    }
     return { ok: false, message: "Unable to save the member fee override." };
   }
 
@@ -365,8 +457,23 @@ export async function generateMembershipChargesAction(
     return { ok: false, message: "VAT configuration requires confirmation." };
   }
 
+  const { data: existingCharges, error: existingChargeError } = await gate.supabase
+    .from("membership_charges")
+    .select("member_id")
+    .eq("club_id", gate.clubId)
+    .eq("billing_period_id", period.id)
+    .neq("status", "CANCELLED");
+  if (existingChargeError) {
+    return { ok: false, message: "Unable to check existing charges." };
+  }
+  const alreadyCharged = new Set(
+    (existingCharges ?? [])
+      .map((row) => row.member_id)
+      .filter((memberId): memberId is number => memberId !== null)
+  );
+
   const rows = loaded.preview.lines
-    .filter((line) => line.billable)
+    .filter((line) => line.billable && !alreadyCharged.has(line.memberId))
     .map((line) => ({
       club_id: gate.clubId,
       billing_period_id: period.id,
@@ -394,10 +501,17 @@ export async function generateMembershipChargesAction(
       created_by: gate.access.user.id,
     }));
 
+  if (rows.length === 0) {
+    return { ok: true, message: "Charges for this period already exist." };
+  }
+
   const { error } = await gate.supabase.from("membership_charges").insert(rows);
   if (error) {
     if (error.code === "23505") {
-      return { ok: true, message: "Charges for this period already exist." };
+      return {
+        ok: false,
+        message: "Charge generation conflicted with another run. Review the period and try again.",
+      };
     }
     return { ok: false, message: "Unable to generate charges." };
   }
@@ -439,101 +553,31 @@ export async function recordMembershipPaymentAction(
     return { ok: false, message: error instanceof Error ? error.message : "Invalid amount." };
   }
 
-  const { data: payment, error } = await gate.supabase
-    .from("membership_payments")
-    .insert({
-      club_id: gate.clubId,
-      member_id: memberId,
-      member_name: `${member.first_name} ${member.last_name}`.trim(),
-      amount_minor: amountMinor,
-      allocated_minor: 0,
-      currency,
-      paid_on: text(formData, "paid_on"),
-      method: text(formData, "method"),
-      external_reference: text(formData, "external_reference") || null,
-      notes: text(formData, "notes") || null,
-      provider: "manual",
-      recorded_by: gate.access.user.id,
-    })
-    .select("id")
-    .maybeSingle();
-
-  if (error || !payment) {
-    return { ok: false, message: "Unable to record the payment." };
+  if (amountMinor <= 0) {
+    return { ok: false, message: "Payment amount must be greater than zero." };
   }
 
-  const chargeId = text(formData, "charge_id");
-  if (chargeId) {
-    const { data: charge } = await gate.supabase
-      .from("membership_charges")
-      .select("*")
-      .eq("id", chargeId)
-      .eq("club_id", gate.clubId)
-      .maybeSingle();
-    if (!charge) {
-      return { ok: false, message: "Charge not found in this club." };
-    }
+  const chargeId = text(formData, "charge_id") || null;
+  const { data: paymentId, error } = await gate.supabase.rpc("record_membership_payment", {
+    p_club_id: gate.clubId,
+    p_member_id: memberId,
+    p_member_name: `${member.first_name} ${member.last_name}`.trim(),
+    p_amount_minor: amountMinor,
+    p_currency: currency,
+    p_paid_on: text(formData, "paid_on"),
+    p_method: text(formData, "method"),
+    p_external_reference: text(formData, "external_reference") || null,
+    p_notes: text(formData, "notes") || null,
+    p_charge_id: chargeId,
+    p_actor_id: gate.access.user.id,
+    p_today: new Date().toISOString().slice(0, 10),
+  });
 
-    try {
-      const allocation = allocatePayment({
-        paymentAmountMinor: amountMinor,
-        paymentCurrency: currency,
-        alreadyAllocatedMinor: 0,
-        charges: [
-          {
-            chargeId: charge.id,
-            currency: charge.currency,
-            grossAmountMinor: Number(charge.gross_amount_minor),
-            allocatedMinor: Number(charge.allocated_minor),
-            status: charge.status,
-            dueOn: charge.due_on,
-          },
-        ],
-        requests: [
-          {
-            chargeId: charge.id,
-            amountMinor: Math.min(
-              amountMinor,
-              Number(charge.gross_amount_minor) - Number(charge.allocated_minor)
-            ),
-          },
-        ],
-        today: new Date().toISOString().slice(0, 10),
-      });
-
-      const applied = allocation.allocations[0]?.amountMinor ?? 0;
-      if (applied > 0) {
-        await gate.supabase.from("membership_payment_allocations").insert({
-          club_id: gate.clubId,
-          payment_id: payment.id,
-          charge_id: charge.id,
-          amount_minor: applied,
-          created_by: gate.access.user.id,
-        });
-        const updated = allocation.updatedCharges[0];
-        await gate.supabase
-          .from("membership_charges")
-          .update({
-            allocated_minor: updated.allocatedMinor,
-            status: updated.status,
-          })
-          .eq("id", charge.id)
-          .eq("club_id", gate.clubId);
-        await gate.supabase
-          .from("membership_payments")
-          .update({ allocated_minor: applied })
-          .eq("id", payment.id)
-          .eq("club_id", gate.clubId);
-      }
-    } catch (allocationError) {
-      return {
-        ok: false,
-        message:
-          allocationError instanceof Error
-            ? allocationError.message
-            : "Payment recorded, but allocation failed.",
-      };
-    }
+  if (error || !paymentId) {
+    return {
+      ok: false,
+      message: error?.message || "Unable to record the payment.",
+    };
   }
 
   await audit(
@@ -542,7 +586,7 @@ export async function recordMembershipPaymentAction(
     gate.access.user.id,
     "record_payment",
     "membership_payments",
-    payment.id
+    String(paymentId)
   );
   revalidatePayments();
   return { ok: true, message: "Payment recorded." };
@@ -570,20 +614,16 @@ export async function reverseMembershipPaymentAction(
     return { ok: false, message: "Payment not found in this club." };
   }
 
-  await gate.supabase.from("membership_financial_corrections").insert({
-    club_id: gate.clubId,
-    payment_id: paymentId,
-    kind: "reversal",
-    amount_minor: payment.amount_minor,
-    currency: payment.currency,
-    reason,
-    actor_id: gate.access.user.id,
+  const { error } = await gate.supabase.rpc("reverse_membership_payment", {
+    p_club_id: gate.clubId,
+    p_payment_id: paymentId,
+    p_reason: reason,
+    p_actor_id: gate.access.user.id,
+    p_today: new Date().toISOString().slice(0, 10),
   });
-  await gate.supabase
-    .from("membership_payments")
-    .update({ reversed: true })
-    .eq("id", paymentId)
-    .eq("club_id", gate.clubId);
+  if (error) {
+    return { ok: false, message: error.message || "Unable to reverse the payment." };
+  }
 
   await audit(
     gate.supabase,
@@ -614,26 +654,61 @@ export async function saveFamilyDiscountAction(
     return { ok: false, message: "Parent not found in this club." };
   }
 
-  await gate.supabase
+  const kind = text(formData, "kind");
+  if (kind !== "percent_discount" && kind !== "fixed_discount") {
+    return { ok: false, message: "Select a family discount type." };
+  }
+  const currency = text(formData, "currency").toUpperCase() || null;
+  let amountMinor: number | null = null;
+  let percentBps: number | null = null;
+  try {
+    if (text(formData, "amount") && currency) {
+      amountMinor = parseDecimalToMinor(text(formData, "amount"), currency);
+    }
+    if (text(formData, "percent")) {
+      percentBps = parsePercentToBps(text(formData, "percent"));
+    }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Invalid family discount." };
+  }
+  if (amountMinor !== null && amountMinor < 0) {
+    return { ok: false, message: "Family discount cannot be negative." };
+  }
+  if (kind === "fixed_discount" && amountMinor === null) {
+    return { ok: false, message: "Enter a fixed family discount." };
+  }
+  if (kind === "percent_discount" && percentBps === null) {
+    return { ok: false, message: "Enter a family discount percentage." };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text(formData, "effective_from"))) {
+    return { ok: false, message: "Enter an effective date." };
+  }
+
+  const { data: previousDiscount } = await gate.supabase
+    .from("family_fee_discounts")
+    .select("id")
+    .eq("club_id", gate.clubId)
+    .eq("parent_id", parentId)
+    .eq("active", true)
+    .maybeSingle();
+
+  const { error: deactivateError } = await gate.supabase
     .from("family_fee_discounts")
     .update({ active: false })
     .eq("club_id", gate.clubId)
     .eq("parent_id", parentId)
     .eq("active", true);
+  if (deactivateError) {
+    return { ok: false, message: "Unable to replace the current family discount." };
+  }
 
-  const currency = text(formData, "currency").toUpperCase() || null;
   const { error } = await gate.supabase.from("family_fee_discounts").insert({
     club_id: gate.clubId,
     parent_id: parentId,
     parent_name: `${parent.first_name} ${parent.last_name}`.trim(),
-    kind: text(formData, "kind"),
-    amount_minor:
-      text(formData, "amount") && currency
-        ? parseDecimalToMinor(text(formData, "amount"), currency)
-        : null,
-    percent_bps: text(formData, "percent")
-      ? parsePercentToBps(text(formData, "percent"))
-      : null,
+    kind,
+    amount_minor: amountMinor,
+    percent_bps: percentBps,
     currency,
     effective_from: text(formData, "effective_from"),
     effective_to: text(formData, "effective_to") || null,
@@ -642,6 +717,13 @@ export async function saveFamilyDiscountAction(
     created_by: gate.access.user.id,
   });
   if (error) {
+    if (previousDiscount?.id) {
+      await gate.supabase
+        .from("family_fee_discounts")
+        .update({ active: true })
+        .eq("id", previousDiscount.id)
+        .eq("club_id", gate.clubId);
+    }
     return { ok: false, message: "Unable to save the family discount." };
   }
 

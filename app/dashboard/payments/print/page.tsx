@@ -12,39 +12,48 @@ export default async function PaymentsPrintPage() {
     return <p>{dashboard.message}</p>;
   }
 
-  const currency = dashboard.dashboards[0]?.currency ?? dashboard.currency;
-  const totals = dashboard.dashboards[0] ?? {
-    totalChargedMinor: 0,
-    totalCollectedMinor: 0,
-    outstandingMinor: 0,
-    overdueMinor: 0,
-  };
+  const sections =
+    dashboard.dashboards.length > 0
+      ? dashboard.dashboards
+      : [
+          {
+            currency: dashboard.currency,
+            totalChargedMinor: 0,
+            totalCollectedMinor: 0,
+            outstandingMinor: 0,
+            overdueMinor: 0,
+          },
+        ];
 
-  const html = buildPaymentsPrintHtml({
-    clubName: dashboard.clubName,
-    periodLabel: "All periods",
-    currency,
-    exportedOn: new Date().toISOString().slice(0, 10),
-    totals: {
-      chargedMinor: totals.totalChargedMinor,
-      collectedMinor: totals.totalCollectedMinor,
-      outstandingMinor: totals.outstandingMinor,
-      overdueMinor: totals.overdueMinor,
-    },
-    rows: dashboard.charges
-      .filter((charge) => charge.currency === currency)
-      .map((charge) => ({
-        memberName: charge.member_name,
-        period: "Current",
-        status: charge.status,
-        currency: charge.currency,
-        grossMinor: Number(charge.gross_amount_minor),
-        allocatedMinor: Number(charge.allocated_minor),
-        outstandingMinor:
-          Number(charge.gross_amount_minor) - Number(charge.allocated_minor),
-      })),
-    locale: dashboard.locale,
-  });
+  const html = sections
+    .map((totals) =>
+      buildPaymentsPrintHtml({
+        clubName: dashboard.clubName,
+        periodLabel: "All periods",
+        currency: totals.currency,
+        exportedOn: new Date().toISOString().slice(0, 10),
+        totals: {
+          chargedMinor: totals.totalChargedMinor,
+          collectedMinor: totals.totalCollectedMinor,
+          outstandingMinor: totals.outstandingMinor,
+          overdueMinor: totals.overdueMinor,
+        },
+        rows: dashboard.charges
+          .filter((charge) => charge.currency === totals.currency)
+          .map((charge) => ({
+            memberName: charge.member_name,
+            period: "Current",
+            status: charge.status,
+            currency: charge.currency,
+            grossMinor: Number(charge.gross_amount_minor),
+            allocatedMinor: Number(charge.allocated_minor),
+            outstandingMinor:
+              Number(charge.gross_amount_minor) - Number(charge.allocated_minor),
+          })),
+        locale: dashboard.locale,
+      })
+    )
+    .join("<hr />");
 
   return <div dangerouslySetInnerHTML={{ __html: html }} />;
 }

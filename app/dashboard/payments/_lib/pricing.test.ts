@@ -177,6 +177,28 @@ describe("membership payments pricing", () => {
     assert.ok(mixed.reviewReasons.includes("incompatible_currency"));
   });
 
+  it("rejects a negative fixed discount", () => {
+    const result = resolveMembershipPrice({
+      onDate: "2026-12-01",
+      memberGroupIds: ["a"],
+      groupFees: fees,
+      override: {
+        kind: "fixed_discount",
+        amountMinor: -500,
+        percentBps: null,
+        currency: "EUR",
+        frequency: "monthly",
+        selectedGroupId: null,
+        effectiveFrom: "2026-01-01",
+        effectiveTo: null,
+        reason: "Invalid",
+        active: true,
+      },
+      familyDiscount: null,
+    });
+    assert.equal(result.status, "review");
+  });
+
   it("honors effective dates", () => {
     const result = resolveMembershipPrice({
       onDate: "2026-12-01",

@@ -31,7 +31,7 @@ export default async function RecordPaymentPage() {
       ? (
           await getPaymentsAdminClient()
             .from("membership_charges")
-            .select("id, member_name, gross_amount_minor, allocated_minor, currency, status")
+            .select("id, member_id, member_name, gross_amount_minor, allocated_minor, currency, status")
             .eq("club_id", context.clubId)
             .in("status", ["OPEN", "PARTIALLY_PAID", "OVERDUE"])
         ).data ?? []

@@ -133,6 +133,54 @@ SQL
 
 expect_eq "charge created" "$(scalar "select count(*) from public.membership_charges")" "1"
 
+# Payment allocation and reversal stay atomic and restore the charge balance.
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = true where id;"
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.record_membership_payment(
+  '11111111-1111-1111-1111-111111111111',
+  1,
+  'Ana Kovac',
+  1500,
+  'EUR',
+  '2026-12-10',
+  'cash',
+  null,
+  null,
+  (select id from public.membership_charges where member_name = 'Ana Kovac'),
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  '2026-12-10'
+);"
+expect_eq "partial allocation updates charge" "$(scalar "select allocated_minor::text || ':' || status from public.membership_charges where member_name = 'Ana Kovac'")" "1500:PARTIALLY_PAID"
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.record_membership_payment(
+  '11111111-1111-1111-1111-111111111111',
+  2,
+  'Other Member',
+  500,
+  'EUR',
+  '2026-12-10',
+  'cash',
+  null,
+  null,
+  (select id from public.membership_charges where member_name = 'Ana Kovac'),
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  '2026-12-10'
+);" >/dev/null 2>&1; then
+  fail "payment settled another member's charge"
+fi
+echo "PASS cross-member allocation rejected"
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.reverse_membership_payment(
+  '11111111-1111-1111-1111-111111111111',
+  (select id from public.membership_payments where member_name = 'Ana Kovac'),
+  'Isolated reversal',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  '2026-12-10'
+);"
+expect_eq "reversal restores charge balance" "$(scalar "select allocated_minor::text || ':' || status from public.membership_charges where member_name = 'Ana Kovac'")" "0:OPEN"
+expect_eq "reversed payment preserved" "$(scalar "select reversed::text from public.membership_payments where member_name = 'Ana Kovac'")" "true"
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = false where id;"
+
 # Duplicate prevention for the same member and period.
 if "${PSQL[@]}" -d "$DB_NAME" -c "
 insert into public.membership_charges (
@@ -158,6 +206,9 @@ expect_eq "club B has no charges" "$(scalar "select count(*) from public.members
 
 # Rollback consideration: drop new objects without touching legacy payments.
 "${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+drop function if exists public.reverse_membership_payment(uuid, uuid, text, uuid, date);
+drop function if exists public.record_membership_payment(uuid, bigint, text, bigint, text, date, text, text, text, uuid, uuid, date);
+drop function if exists private.membership_charge_status(bigint, bigint, date, date);
 drop function if exists public.membership_payments_writes_enabled();
 drop function if exists public.membership_payments_schema_ready();
 drop function if exists private.membership_payments_writes_enabled();

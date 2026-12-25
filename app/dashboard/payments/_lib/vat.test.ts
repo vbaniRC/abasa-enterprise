@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   calculateVat,
   canGenerateTaxInclusiveCharge,
+  selectVatConfigurationForDate,
   suggestVatConfiguration,
   VAT_CONFIRMATION_REQUIRED,
   vatRateDiffersFromSuggestion,
@@ -29,6 +30,29 @@ describe("membership payments VAT", () => {
     });
     assert.equal(professional.suggestedTreatment, "VAT_APPLICABLE");
     assert.equal(professional.verified, false);
+  });
+
+  it("matches stored country names to catalog codes", () => {
+    const suggestion = suggestVatConfiguration({
+      countryCode: "Croatia",
+      classification: "professional",
+      catalog: [
+        {
+          countryCode: "HR",
+          vatCategory: "standard",
+          suggestedRateBps: 2500,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+          sourceReference: "verified-fixture",
+          lastVerifiedOn: "2026-01-02",
+          validityStatus: "verified",
+        },
+      ],
+      onDate: "2026-12-01",
+    });
+    assert.equal(suggestion.countryCode, "HR");
+    assert.equal(suggestion.verified, true);
+    assert.equal(suggestion.suggestedRateBps, 2500);
   });
 
   it("uses only verified catalog rows", () => {
@@ -107,6 +131,36 @@ describe("membership payments VAT", () => {
       }).treatment,
       "VAT_NOT_APPLICABLE"
     );
+  });
+
+  it("ignores a VAT configuration before its effective date", () => {
+    const selected = selectVatConfigurationForDate(
+      {
+        treatment: "VAT_APPLICABLE",
+        category: "standard",
+        rateBps: 2500,
+        exemptionReason: null,
+        priceIncludesVat: false,
+        confirmed: true,
+        effectiveFrom: "2027-01-01",
+        version: 2,
+      },
+      [
+        {
+          treatment: "VAT_NOT_APPLICABLE",
+          category: null,
+          rateBps: 0,
+          exemptionReason: null,
+          priceIncludesVat: false,
+          confirmed: true,
+          effectiveFrom: "2026-01-01",
+          version: 1,
+        },
+      ],
+      "2026-12-01"
+    );
+    assert.equal(selected?.treatment, "VAT_NOT_APPLICABLE");
+    assert.equal(selected?.version, 1);
   });
 
   it("blocks tax-inclusive charges from unverified suggested rates", () => {

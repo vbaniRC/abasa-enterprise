@@ -6,6 +6,7 @@ import {
   billingPeriodBounds,
   buildBillingPreview,
 } from "./billing";
+import { buildCurrencyDashboards } from "./dashboard";
 import { canTransitionChargeStatus, deriveChargeStatus } from "./status";
 
 const vat = {
@@ -98,6 +99,103 @@ describe("membership payments billing", () => {
       suggestion,
     });
     assert.throws(() => assertPreviewCanGenerate(preview, "stale"));
+  });
+
+  it("keeps an exemption billable across billing frequencies", () => {
+    const preview = buildBillingPreview({
+      clubId: "club-a",
+      frequency: "quarterly",
+      anchorDate: "2026-12-01",
+      members: [
+        {
+          memberId: 1,
+          firstName: "Ana",
+          lastName: "Kovac",
+          active: true,
+          groupIds: ["a"],
+          override: {
+            kind: "exemption",
+            amountMinor: null,
+            percentBps: null,
+            currency: "EUR",
+            frequency: "monthly",
+            selectedGroupId: null,
+            effectiveFrom: "2026-01-01",
+            effectiveTo: null,
+            reason: "Approved exemption",
+            active: true,
+          },
+          familyDiscount: null,
+        },
+      ],
+      groupFees: [],
+      vat,
+      suggestion,
+    });
+    assert.equal(preview.exemptMembers, 1);
+    assert.equal(preview.reviewMembers, 0);
+  });
+
+  it("applies a family discount in the billing preview", () => {
+    const preview = buildBillingPreview({
+      clubId: "club-a",
+      frequency: "monthly",
+      anchorDate: "2026-12-01",
+      members: [
+        {
+          memberId: 1,
+          firstName: "Ana",
+          lastName: "Kovac",
+          active: true,
+          groupIds: ["a"],
+          override: null,
+          familyDiscount: {
+            kind: "fixed_discount",
+            amountMinor: 1000,
+            percentBps: null,
+            currency: "EUR",
+            effectiveFrom: "2026-01-01",
+            effectiveTo: null,
+            reason: "Sibling discount",
+            active: true,
+          },
+        },
+      ],
+      groupFees: [
+        {
+          groupId: "a",
+          groupName: "A",
+          amountMinor: 4000,
+          currency: "EUR",
+          frequency: "monthly",
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+          active: true,
+        },
+      ],
+      vat,
+      suggestion,
+    });
+    assert.equal(preview.lines[0]?.pricing.source, "family_discount");
+    assert.equal(preview.totalGrossMinor, 3000);
+  });
+
+  it("counts unpaid charges past the due date as overdue", () => {
+    const [dashboard] = buildCurrencyDashboards({
+      today: "2026-12-20",
+      charges: [
+        {
+          currency: "EUR",
+          grossAmountMinor: 4000,
+          allocatedMinor: 0,
+          status: "OPEN",
+          dueOn: "2026-12-15",
+          vatAmountMinor: 0,
+        },
+      ],
+      payments: [],
+    });
+    assert.equal(dashboard.overdueMinor, 4000);
   });
 
   it("derives charge statuses from allocations", () => {

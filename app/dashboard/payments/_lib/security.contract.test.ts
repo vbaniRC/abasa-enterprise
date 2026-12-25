@@ -53,6 +53,9 @@ describe("membership payments security contract", () => {
       "supabase/migrations/20261225120000_membership_payments_v1.sql"
     );
     assert.match(actions, /requireClubManager/);
+    assert.match(actions, /record_membership_payment/);
+    assert.match(actions, /reverse_membership_payment/);
+    assert.doesNotMatch(actions, /membership_payment_allocations"\)\.insert/);
     assert.match(actions, /clubId/);
     assert.doesNotMatch(actions, /formData\.get\("club_id"\)/);
     assert.match(layout, /ManagerOnlyGate/);
