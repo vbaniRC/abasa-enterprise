@@ -13,6 +13,7 @@ export type MemberFeeDisplay = {
   current: PricingResult;
   currentMessage: string;
   upcoming: PricingResult | null;
+  upcomingMessage: string | null;
   upcomingEffectiveFrom: string | null;
   vatLabel: string;
 };
@@ -170,21 +171,39 @@ function sameDisplayedFee(left: PricingResult, right: PricingResult): boolean {
     left.currency === right.currency &&
     left.frequency === right.frequency &&
     left.source === right.source &&
-    left.groupId === right.groupId
+    left.groupId === right.groupId &&
+    left.reviewReasons.join(",") === right.reviewReasons.join(",")
   );
 }
 
-function currentMessage(current: PricingResult, hasUpcomingFee: boolean): string {
-  if (current.status === "priced" || current.status === "exempt") {
+function isDisplayableFee(pricing: PricingResult): boolean {
+  return pricing.status === "priced" || pricing.status === "exempt";
+}
+
+function isPricingConflict(pricing: PricingResult): boolean {
+  return (
+    pricing.status === "review" &&
+    !pricing.reviewReasons.includes("missing_price")
+  );
+}
+
+function currentMessage(current: PricingResult, hasUpcomingChange: boolean): string {
+  if (isDisplayableFee(current)) {
     return formatFeeAmount(current) ?? current.explanation;
   }
-  if (current.reviewReasons.includes("missing_price") && hasUpcomingFee) {
+  if (current.reviewReasons.includes("missing_price") && hasUpcomingChange) {
     return "No membership fee effective for the current period.";
   }
   if (current.reviewReasons.includes("missing_price")) {
     return "No membership fee is configured.";
   }
   return current.explanation;
+}
+
+function upcomingMessage(upcoming: PricingResult | null): string | null {
+  if (!upcoming) return null;
+  if (isDisplayableFee(upcoming)) return formatFeeAmount(upcoming);
+  return upcoming.explanation;
 }
 
 export function resolveMemberFeeDisplay(input: {
@@ -204,11 +223,12 @@ export function resolveMemberFeeDisplay(input: {
   for (const onDate of boundaryDates(input)) {
     if (onDate <= currentDate) continue;
     const candidate = priceOnDate({ ...input, onDate });
-    if (candidate.status !== "priced" && candidate.status !== "exempt") continue;
     if (sameDisplayedFee(current, candidate)) continue;
-    upcoming = candidate;
-    upcomingEffectiveFrom = onDate;
-    break;
+    if (isDisplayableFee(candidate) || isPricingConflict(candidate)) {
+      upcoming = candidate;
+      upcomingEffectiveFrom = onDate;
+      break;
+    }
   }
 
   return {
@@ -216,6 +236,7 @@ export function resolveMemberFeeDisplay(input: {
     current,
     currentMessage: currentMessage(current, Boolean(upcoming)),
     upcoming,
+    upcomingMessage: upcomingMessage(upcoming),
     upcomingEffectiveFrom,
     vatLabel: vatStatusLabel(input.vat),
   };

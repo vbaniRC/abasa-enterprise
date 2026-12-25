@@ -184,4 +184,90 @@ describe("membership fee display", () => {
     assert.match(display.currentMessage, /incompatible currencies/);
     assert.equal(display.current.amountMinor, null);
   });
+
+  it("shows a future pricing conflict instead of a later fee", () => {
+    const display = resolveMemberFeeDisplay({
+      now: new Date("2026-12-25T12:00:00.000Z"),
+      timeZone: "UTC",
+      memberGroupIds: ["a", "b"],
+      groupFees: [
+        {
+          ...seniorFee,
+          groupId: "a",
+          groupName: "A",
+          currency: "EUR",
+          effectiveTo: "2027-03-31",
+        },
+        {
+          ...seniorFee,
+          groupId: "b",
+          groupName: "B",
+          amountMinor: 9000,
+          currency: "USD",
+        },
+      ],
+      override: null,
+      familyDiscounts: [],
+      vat: null,
+    });
+    assert.equal(
+      display.currentMessage,
+      "No membership fee effective for the current period."
+    );
+    assert.equal(display.upcoming?.status, "review");
+    assert.match(display.upcomingMessage ?? "", /incompatible currencies/);
+    assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
+    assert.equal(display.upcoming?.amountMinor, null);
+  });
+
+  it("does not say no fee is configured when the next change is a conflict", () => {
+    const display = resolveMemberFeeDisplay({
+      now: new Date("2026-12-25T12:00:00.000Z"),
+      timeZone: "UTC",
+      memberGroupIds: ["a", "b"],
+      groupFees: [
+        { ...seniorFee, groupId: "a", groupName: "A", currency: "EUR" },
+        {
+          ...seniorFee,
+          groupId: "b",
+          groupName: "B",
+          amountMinor: 9000,
+          currency: "USD",
+        },
+      ],
+      override: null,
+      familyDiscounts: [],
+      vat: null,
+    });
+    assert.equal(
+      display.currentMessage,
+      "No membership fee effective for the current period."
+    );
+    assert.match(display.upcomingMessage ?? "", /incompatible currencies/);
+    assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
+  });
+
+  it("shows an upcoming conflict after a current fee", () => {
+    const display = resolveMemberFeeDisplay({
+      now: new Date("2026-12-25T12:00:00.000Z"),
+      timeZone: "UTC",
+      memberGroupIds: ["a", "b"],
+      groupFees: [
+        { ...currentFee, groupId: "a", groupName: "A", currency: "EUR" },
+        {
+          ...seniorFee,
+          groupId: "b",
+          groupName: "B",
+          amountMinor: 9000,
+          currency: "USD",
+        },
+      ],
+      override: null,
+      familyDiscounts: [],
+      vat: null,
+    });
+    assert.equal(display.currentMessage, "€40.00 / month");
+    assert.match(display.upcomingMessage ?? "", /incompatible currencies/);
+    assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
+  });
 });

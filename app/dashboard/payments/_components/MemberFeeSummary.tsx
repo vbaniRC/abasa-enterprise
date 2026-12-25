@@ -25,6 +25,7 @@ export function MemberFeeSummary({
   const upcomingAmount = display.upcoming
     ? formatFeeAmount(display.upcoming, locale)
     : null;
+  const upcomingText = upcomingAmount ?? display.upcomingMessage ?? "None";
 
   return (
     <div className="grid gap-3 text-sm text-content-muted sm:grid-cols-2">
@@ -36,7 +37,7 @@ export function MemberFeeSummary({
       </p>
       <p>
         Upcoming membership fee:{" "}
-        <span className="text-heading">{upcomingAmount ?? "None"}</span>
+        <span className="text-heading">{upcomingText}</span>
       </p>
       <p>
         Pricing source:{" "}
