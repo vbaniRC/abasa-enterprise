@@ -91,7 +91,9 @@ export function MemberFeeSummary({
           </p>
           <p className="mt-2 text-sm leading-6 text-content-muted">
             {display.upcoming
-              ? "Scheduled for a later date. This upcoming fee is not currently payable."
+              ? display.upcoming.status === "review"
+                ? "This upcoming pricing change requires review. It is not a scheduled payable fee."
+                : "Scheduled for a later date. This upcoming fee is not currently payable."
               : "No later membership fee is scheduled."}
           </p>
           {upcomingSource ? (

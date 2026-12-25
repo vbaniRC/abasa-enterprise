@@ -49,6 +49,7 @@ export function PaymentsDateField({
   const inputId = id ?? generatedId;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hiddenRef = useRef<HTMLInputElement>(null);
   const initialIso = isIsoDate(defaultValue) ? defaultValue : "";
   const [isoDate, setIsoDate] = useState(initialIso);
   const [text, setText] = useState(formatPaymentsDateInput(initialIso));
@@ -72,6 +73,7 @@ export function PaymentsDateField({
     if (!form) return;
     const onReset = () => {
       setIsoDate(initialIso);
+      syncHidden(initialIso);
       setText(formatPaymentsDateInput(initialIso));
       setInvalid(false);
       setOpen(false);
@@ -127,6 +129,10 @@ export function PaymentsDateField({
     };
   }, [open]);
 
+  function syncHidden(nextIso: string) {
+    if (hiddenRef.current) hiddenRef.current.value = nextIso;
+  }
+
   function commitText(nextText: string) {
     const parsed = parsePaymentsDateInput(nextText);
     if (parsed === null) {
@@ -134,11 +140,13 @@ export function PaymentsDateField({
       setInvalid(true);
       setErrorMessage(nextMessage);
       setIsoDate("");
+      syncHidden("");
       inputRef.current?.setCustomValidity(nextMessage);
       return;
     }
     setInvalid(false);
     setIsoDate(parsed);
+    syncHidden(parsed);
     setText(parsed ? formatPaymentsDateInput(parsed) : "");
     inputRef.current?.setCustomValidity("");
     if (parsed) setView(monthFromIso(parsed));
@@ -146,6 +154,7 @@ export function PaymentsDateField({
 
   function selectDate(nextIso: string) {
     setIsoDate(nextIso);
+    syncHidden(nextIso);
     setText(formatPaymentsDateInput(nextIso));
     setInvalid(false);
     inputRef.current?.setCustomValidity("");
@@ -163,7 +172,7 @@ export function PaymentsDateField({
 
   return (
     <div ref={rootRef} className="relative mt-2">
-      <input type="hidden" name={name} value={isoDate} />
+      <input ref={hiddenRef} type="hidden" name={name} value={isoDate} readOnly />
       <div className="flex items-stretch gap-2">
         <input
           ref={inputRef}
@@ -182,7 +191,9 @@ export function PaymentsDateField({
             setText(nextText);
             setInvalid(false);
             inputRef.current?.setCustomValidity("");
-            setIsoDate(parsed ?? "");
+            const nextIso = parsed ?? "";
+            setIsoDate(nextIso);
+            syncHidden(nextIso);
           }}
           onBlur={(event) => commitText(event.target.value)}
           onKeyDown={(event) => {
@@ -207,6 +218,11 @@ export function PaymentsDateField({
           <CalendarDays className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `(function(){var display=document.getElementById(${JSON.stringify(inputId)});var hidden=display&&display.form?display.form.querySelector('input[type="hidden"][name=${JSON.stringify(name)}]'):null;if(!display||!hidden)return;function parse(raw){var value=String(raw||"").trim();if(!value)return "";if(/^\\d{4}-\\d{2}-\\d{2}$/.test(value)){var iso=value.split("-");var d=new Date(Date.UTC(+iso[0],+iso[1]-1,+iso[2]));return d.getUTCFullYear()==+iso[0]&&d.getUTCMonth()==+iso[1]-1&&d.getUTCDate()==+iso[2]?value:"";}var m=value.match(/^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})$/);if(!m)return "";var next=m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");return parse(next);}function sync(){var parsed=parse(display.value);if(parsed||!String(display.value||"").trim())hidden.value=parsed;}display.addEventListener("input",sync);if(display.form){display.form.addEventListener("submit",sync);}})();`,
+        }}
+      />
       {invalid ? (
         <p id={`${inputId}-error`} className="mt-2 text-sm text-danger" role="alert">
           {errorMessage || messages.invalidDate}
@@ -294,6 +310,7 @@ export function PaymentsDateField({
               className={`${ui.btnSecondary} mt-3 w-full`}
               onClick={() => {
                 setIsoDate("");
+                syncHidden("");
                 setText("");
                 setInvalid(false);
                 inputRef.current?.setCustomValidity("");
