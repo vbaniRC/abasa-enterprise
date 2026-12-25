@@ -270,4 +270,44 @@ describe("membership fee display", () => {
     assert.match(display.upcomingMessage ?? "", /incompatible currencies/);
     assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
   });
+
+  it("shows a later conflict when the review reason stays the same", () => {
+    const display = resolveMemberFeeDisplay({
+      now: new Date("2026-12-25T12:00:00.000Z"),
+      timeZone: "UTC",
+      memberGroupIds: ["a", "b"],
+      groupFees: [
+        { ...currentFee, groupId: "a", groupName: "A", currency: "EUR" },
+        {
+          ...currentFee,
+          groupId: "b",
+          groupName: "B",
+          amountMinor: 9000,
+          currency: "USD",
+          effectiveTo: "2026-12-31",
+        },
+      ],
+      override: {
+        kind: "percent_discount",
+        amountMinor: null,
+        percentBps: 1000,
+        currency: "USD",
+        frequency: "monthly",
+        selectedGroupId: null,
+        effectiveFrom: "2027-01-01",
+        effectiveTo: "2027-05-31",
+        reason: "Board approved",
+        active: true,
+      },
+      familyDiscounts: [],
+      vat: null,
+    });
+    assert.match(display.currentMessage, /incompatible currencies/);
+    assert.equal(
+      display.upcomingMessage,
+      "Individual discount currency does not match the group fee."
+    );
+    assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
+    assert.equal(display.upcoming?.amountMinor, null);
+  });
 });

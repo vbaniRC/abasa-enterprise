@@ -172,7 +172,8 @@ function sameDisplayedFee(left: PricingResult, right: PricingResult): boolean {
     left.frequency === right.frequency &&
     left.source === right.source &&
     left.groupId === right.groupId &&
-    left.reviewReasons.join(",") === right.reviewReasons.join(",")
+    left.reviewReasons.join(",") === right.reviewReasons.join(",") &&
+    left.explanation === right.explanation
   );
 }
 
