@@ -6,6 +6,11 @@ import {
 } from "@/app/dashboard/_components/ModuleShell";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
+  FeeFact,
+  PaymentsFieldSpan,
+  VatNotice,
+} from "@/app/dashboard/payments/_components/payments-ui";
+import {
   saveClubFinancialSettingsAction,
   saveClubVatConfigurationAction,
 } from "@/app/dashboard/payments/_lib/actions";
@@ -20,6 +25,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PaymentsSettingsPage() {
   const context = await loadClubFinanceContext();
+  const vatUnconfirmed = !isPaymentsFailure(context) && !context.vat?.confirmed;
 
   return (
     <ModuleShell
@@ -32,22 +38,40 @@ export default async function PaymentsSettingsPage() {
         <ModuleAlert tone="warning">{context.message}</ModuleAlert>
       ) : (
         <>
-          <ModuleAlert>{VAT_LEGAL_DISCLAIMER}</ModuleAlert>
-          <ModuleCard title="Country suggestion">
-            <p className="text-sm text-content-muted">{context.suggestion.message}</p>
-            <p className="mt-2 text-sm text-content-muted">
-              Suggested treatment: {context.suggestion.suggestedTreatment ?? "Requires confirmation"}
-            </p>
-            <p className="text-sm text-content-muted">
-              Suggested rate:{" "}
-              {context.suggestion.suggestedRateBps === null
+          <VatNotice
+            message={
+              vatUnconfirmed
                 ? "VAT configuration requires confirmation."
-                : `${bpsToPercentString(context.suggestion.suggestedRateBps)}%`}
-            </p>
+                : context.suggestion.message
+            }
+            disclaimer={VAT_LEGAL_DISCLAIMER}
+            tone={vatUnconfirmed ? "warning" : "info"}
+          />
+          <ModuleCard title="Country suggestion">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FeeFact label="Suggestion" value={context.suggestion.message} />
+              <FeeFact
+                label="Suggested treatment"
+                value={context.suggestion.suggestedTreatment ?? "Requires confirmation"}
+              />
+              <FeeFact
+                label="Suggested rate"
+                value={
+                  context.suggestion.suggestedRateBps === null
+                    ? "VAT configuration requires confirmation."
+                    : `${bpsToPercentString(context.suggestion.suggestedRateBps)}%`
+                }
+              />
+            </div>
           </ModuleCard>
 
           <ModuleCard title="Club classification and currency">
-            <PaymentsForm action={saveClubFinancialSettingsAction} submitLabel="Save club settings">
+            <PaymentsForm
+              action={saveClubFinancialSettingsAction}
+              submitLabel="Save club settings"
+              layout="grid"
+              showReset
+            >
               <label className={ui.label}>
                 Classification
                 <select name="classification" className={ui.input} defaultValue={context.classification}>
@@ -67,15 +91,22 @@ export default async function PaymentsSettingsPage() {
                 Locale
                 <input name="locale" className={ui.input} defaultValue={context.locale} />
               </label>
-              <label className="flex items-center gap-2 text-sm text-content-muted">
-                <input type="checkbox" name="confirmed" value="yes" />
-                I confirm these club financial settings.
-              </label>
+              <PaymentsFieldSpan>
+                <label className="flex items-start gap-2 text-sm text-content-muted">
+                  <input type="checkbox" name="confirmed" value="yes" className="mt-1" />
+                  I confirm these club financial settings.
+                </label>
+              </PaymentsFieldSpan>
             </PaymentsForm>
           </ModuleCard>
 
           <ModuleCard title="Confirmed VAT configuration">
-            <PaymentsForm action={saveClubVatConfigurationAction} submitLabel="Save VAT configuration">
+            <PaymentsForm
+              action={saveClubVatConfigurationAction}
+              submitLabel="Save VAT configuration"
+              layout="grid"
+              showReset
+            >
               <label className={ui.label}>
                 Treatment
                 <select
@@ -125,22 +156,26 @@ export default async function PaymentsSettingsPage() {
                 Change reason
                 <input name="change_reason" className={ui.input} />
               </label>
-              <label className="flex items-center gap-2 text-sm text-content-muted">
-                <input type="checkbox" name="price_includes_vat" value="yes" defaultChecked={context.vat?.priceIncludesVat} />
-                Price includes VAT
-              </label>
-              <label className="flex items-center gap-2 text-sm text-content-muted">
-                <input type="checkbox" name="rate_differs" value="yes" />
-                Entered rate differs from the country suggestion
-              </label>
-              <label className="flex items-center gap-2 text-sm text-content-muted">
-                <input type="checkbox" name="confirm_rate_override" value="yes" />
-                I confirm the club-selected VAT rate
-              </label>
-              <label className="flex items-center gap-2 text-sm text-content-muted">
-                <input type="checkbox" name="confirmed" value="yes" />
-                I confirm this VAT configuration. This is not automatic legal advice.
-              </label>
+              <PaymentsFieldSpan>
+                <div className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-content-muted">
+                    <input type="checkbox" name="price_includes_vat" value="yes" defaultChecked={context.vat?.priceIncludesVat} className="mt-1" />
+                    Price includes VAT
+                  </label>
+                  <label className="flex items-start gap-2 text-sm text-content-muted">
+                    <input type="checkbox" name="rate_differs" value="yes" className="mt-1" />
+                    Entered rate differs from the country suggestion
+                  </label>
+                  <label className="flex items-start gap-2 text-sm text-content-muted">
+                    <input type="checkbox" name="confirm_rate_override" value="yes" className="mt-1" />
+                    I confirm the club-selected VAT rate
+                  </label>
+                  <label className="flex items-start gap-2 text-sm text-content-muted">
+                    <input type="checkbox" name="confirmed" value="yes" className="mt-1" />
+                    I confirm this VAT configuration. This is not automatic legal advice.
+                  </label>
+                </div>
+              </PaymentsFieldSpan>
             </PaymentsForm>
           </ModuleCard>
         </>

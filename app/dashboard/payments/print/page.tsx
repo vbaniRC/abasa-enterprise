@@ -9,7 +9,11 @@ export const dynamic = "force-dynamic";
 export default async function PaymentsPrintPage() {
   const dashboard = await loadPaymentsDashboard();
   if (isPaymentsFailure(dashboard)) {
-    return <p>{dashboard.message}</p>;
+    return (
+      <main className="min-h-screen bg-background px-4 py-8 text-content">
+        <p className="text-sm leading-6 text-content-muted">{dashboard.message}</p>
+      </main>
+    );
   }
 
   const sections =

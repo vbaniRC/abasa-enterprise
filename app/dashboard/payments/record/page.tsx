@@ -5,12 +5,17 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
+import {
+  PaymentsEmptyState,
+  PaymentsFieldSpan,
+} from "@/app/dashboard/payments/_components/payments-ui";
 import { recordMembershipPaymentAction } from "@/app/dashboard/payments/_lib/actions";
 import {
   isPaymentsFailure,
   loadClubFinanceContext,
 } from "@/app/dashboard/payments/_lib/data";
 import { getPaymentsAdminClient } from "@/app/dashboard/payments/_lib/db";
+import { formatMoney } from "@/app/dashboard/payments/_lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -46,9 +51,30 @@ export default async function RecordPaymentPage() {
     >
       {isPaymentsFailure(context) ? (
         <ModuleAlert tone="warning">{context.message}</ModuleAlert>
+      ) : members.length === 0 ? (
+        <ModuleCard title="Record payment">
+          <PaymentsEmptyState
+            title="No members available"
+            message="A payment can be recorded only after a club member exists. No payment was created."
+          />
+        </ModuleCard>
       ) : (
-        <ModuleCard>
-          <PaymentsForm action={recordMembershipPaymentAction} submitLabel="Record payment">
+        <ModuleCard
+          title="Payment details"
+          description="Select the member, optional charge, amount, and method. Allocation follows the existing payment rules."
+        >
+          {charges.length === 0 ? (
+            <p className="mb-5 text-sm leading-6 text-content-muted">
+              No open membership charges are available. A payment can still be recorded as unallocated.
+            </p>
+          ) : null}
+          <PaymentsForm
+            action={recordMembershipPaymentAction}
+            submitLabel="Record payment"
+            pendingLabel="Recording..."
+            layout="grid"
+            showReset
+          >
             <label className={ui.label}>
               Member
               <select name="member_id" className={ui.input} required>
@@ -66,7 +92,13 @@ export default async function RecordPaymentPage() {
                 <option value="">Unallocated payment</option>
                 {charges.map((charge) => (
                   <option key={charge.id} value={charge.id}>
-                    {charge.member_name} · {charge.status}
+                    {charge.member_name} · {charge.status} ·{" "}
+                    {formatMoney(
+                      Number(charge.gross_amount_minor) - Number(charge.allocated_minor),
+                      charge.currency,
+                      context.locale
+                    )}{" "}
+                    outstanding
                   </option>
                 ))}
               </select>
@@ -98,14 +130,18 @@ export default async function RecordPaymentPage() {
                 <option value="other">Other</option>
               </select>
             </label>
-            <label className={ui.label}>
-              External reference
-              <input name="external_reference" className={ui.input} />
-            </label>
-            <label className={ui.label}>
-              Notes
-              <textarea name="notes" className={ui.input} />
-            </label>
+            <PaymentsFieldSpan>
+              <label className={ui.label}>
+                External reference
+                <input name="external_reference" className={ui.input} />
+              </label>
+            </PaymentsFieldSpan>
+            <PaymentsFieldSpan>
+              <label className={ui.label}>
+                Notes
+                <textarea name="notes" className={ui.input} rows={3} />
+              </label>
+            </PaymentsFieldSpan>
           </PaymentsForm>
         </ModuleCard>
       )}

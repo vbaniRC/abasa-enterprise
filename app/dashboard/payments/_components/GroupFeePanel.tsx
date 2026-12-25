@@ -1,12 +1,19 @@
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
+import {
+  FeeFact,
+  PaymentsEmptyState,
+  PaymentsFieldSpan,
+  formatConfiguredFee,
+  frequencyName,
+} from "@/app/dashboard/payments/_components/payments-ui";
 import { saveGroupMembershipFeeAction } from "@/app/dashboard/payments/_lib/actions";
 import {
   isPaymentsFailure,
   loadClubFinanceContext,
   loadGroupFees,
 } from "@/app/dashboard/payments/_lib/data";
-import { formatMoney } from "@/app/dashboard/payments/_lib/money";
+import { clubLocalDate, formatFeeDate } from "@/app/dashboard/payments/_lib/fee-display";
 
 export async function GroupFeePanel({ groupId }: { groupId: string }) {
   const context = await loadClubFinanceContext();
@@ -22,46 +29,99 @@ export async function GroupFeePanel({ groupId }: { groupId: string }) {
     (fee) => fee.groupId === groupId
   );
   const current = fees.find((fee) => fee.active) ?? fees[0] ?? null;
+  const today = clubLocalDate(new Date(), context.timezone);
+  const notYetEffective = Boolean(current && current.effectiveFrom > today);
 
   return (
     <ModuleCard
       title="Membership fee"
       description="Group membership fees are used by the central billing engine."
     >
-      <p className="text-sm text-heading">
-        {current
-          ? `${formatMoney(current.amountMinor, current.currency)} · ${current.frequency}`
-          : "No membership fee configured."}
-      </p>
-      <div className="mt-4">
-        <PaymentsForm action={saveGroupMembershipFeeAction} submitLabel="Save group fee">
-          <input type="hidden" name="group_id" value={groupId} />
-          <label className={ui.label}>
-            Amount
-            <input name="amount" className={ui.input} required />
-          </label>
-          <label className={ui.label}>
-            Currency
-            <input name="currency" className={ui.input} defaultValue={context.currency} required />
-          </label>
-          <label className={ui.label}>
-            Billing frequency
-            <select name="frequency" className={ui.input} defaultValue="monthly">
-              <option value="monthly">Monthly</option>
-              <option value="quarterly">Quarterly</option>
-              <option value="annually">Annually</option>
-              <option value="one_time">One-time</option>
-            </select>
-          </label>
-          <label className={ui.label}>
-            Effective date
-            <input type="date" name="effective_from" className={ui.input} required />
-          </label>
-          <label className={ui.label}>
-            End date
-            <input type="date" name="effective_to" className={ui.input} />
-          </label>
-        </PaymentsForm>
+      {current ? (
+        <div className="rounded-2xl border border-panel bg-panel-inset p-4 sm:p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
+            Configured membership fee
+          </p>
+          <p className="mt-3 break-words text-3xl font-semibold tracking-tight text-heading">
+            {formatConfiguredFee(
+              current.amountMinor,
+              current.currency,
+              current.frequency,
+              context.locale
+            )}
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <FeeFact label="Billing frequency" value={frequencyName(current.frequency)} />
+            <FeeFact
+              label="Effective from"
+              value={formatFeeDate(current.effectiveFrom)}
+            />
+            <FeeFact
+              label="End date"
+              value={current.effectiveTo ? formatFeeDate(current.effectiveTo) : "None"}
+            />
+          </div>
+          {notYetEffective ? (
+            <p className="mt-4 text-sm leading-6 text-content-muted">
+              This configured fee starts on {formatFeeDate(current.effectiveFrom)} and is
+              not currently payable.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <PaymentsEmptyState
+          title="No membership fee configured"
+          message="Save a group membership fee to make the amount, billing frequency, and effective dates available for billing review."
+        />
+      )}
+
+      <div className="mt-6">
+        <h3 className="text-sm font-semibold text-heading">Save a membership fee</h3>
+        <p className="mt-1 text-sm leading-6 text-content-muted">
+          Enter the amount, frequency, and dates. Saving does not generate a charge.
+        </p>
+        <div className="mt-4">
+          <PaymentsForm
+            action={saveGroupMembershipFeeAction}
+            submitLabel="Save group fee"
+            layout="grid"
+            showReset
+          >
+            <input type="hidden" name="group_id" value={groupId} className="hidden" />
+            <label className={ui.label}>
+              Amount
+              <input name="amount" className={ui.input} required />
+            </label>
+            <label className={ui.label}>
+              Currency
+              <input
+                name="currency"
+                className={ui.input}
+                defaultValue={context.currency}
+                required
+              />
+            </label>
+            <label className={ui.label}>
+              Billing frequency
+              <select name="frequency" className={ui.input} defaultValue="monthly">
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annually">Annually</option>
+                <option value="one_time">One-time</option>
+              </select>
+            </label>
+            <label className={ui.label}>
+              Effective date
+              <input type="date" name="effective_from" className={ui.input} required />
+            </label>
+            <PaymentsFieldSpan>
+              <label className={ui.label}>
+                End date
+                <input type="date" name="effective_to" className={ui.input} />
+              </label>
+            </PaymentsFieldSpan>
+          </PaymentsForm>
+        </div>
       </div>
     </ModuleCard>
   );
