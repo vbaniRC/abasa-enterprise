@@ -165,16 +165,19 @@ function boundaryDates(input: {
 }
 
 function sameDisplayedFee(left: PricingResult, right: PricingResult): boolean {
-  return (
+  const sameFee =
     left.status === right.status &&
     left.amountMinor === right.amountMinor &&
     left.currency === right.currency &&
     left.frequency === right.frequency &&
     left.source === right.source &&
     left.groupId === right.groupId &&
-    left.reviewReasons.join(",") === right.reviewReasons.join(",") &&
-    left.explanation === right.explanation
-  );
+    left.reviewReasons.join(",") === right.reviewReasons.join(",");
+  if (!sameFee) return false;
+  if (left.status === "review" || right.status === "review") {
+    return left.explanation === right.explanation;
+  }
+  return true;
 }
 
 function isDisplayableFee(pricing: PricingResult): boolean {

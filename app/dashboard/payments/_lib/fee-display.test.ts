@@ -310,4 +310,54 @@ describe("membership fee display", () => {
     assert.equal(display.upcomingEffectiveFrom, "2027-01-01");
     assert.equal(display.upcoming?.amountMinor, null);
   });
+
+  it("ignores a discount reason change when the payable fee stays the same", () => {
+    const display = resolveMemberFeeDisplay({
+      now: new Date("2026-12-25T12:00:00.000Z"),
+      timeZone: "UTC",
+      memberGroupIds: ["a"],
+      groupFees: [
+        {
+          ...currentFee,
+          groupId: "a",
+          groupName: "A",
+          amountMinor: 10000,
+          effectiveTo: "2027-05-31",
+        },
+        {
+          ...seniorFee,
+          groupId: "a",
+          groupName: "A",
+          effectiveFrom: "2027-06-01",
+        },
+      ],
+      override: null,
+      familyDiscounts: [
+        {
+          kind: "percent_discount",
+          amountMinor: null,
+          percentBps: 1000,
+          currency: "EUR",
+          effectiveFrom: "2026-01-01",
+          effectiveTo: "2026-12-31",
+          reason: "Sibling",
+          active: true,
+        },
+        {
+          kind: "percent_discount",
+          amountMinor: null,
+          percentBps: 1000,
+          currency: "EUR",
+          effectiveFrom: "2027-01-01",
+          effectiveTo: null,
+          reason: "Board renewal",
+          active: true,
+        },
+      ],
+      vat: null,
+    });
+    assert.equal(display.current.amountMinor, 9000);
+    assert.equal(display.upcoming?.amountMinor, 10800);
+    assert.equal(display.upcomingEffectiveFrom, "2027-06-01");
+  });
 });
