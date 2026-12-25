@@ -8,6 +8,7 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { GroupMemberRow } from "@/app/dashboard/groups/_components/GroupMemberRow";
+import { GroupFeePanel } from "@/app/dashboard/payments/_components/GroupFeePanel";
 import {
   getClubGroupDetails,
   isValidGroupId,
@@ -134,6 +135,8 @@ export default async function GroupDetailsPage({
               ) : null}
             </div>
           </ModuleCard>
+
+          <GroupFeePanel groupId={group.id} />
 
           <ModuleCard
             title={`Members (${group.members.length})`}

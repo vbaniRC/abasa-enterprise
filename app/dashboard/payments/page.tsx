@@ -1,91 +1,115 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabaseClient";
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 
-export default function PaymentsPage() {
-  const [items, setItems] = useState([]);
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import {
+  isPaymentsFailure,
+  loadPaymentsDashboard,
+} from "@/app/dashboard/payments/_lib/data";
+import { formatMoney } from "@/app/dashboard/payments/_lib/money";
+import {
+  MEMBERSHIP_PAYMENTS_PREPARED_MESSAGE,
+  readMembershipPaymentsWritesEnabled,
+} from "@/app/dashboard/payments/_lib/gate";
+import { VAT_LEGAL_DISCLAIMER } from "@/app/dashboard/payments/_lib/vat";
 
-  useEffect(() => {
-    loadPayments();
-  }, []);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const loadPayments = async () => {
-    const { data } = await supabase
-      .from("payments")
-      .select("*, members(first_name, last_name)")
-      .order("year", { ascending: false })
-      .order("month", { ascending: false });
-
-    setItems(data || []);
-  };
-
-  const statusClass = (s) => {
-    if (s === "paid") return "border-success/25 bg-success/10 text-success";
-    if (s === "overdue") return "border-danger/25 bg-danger/10 text-danger";
-    return "border-warning/25 bg-warning/10 text-warning";
-  };
+export default async function PaymentsPage() {
+  const dashboard = await loadPaymentsDashboard();
+  const writesEnabled = readMembershipPaymentsWritesEnabled();
 
   return (
     <ModuleShell
       eyebrow="Payments"
-      title="Payments"
-      description="Track member dues, status, and monthly billing."
+      title="Membership Payments"
+      description="Club-scoped membership billing, collections, and outstanding balances."
       action={
-        <Link href="/payments/add" className={ui.btnPrimary}>
-          Add Payment
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/dashboard/payments/billing" className={ui.btnPrimary}>
+            Billing
+          </Link>
+          <Link href="/dashboard/payments/record" className={ui.btnSecondary}>
+            Record payment
+          </Link>
+        </div>
       }
     >
-      <ModuleCard>
-        <div className={ui.tableWrap}>
-          <table className={ui.table}>
-            <thead className={ui.thead}>
-              <tr>
-                <th className={ui.th}>Member</th>
-                <th className={ui.th}>Month</th>
-                <th className={ui.th}>Amount</th>
-                <th className={ui.th}>Status</th>
-                <th className={ui.th}>Actions</th>
-              </tr>
-            </thead>
+      {!writesEnabled ? (
+        <ModuleAlert>{MEMBERSHIP_PAYMENTS_PREPARED_MESSAGE}</ModuleAlert>
+      ) : null}
 
-            <tbody>
-              {items.map((p) => (
-                <tr key={p.id} className={ui.tr}>
-                  <td className={ui.td}>
-                    {p.members.first_name} {p.members.last_name}
-                  </td>
-                  <td className={ui.td}>
-                    {p.month}/{p.year}
-                  </td>
-                  <td className={ui.td}>{p.amount} {p.currency}</td>
-                  <td className={ui.td}>
-                    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${statusClass(p.status)}`}>
-                      {p.status}
-                    </span>
-                  </td>
-                  <td className={ui.td}>
-                    <Link href={`/payments/${p.id}`} className={ui.link}>
-                      Edit
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+      {isPaymentsFailure(dashboard) ? (
+        <ModuleAlert tone="warning">{dashboard.message}</ModuleAlert>
+      ) : (
+        <>
+          <ModuleCard title="VAT notice" description={VAT_LEGAL_DISCLAIMER}>
+            <p className="text-sm text-content-muted">{dashboard.suggestion.message}</p>
+          </ModuleCard>
 
-              {items.length === 0 && (
-                <tr>
-                  <td className={`${ui.td} text-center text-content-subtle`} colSpan={5}>
-                    No payments found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </ModuleCard>
+          {dashboard.dashboards.length === 0 ? (
+            <ModuleCard title="Financial indicators">
+              <p className="text-sm text-content-muted">
+                No membership charges or payments are recorded for this club yet.
+              </p>
+            </ModuleCard>
+          ) : (
+            dashboard.dashboards.map((row) => (
+              <ModuleCard
+                key={row.currency}
+                title={`Financial indicators · ${row.currency}`}
+                description="Totals are never combined across currencies."
+              >
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <Indicator label="Total charged" value={formatMoney(row.totalChargedMinor, row.currency)} />
+                  <Indicator label="Total collected" value={formatMoney(row.totalCollectedMinor, row.currency)} />
+                  <Indicator label="Outstanding balance" value={formatMoney(row.outstandingMinor, row.currency)} />
+                  <Indicator label="Overdue balance" value={formatMoney(row.overdueMinor, row.currency)} />
+                  <Indicator
+                    label="Collection rate"
+                    value={
+                      row.collectionRateBps === null
+                        ? "—"
+                        : `${(row.collectionRateBps / 100).toFixed(2)}%`
+                    }
+                  />
+                  <Indicator label="VAT summary" value={formatMoney(row.vatMinor, row.currency)} />
+                </div>
+              </ModuleCard>
+            ))
+          )}
+
+          <ModuleCard title="Reports and configuration">
+            <div className="flex flex-wrap gap-3">
+              <Link href="/dashboard/payments/settings" className={ui.link}>
+                Club VAT and currency
+              </Link>
+              <Link href="/dashboard/payments/print" className={ui.link}>
+                Print / PDF
+              </Link>
+              <Link href="/dashboard/payments/export" className={ui.link}>
+                Excel export
+              </Link>
+            </div>
+          </ModuleCard>
+        </>
+      )}
     </ModuleShell>
+  );
+}
+
+function Indicator({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-panel bg-panel-inset p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
+        {label}
+      </p>
+      <p className="mt-2 text-xl font-semibold text-heading">{value}</p>
+    </div>
   );
 }
