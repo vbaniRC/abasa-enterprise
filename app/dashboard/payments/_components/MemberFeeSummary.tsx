@@ -32,7 +32,9 @@ export function MemberFeeSummary({
     : null;
   const currentSource = currentAmount
     ? pricingSourceLabel(display.current)
-    : "None";
+    : display.upcoming
+      ? pricingSourceLabel(display.upcoming)
+      : "None";
   const upcomingSource = display.upcoming
     ? pricingSourceLabel(display.upcoming)
     : null;
@@ -76,8 +78,11 @@ export function MemberFeeSummary({
               ? "Scheduled for a later date. This upcoming fee is not currently payable."
               : "No later membership fee is scheduled."}
           </p>
+          {upcomingSource ? (
+            <p className="mt-3 text-sm text-heading">Source: {upcomingSource}</p>
+          ) : null}
           {display.upcomingEffectiveFrom ? (
-            <p className="mt-3 text-sm text-heading">
+            <p className="mt-2 text-sm text-heading">
               Effective from: {formatFeeDate(display.upcomingEffectiveFrom)}
             </p>
           ) : null}
@@ -85,7 +90,10 @@ export function MemberFeeSummary({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <FeeFact label="Pricing source" value={currentSource} />
+        <FeeFact
+          label={currentAmount ? "Pricing source" : "Upcoming pricing source"}
+          value={currentSource}
+        />
         {display.upcoming && currentAmount ? (
           <FeeFact label="Upcoming source" value={upcomingSource ?? "None"} />
         ) : null}
