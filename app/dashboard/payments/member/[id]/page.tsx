@@ -78,7 +78,7 @@ export default async function MemberPaymentsPage({
               </label>
               <label className={ui.label}>
                 Frequency
-                <select name="frequency" className={ui.input} defaultValue="">
+                <select name="frequency" className={ui.input} defaultValue="monthly">
                   <option value="">Any billing period</option>
                   <option value="monthly">Monthly</option>
                   <option value="quarterly">Quarterly</option>

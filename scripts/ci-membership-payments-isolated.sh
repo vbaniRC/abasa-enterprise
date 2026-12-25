@@ -181,6 +181,27 @@ expect_eq "reversal restores charge balance" "$(scalar "select allocated_minor::
 expect_eq "reversed payment preserved" "$(scalar "select reversed::text from public.membership_payments where member_name = 'Ana Kovac'")" "true"
 "${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = false where id;"
 
+# A temporary replacement must leave later fee coverage in place.
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = true where id;"
+"${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+insert into public.group_membership_fees (
+  club_id, group_id, amount_minor, currency, frequency, effective_from, effective_to, active
+) values (
+  '11111111-1111-1111-1111-111111111111',
+  '33333333-3333-3333-3333-333333333333',
+  4000, 'EUR', 'monthly', '2026-01-01', null, true
+);
+select public.replace_group_membership_fee(
+  '11111111-1111-1111-1111-111111111111',
+  '33333333-3333-3333-3333-333333333333',
+  5000, 'EUR', 'monthly', '2026-06-01', '2026-06-30', true,
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+);
+SQL
+expect_eq "temporary fee keeps later coverage" "$(scalar "select count(*) from public.group_membership_fees where group_id = '33333333-3333-3333-3333-333333333333' and active and effective_from = '2026-07-01' and amount_minor = 4000")" "1"
+expect_eq "temporary fee closes earlier window" "$(scalar "select effective_to::text from public.group_membership_fees where group_id = '33333333-3333-3333-3333-333333333333' and amount_minor = 4000 and effective_from = '2026-01-01'")" "2026-05-31"
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = false where id;"
+
 # Duplicate prevention for the same member and period.
 if "${PSQL[@]}" -d "$DB_NAME" -c "
 insert into public.membership_charges (
@@ -206,6 +227,7 @@ expect_eq "club B has no charges" "$(scalar "select count(*) from public.members
 
 # Rollback consideration: drop new objects without touching legacy payments.
 "${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+drop function if exists public.replace_group_membership_fee(uuid, uuid, bigint, text, text, date, date, boolean, uuid);
 drop function if exists public.reverse_membership_payment(uuid, uuid, text, uuid, date);
 drop function if exists public.record_membership_payment(uuid, bigint, text, bigint, text, date, text, text, text, uuid, uuid, date);
 drop function if exists private.membership_charge_status(bigint, bigint, date, date);

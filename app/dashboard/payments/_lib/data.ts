@@ -202,6 +202,7 @@ export async function loadGroupFees(clubId: string): Promise<GroupFeeConfig[]> {
         .from("group_membership_fees")
         .select("group_id, amount_minor, currency, frequency, effective_from, effective_to, active, groups(name)")
         .eq("club_id", clubId)
+        .order("id")
         .range(from, to)
     );
   } catch {
@@ -244,6 +245,7 @@ export async function loadPaymentsDashboard() {
         .from("membership_charges")
         .select("currency, gross_amount_minor, allocated_minor, status, vat_amount_minor, member_name, member_id, due_on")
         .eq("club_id", context.clubId)
+        .order("id")
         .range(from, to)
     ),
     fetchAllRows<{
@@ -257,6 +259,7 @@ export async function loadPaymentsDashboard() {
         .from("membership_payments")
         .select("currency, amount_minor, reversed, method, member_id")
         .eq("club_id", context.clubId)
+        .order("id")
         .range(from, to)
     ),
   ]);
@@ -306,6 +309,7 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
           .from("members")
           .select("id, first_name, last_name, active")
           .eq("club_id", context.clubId)
+          .order("id")
           .range(from, to)
     ),
     fetchAllRows<Record<string, unknown>>((from, to) =>
@@ -314,6 +318,7 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
         .select("*")
         .eq("club_id", context.clubId)
         .eq("active", true)
+        .order("id")
         .range(from, to)
     ),
     loadGroupFees(context.clubId),
@@ -333,13 +338,15 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
         .select("*")
         .eq("club_id", context.clubId)
         .eq("active", true)
+        .order("id")
         .range(from, to)
     ),
     fetchAllRows<{ new_value: Record<string, unknown> | null }>((from, to) =>
       supabase
         .from("club_vat_configuration_history")
-        .select("new_value")
+        .select("id, new_value")
         .eq("club_id", context.clubId)
+        .order("id")
         .range(from, to)
     ),
   ]);
@@ -356,6 +363,8 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
           .from("members_groups")
           .select("member_id, group_id")
           .in("member_id", chunk)
+          .order("member_id")
+          .order("group_id")
           .range(from, to)
       ))
     );
@@ -365,6 +374,8 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
           .from("members_parents")
           .select("member_id, parent_id")
           .in("member_id", chunk)
+          .order("member_id")
+          .order("parent_id")
           .range(from, to)
       ))
     );
@@ -385,6 +396,8 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
   for (const link of parentLinks) {
     const discount = discountByParent.get(link.parent_id);
     if (!discount) continue;
+    if (discount.effectiveFrom > periodStart) continue;
+    if (discount.effectiveTo && discount.effectiveTo < periodStart) continue;
     const current = discountsByMember.get(link.member_id) ?? [];
     current.push(discount);
     discountsByMember.set(link.member_id, current);
@@ -535,10 +548,20 @@ export async function loadMemberPayments(memberId: number) {
         .eq("active", true)
         .in("parent_id", parentIds)
     : { data: [] };
-  const familyDiscounts = (familyRows ?? []).map((row) => mapFamilyDiscount(row));
   const today = new Date().toISOString().slice(0, 10);
+  const familyDiscounts = (familyRows ?? [])
+    .map((row) => mapFamilyDiscount(row))
+    .filter(
+      (discount) =>
+        discount.effectiveFrom <= today &&
+        (!discount.effectiveTo || discount.effectiveTo >= today)
+    );
+  const overrideApplies =
+    Boolean(mappedOverride?.active) &&
+    (mappedOverride?.effectiveFrom ?? "") <= today &&
+    (!mappedOverride?.effectiveTo || mappedOverride.effectiveTo >= today);
   const pricing =
-    familyDiscounts.length > 1
+    familyDiscounts.length > 1 && !overrideApplies
       ? {
           status: "review" as const,
           source: "none" as const,

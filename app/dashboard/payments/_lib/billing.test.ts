@@ -136,6 +136,42 @@ describe("membership payments billing", () => {
     assert.equal(preview.reviewMembers, 0);
   });
 
+  it("keeps an individual exemption when family discounts conflict", () => {
+    const preview = buildBillingPreview({
+      clubId: "club-a",
+      frequency: "monthly",
+      anchorDate: "2026-12-01",
+      members: [
+        {
+          memberId: 1,
+          firstName: "Ana",
+          lastName: "Kovac",
+          active: true,
+          groupIds: ["a"],
+          override: {
+            kind: "exemption",
+            amountMinor: null,
+            percentBps: null,
+            currency: "EUR",
+            frequency: null,
+            selectedGroupId: null,
+            effectiveFrom: "2026-01-01",
+            effectiveTo: null,
+            reason: "Approved exemption",
+            active: true,
+          },
+          familyDiscount: null,
+          familyDiscountConflict: true,
+        },
+      ],
+      groupFees: [],
+      vat,
+      suggestion,
+    });
+    assert.equal(preview.exemptMembers, 1);
+    assert.equal(preview.reviewMembers, 0);
+  });
+
   it("applies a family discount in the billing preview", () => {
     const preview = buildBillingPreview({
       clubId: "club-a",

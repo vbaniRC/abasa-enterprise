@@ -74,13 +74,6 @@ async function audit(
   });
 }
 
-function dayBefore(isoDate: string): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
-
 function revalidatePayments() {
   revalidatePath("/dashboard/payments");
   revalidatePath("/dashboard/groups");
@@ -245,52 +238,23 @@ export async function saveGroupMembershipFeeAction(
     return { ok: false, message: "Group membership fee cannot be negative." };
   }
 
-  const { data: existingFees, error: existingError } = await gate.supabase
-    .from("group_membership_fees")
-    .select("id, effective_from, effective_to")
-    .eq("club_id", gate.clubId)
-    .eq("group_id", groupId)
-    .eq("active", true);
-  if (existingError) {
-    return { ok: false, message: "Unable to load the current group fee." };
+  if (effectiveTo && effectiveTo < effectiveFrom) {
+    return { ok: false, message: "Group fee end date cannot be before the effective date." };
   }
 
-  for (const fee of existingFees ?? []) {
-    if (fee.effective_to && fee.effective_to < effectiveFrom) continue;
-    if (fee.effective_from < effectiveFrom) {
-      const { error: closeError } = await gate.supabase
-        .from("group_membership_fees")
-        .update({ effective_to: dayBefore(effectiveFrom) })
-        .eq("id", fee.id)
-        .eq("club_id", gate.clubId);
-      if (closeError) {
-        return { ok: false, message: "Unable to close the previous group fee." };
-      }
-    } else {
-      const { error: deactivateError } = await gate.supabase
-        .from("group_membership_fees")
-        .update({ active: false })
-        .eq("id", fee.id)
-        .eq("club_id", gate.clubId);
-      if (deactivateError) {
-        return { ok: false, message: "Unable to replace the previous group fee." };
-      }
-    }
-  }
-
-  const { error } = await gate.supabase.from("group_membership_fees").insert({
-    club_id: gate.clubId,
-    group_id: groupId,
-    amount_minor: amountMinor,
-    currency,
-    frequency,
-    effective_from: effectiveFrom,
-    effective_to: effectiveTo,
-    active: text(formData, "active") !== "no",
-    created_by: gate.access.user.id,
+  const { error } = await gate.supabase.rpc("replace_group_membership_fee", {
+    p_club_id: gate.clubId,
+    p_group_id: groupId,
+    p_amount_minor: amountMinor,
+    p_currency: currency,
+    p_frequency: frequency,
+    p_effective_from: effectiveFrom,
+    p_effective_to: effectiveTo,
+    p_active: text(formData, "active") !== "no",
+    p_actor_id: gate.access.user.id,
   });
   if (error) {
-    return { ok: false, message: "Unable to save the group membership fee." };
+    return { ok: false, message: error.message || "Unable to save the group membership fee." };
   }
 
   await audit(
@@ -457,17 +421,25 @@ export async function generateMembershipChargesAction(
     return { ok: false, message: "VAT configuration requires confirmation." };
   }
 
-  const { data: existingCharges, error: existingChargeError } = await gate.supabase
-    .from("membership_charges")
-    .select("member_id")
-    .eq("club_id", gate.clubId)
-    .eq("billing_period_id", period.id)
-    .neq("status", "CANCELLED");
-  if (existingChargeError) {
-    return { ok: false, message: "Unable to check existing charges." };
+  const existingCharges: Array<{ member_id: number | null }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error: existingChargeError } = await gate.supabase
+      .from("membership_charges")
+      .select("id, member_id")
+      .eq("club_id", gate.clubId)
+      .eq("billing_period_id", period.id)
+      .neq("status", "CANCELLED")
+      .order("id")
+      .range(from, from + 999);
+    if (existingChargeError) {
+      return { ok: false, message: "Unable to check existing charges." };
+    }
+    const page = data ?? [];
+    existingCharges.push(...page);
+    if (page.length < 1000) break;
   }
   const alreadyCharged = new Set(
-    (existingCharges ?? [])
+    existingCharges
       .map((row) => row.member_id)
       .filter((memberId): memberId is number => memberId !== null)
   );

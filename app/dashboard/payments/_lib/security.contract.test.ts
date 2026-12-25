@@ -55,6 +55,8 @@ describe("membership payments security contract", () => {
     assert.match(actions, /requireClubManager/);
     assert.match(actions, /record_membership_payment/);
     assert.match(actions, /reverse_membership_payment/);
+    assert.match(actions, /replace_group_membership_fee/);
+    assert.match(migration, /replace_group_membership_fee/);
     assert.doesNotMatch(actions, /membership_payment_allocations"\)\.insert/);
     assert.match(actions, /clubId/);
     assert.doesNotMatch(actions, /formData\.get\("club_id"\)/);

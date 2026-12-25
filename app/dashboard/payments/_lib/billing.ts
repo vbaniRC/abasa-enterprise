@@ -152,7 +152,11 @@ export function buildBillingPreview(input: {
 
   for (const member of input.members) {
     if (!member.active) continue;
-    if (member.familyDiscountConflict) {
+    const overrideApplies =
+      Boolean(member.override?.active) &&
+      (member.override?.effectiveFrom ?? "") <= bounds.periodStart &&
+      (!member.override?.effectiveTo || member.override.effectiveTo >= bounds.periodStart);
+    if (member.familyDiscountConflict && !overrideApplies) {
       reviewMembers += 1;
       lines.push({
         memberId: member.memberId,

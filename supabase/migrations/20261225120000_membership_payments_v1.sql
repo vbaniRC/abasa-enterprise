@@ -566,4 +566,100 @@ $$;
 revoke all on function public.reverse_membership_payment(uuid, uuid, text, uuid, date) from public, anon, authenticated;
 grant execute on function public.reverse_membership_payment(uuid, uuid, text, uuid, date) to service_role;
 
+create or replace function public.replace_group_membership_fee(
+  p_club_id uuid,
+  p_group_id uuid,
+  p_amount_minor bigint,
+  p_currency text,
+  p_frequency text,
+  p_effective_from date,
+  p_effective_to date,
+  p_active boolean,
+  p_actor_id uuid
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_fee public.group_membership_fees%rowtype;
+  v_new_id uuid;
+  v_new_end date;
+  v_fee_end date;
+begin
+  if not private.membership_payments_writes_enabled() then
+    raise exception 'Membership payment writes are disabled.';
+  end if;
+  if p_amount_minor is null or p_amount_minor < 0 then
+    raise exception 'Group membership fee cannot be negative.';
+  end if;
+  if p_effective_to is not null and p_effective_to < p_effective_from then
+    raise exception 'Group fee end date cannot be before the effective date.';
+  end if;
+  if not exists (
+    select 1 from public.groups
+    where id = p_group_id and club_id = p_club_id
+  ) then
+    raise exception 'Group not found in this club.';
+  end if;
+
+  v_new_end := coalesce(p_effective_to, 'infinity'::date);
+
+  for v_fee in
+    select *
+      from public.group_membership_fees
+      where club_id = p_club_id
+        and group_id = p_group_id
+        and active = true
+      for update
+  loop
+    v_fee_end := coalesce(v_fee.effective_to, 'infinity'::date);
+    if v_fee.effective_from > v_new_end or v_fee_end < p_effective_from then
+      continue;
+    end if;
+
+    if v_fee.effective_from < p_effective_from then
+      update public.group_membership_fees
+        set effective_to = p_effective_from - 1
+        where id = v_fee.id
+          and club_id = p_club_id;
+      if p_effective_to is not null and v_fee_end > p_effective_to then
+        insert into public.group_membership_fees (
+          club_id, group_id, amount_minor, currency, frequency,
+          effective_from, effective_to, active, created_by
+        ) values (
+          v_fee.club_id, v_fee.group_id, v_fee.amount_minor, v_fee.currency, v_fee.frequency,
+          p_effective_to + 1, v_fee.effective_to, true, v_fee.created_by
+        );
+      end if;
+    elsif p_effective_to is not null and v_fee_end > p_effective_to then
+      update public.group_membership_fees
+        set effective_from = p_effective_to + 1
+        where id = v_fee.id
+          and club_id = p_club_id;
+    else
+      update public.group_membership_fees
+        set active = false
+        where id = v_fee.id
+          and club_id = p_club_id;
+    end if;
+  end loop;
+
+  insert into public.group_membership_fees (
+    club_id, group_id, amount_minor, currency, frequency,
+    effective_from, effective_to, active, created_by
+  ) values (
+    p_club_id, p_group_id, p_amount_minor, p_currency, p_frequency,
+    p_effective_from, p_effective_to, coalesce(p_active, true), p_actor_id
+  )
+  returning id into v_new_id;
+
+  return v_new_id;
+end;
+$$;
+
+revoke all on function public.replace_group_membership_fee(uuid, uuid, bigint, text, text, date, date, boolean, uuid) from public, anon, authenticated;
+grant execute on function public.replace_group_membership_fee(uuid, uuid, bigint, text, text, date, date, boolean, uuid) to service_role;
+
 commit;
