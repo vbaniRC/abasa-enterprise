@@ -54,8 +54,13 @@ export function MemberFeeSummary({
   const upcomingDiscount = display.upcoming
     ? discountOrExemptionLabel(display.upcoming)
     : null;
-  const discountOrExemption =
-    currentDiscount ?? (!currentAmount ? upcomingDiscount : null) ?? "None";
+  const discountOrExemption = currentAmount
+    ? currentDiscount ?? "None"
+    : upcomingDiscount ?? "None";
+  const discountLabel =
+    !currentAmount && upcomingDiscount
+      ? "Upcoming discount or exemption"
+      : "Discount or exemption";
   const vatNeedsConfirmation = display.vatLabel
     .toLowerCase()
     .includes("requires confirmation");
@@ -117,7 +122,7 @@ export function MemberFeeSummary({
           }
         />
         <FeeFact label="Individual override" value={overrideKindLabel(overrideKind)} />
-        <FeeFact label="Discount or exemption" value={discountOrExemption} />
+        <FeeFact label={discountLabel} value={discountOrExemption} />
         <FeeFact label="Billing status" value={billingStatus} />
         <FeeFact
           label="Outstanding balance"
