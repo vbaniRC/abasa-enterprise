@@ -11,6 +11,7 @@ import {
   MEMBERSHIP_PAYMENTS_SCHEMA_MESSAGE,
 } from "@/app/dashboard/payments/_lib/gate";
 import type { BillingFrequency, FamilyDiscount, GroupFeeConfig, MemberOverride } from "@/app/dashboard/payments/_lib/pricing";
+import { resolveMemberFeeDisplay } from "@/app/dashboard/payments/_lib/fee-display";
 import { resolveMembershipPrice } from "@/app/dashboard/payments/_lib/pricing";
 import {
   selectVatConfigurationForDate,
@@ -548,44 +549,22 @@ export async function loadMemberPayments(memberId: number) {
         .eq("active", true)
         .in("parent_id", parentIds)
     : { data: [] };
-  const today = new Date().toISOString().slice(0, 10);
-  const familyDiscounts = (familyRows ?? [])
-    .map((row) => mapFamilyDiscount(row))
-    .filter(
-      (discount) =>
-        discount.effectiveFrom <= today &&
-        (!discount.effectiveTo || discount.effectiveTo >= today)
-    );
-  const overrideApplies =
-    Boolean(mappedOverride?.active) &&
-    (mappedOverride?.effectiveFrom ?? "") <= today &&
-    (!mappedOverride?.effectiveTo || mappedOverride.effectiveTo >= today);
-  const pricing =
-    familyDiscounts.length > 1 && !overrideApplies
-      ? {
-          status: "review" as const,
-          source: "none" as const,
-          amountMinor: null,
-          currency: null,
-          frequency: null,
-          groupId: null,
-          groupName: null,
-          discountMinor: 0,
-          reviewReasons: ["override_conflict" as const],
-          explanation: "More than one family discount applies and requires review.",
-        }
-      : resolveMembershipPrice({
-          onDate: today,
-          memberGroupIds: (links ?? []).map((link) => link.group_id),
-          groupFees,
-          override: mappedOverride,
-          familyDiscount: familyDiscounts[0] ?? null,
-        });
+  const familyDiscounts = (familyRows ?? []).map((row) => mapFamilyDiscount(row));
+  const feeDisplay = resolveMemberFeeDisplay({
+    now: new Date(),
+    timeZone: context.timezone,
+    memberGroupIds: (links ?? []).map((link) => link.group_id),
+    groupFees,
+    override: mappedOverride,
+    familyDiscounts,
+    vat: context.vat,
+  });
 
   return {
     ...context,
     member,
-    pricing,
+    pricing: feeDisplay.current,
+    feeDisplay,
     override: mappedOverride,
     charges: charges ?? [],
     payments: payments ?? [],
