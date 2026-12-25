@@ -50,6 +50,7 @@ export function PaymentsDateField({
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const hiddenRef = useRef<HTMLInputElement>(null);
+  const pendingFocusDate = useRef<string | null>(null);
   const initialIso = isIsoDate(defaultValue) ? defaultValue : "";
   const [isoDate, setIsoDate] = useState(initialIso);
   const [text, setText] = useState(formatPaymentsDateInput(initialIso));
@@ -129,6 +130,16 @@ export function PaymentsDateField({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !pendingFocusDate.current) return;
+    const nextButton = rootRef.current?.querySelector<HTMLButtonElement>(
+      `[data-date="${pendingFocusDate.current}"]`
+    );
+    if (!nextButton) return;
+    nextButton.focus();
+    pendingFocusDate.current = null;
+  }, [open, view]);
+
   function syncHidden(nextIso: string) {
     if (hiddenRef.current) hiddenRef.current.value = nextIso;
   }
@@ -179,7 +190,7 @@ export function PaymentsDateField({
           id={inputId}
           className="ui-input w-full rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading placeholder:text-content-faint focus:border-accent/60 focus:outline-none"
           value={text}
-          inputMode="numeric"
+          inputMode="text"
           autoComplete="off"
           placeholder="DD.MM.YYYY"
           required={required}
@@ -289,11 +300,15 @@ export function PaymentsDateField({
                     if (!delta) return;
                     event.preventDefault();
                     const next = shiftIsoDate(cell, delta);
+                    pendingFocusDate.current = next;
                     setView(monthFromIso(next));
                     const nextButton = rootRef.current?.querySelector<HTMLButtonElement>(
                       `[data-date="${next}"]`
                     );
-                    nextButton?.focus();
+                    if (nextButton) {
+                      nextButton.focus();
+                      pendingFocusDate.current = null;
+                    }
                   }}
                   data-date={cell}
                 >
