@@ -597,10 +597,12 @@ begin
   if p_effective_to is not null and p_effective_to < p_effective_from then
     raise exception 'Group fee end date cannot be before the effective date.';
   end if;
-  if not exists (
-    select 1 from public.groups
-    where id = p_group_id and club_id = p_club_id
-  ) then
+  perform 1
+    from public.groups
+    where id = p_group_id
+      and club_id = p_club_id
+    for update;
+  if not found then
     raise exception 'Group not found in this club.';
   end if;
 

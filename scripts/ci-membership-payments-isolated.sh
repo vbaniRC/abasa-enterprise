@@ -200,6 +200,41 @@ select public.replace_group_membership_fee(
 SQL
 expect_eq "temporary fee keeps later coverage" "$(scalar "select count(*) from public.group_membership_fees where group_id = '33333333-3333-3333-3333-333333333333' and active and effective_from = '2026-07-01' and amount_minor = 4000")" "1"
 expect_eq "temporary fee closes earlier window" "$(scalar "select effective_to::text from public.group_membership_fees where group_id = '33333333-3333-3333-3333-333333333333' and amount_minor = 4000 and effective_from = '2026-01-01'")" "2026-05-31"
+
+# Concurrent replacements for a group with no active fee must serialize.
+"${PSQL[@]}" -d "$DB_NAME" -c "insert into public.groups (id, club_id, name) values ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', 'Group Concurrent');"
+READY_FILE="/tmp/membership-fee-holder-ready-$$"
+sudo rm -f "$READY_FILE"
+"${PSQL[@]}" -d "$DB_NAME" <<SQL &
+begin;
+select public.replace_group_membership_fee(
+  '11111111-1111-1111-1111-111111111111',
+  '55555555-5555-5555-5555-555555555555',
+  1100, 'EUR', 'monthly', '2027-01-01', null, true,
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+);
+\\! touch ${READY_FILE}
+select pg_sleep(3);
+commit;
+SQL
+holder_pid=$!
+for _ in $(seq 1 50); do
+  [[ -f "$READY_FILE" ]] && break
+  sleep 0.1
+done
+if [[ ! -f "$READY_FILE" ]]; then
+  fail "concurrent fee holder did not start"
+fi
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.replace_group_membership_fee(
+  '11111111-1111-1111-1111-111111111111',
+  '55555555-5555-5555-5555-555555555555',
+  2200, 'EUR', 'monthly', '2027-01-01', null, true,
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+);"
+wait "$holder_pid"
+expect_eq "concurrent replacements leave one active fee" "$(scalar "select count(*) from public.group_membership_fees where group_id = '55555555-5555-5555-5555-555555555555' and active")" "1"
+sudo rm -f "$READY_FILE" /tmp/membership-fee-holder-ready
 "${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = false where id;"
 
 # Duplicate prevention for the same member and period.
