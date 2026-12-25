@@ -4,6 +4,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { MemberFeeSummary } from "@/app/dashboard/payments/_components/MemberFeeSummary";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   reverseMembershipPaymentAction,
@@ -39,16 +40,22 @@ export default async function MemberPaymentsPage({
       ) : (
         <>
           <ModuleCard title={`${loaded.member.first_name} ${loaded.member.last_name}`}>
-            <p className="text-sm text-content-muted">{loaded.pricing.explanation}</p>
-            <p className="mt-2 text-heading">
-              Current fee:{" "}
-              {loaded.pricing.amountMinor !== null && loaded.pricing.currency
-                ? formatMoney(loaded.pricing.amountMinor, loaded.pricing.currency)
-                : "Review required"}
-            </p>
-            <p className="text-sm text-content-muted">
-              VAT: {loaded.vat?.confirmed ? loaded.vat.treatment : "VAT configuration requires confirmation."}
-            </p>
+            <MemberFeeSummary
+              display={loaded.feeDisplay}
+              overrideKind={loaded.override?.kind ?? null}
+              billingStatus={
+                loaded.charges.find(
+                  (charge) => charge.status !== "PAID" && charge.status !== "CANCELLED"
+                )?.status ?? (loaded.charges[0]?.status ?? "No charges generated")
+              }
+              outstandingMinor={loaded.charges.reduce(
+                (sum, charge) =>
+                  sum + (Number(charge.gross_amount_minor) - Number(charge.allocated_minor)),
+                0
+              )}
+              outstandingCurrency={loaded.charges[0]?.currency ?? loaded.currency}
+              locale={loaded.locale}
+            />
           </ModuleCard>
 
           <ModuleCard title="Individual override">

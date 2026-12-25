@@ -80,6 +80,7 @@ jobs:
             app/dashboard/payments/_lib/money.test.ts \
             app/dashboard/payments/_lib/vat.test.ts \
             app/dashboard/payments/_lib/pricing.test.ts \
+            app/dashboard/payments/_lib/fee-display.test.ts \
             app/dashboard/payments/_lib/billing.test.ts \
             app/dashboard/payments/_lib/allocation.test.ts \
             app/dashboard/payments/_lib/security.contract.test.ts \
