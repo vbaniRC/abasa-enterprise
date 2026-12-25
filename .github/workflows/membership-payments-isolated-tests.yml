@@ -1,0 +1,86 @@
+name: Membership Payments isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261225120000_membership_payments_v1.sql"
+      - "supabase/ci/membership_payments/**"
+      - "scripts/ci-membership-payments-isolated.sh"
+      - "app/dashboard/payments/**"
+      - "docs/membership-payments-1-0.md"
+      - ".github/workflows/membership-payments-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: membership-payments-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-membership-payments:
+    name: Isolated local Membership Payments checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      SUPABASE_DB_URL: ""
+      DATABASE_URL: ""
+      MEMBERSHIP_PAYMENTS_WRITES_ENABLED: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -Fq "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install PostgreSQL
+        run: sudo apt-get update && sudo apt-get install -y postgresql postgresql-client
+
+      - name: Start local PostgreSQL
+        run: |
+          set -euo pipefail
+          if command -v pg_lsclusters >/dev/null; then
+            while read -r version cluster; do
+              sudo pg_ctlcluster "$version" "$cluster" start || true
+            done < <(pg_lsclusters --no-header | awk '{print $1, $2}')
+          fi
+          sudo service postgresql start || true
+          sudo -u postgres psql -c 'select 1' >/dev/null
+
+      - name: Run isolated Membership Payments SQL checks
+        run: |
+          chmod +x scripts/ci-membership-payments-isolated.sh
+          scripts/ci-membership-payments-isolated.sh
+
+      - name: Run Membership Payments unit tests
+        run: |
+          npx --yes tsx --test \
+            app/dashboard/payments/_lib/money.test.ts \
+            app/dashboard/payments/_lib/vat.test.ts \
+            app/dashboard/payments/_lib/pricing.test.ts \
+            app/dashboard/payments/_lib/billing.test.ts \
+            app/dashboard/payments/_lib/allocation.test.ts \
+            app/dashboard/payments/_lib/security.contract.test.ts \
+            app/dashboard/payments/_lib/export.test.ts

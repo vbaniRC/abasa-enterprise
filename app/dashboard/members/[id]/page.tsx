@@ -22,6 +22,7 @@ import { getMemberPhotoViewerAccess } from "@/app/dashboard/members/_lib/photo-a
 import { withMemberPhotoUrl } from "@/app/dashboard/members/_lib/photo-display";
 import { MemberAvatar } from "@/components/member/MemberAvatar";
 import { MemberPhotoUpload } from "@/components/member/MemberPhotoUpload";
+import { MemberPaymentsPanel } from "@/app/dashboard/payments/_components/MemberPaymentsPanel";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -200,6 +201,8 @@ export default async function MemberDetailPage({ params }: PageProps) {
           </Link>
         </p>
       </MembersCard>
+
+      <MemberPaymentsPanel memberId={member.id} />
 
       <MembersCard
         title="Member photo"

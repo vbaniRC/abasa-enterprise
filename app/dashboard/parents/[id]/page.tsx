@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 import { DeleteParentButton } from "@/app/dashboard/parents/_components/DeleteParentButton";
 import { ParentChildrenManager } from "@/app/dashboard/parents/_components/ParentChildrenManager";
 import { ParentEditor } from "@/app/dashboard/parents/_components/ParentEditor";
@@ -76,6 +77,14 @@ export default async function EditParentPage({ params }: PageProps) {
             linkedMembers={parent.linkedMembers}
             canWrite={status.canWrite}
           />
+        </ModuleCard>
+        <ModuleCard
+          title="Family finances"
+          description="Authorized club administration only. Parent self-service is a later phase."
+        >
+          <Link href={`/dashboard/payments/family/${parent.id}`} className={ui.link}>
+            Open family financial view
+          </Link>
         </ModuleCard>
         <ModuleCard title="Delete parent">
           <DeleteParentButton
