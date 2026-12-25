@@ -72,3 +72,80 @@ export function paymentsExportMessages(
 ): PaymentsExportMessages {
   return resolvePaymentsExportLocale(locale) === "hr" ? HR : EN;
 }
+
+/** Matches the application document language in `app/layout.tsx`. */
+export const PAYMENTS_APPLICATION_LOCALE = "en";
+
+export type PaymentsCalendarMessages = {
+  locale: PaymentsExportLocale;
+  openCalendar: string;
+  previousMonth: string;
+  nextMonth: string;
+  clearDate: string;
+  invalidDate: string;
+  impossibleDate: string;
+  months: readonly string[];
+  weekdays: readonly string[];
+};
+
+const EN_CALENDAR: PaymentsCalendarMessages = {
+  locale: "en",
+  openCalendar: "Open calendar",
+  previousMonth: "Previous month",
+  nextMonth: "Next month",
+  clearDate: "Clear date",
+  invalidDate: "Enter a date as DD.MM.YYYY.",
+  impossibleDate: "Enter a valid calendar date.",
+  months: [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ],
+  weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+};
+
+const HR_CALENDAR: PaymentsCalendarMessages = {
+  locale: "hr",
+  openCalendar: "Otvori kalendar",
+  previousMonth: "Prethodni mjesec",
+  nextMonth: "Sljedeći mjesec",
+  clearDate: "Očisti datum",
+  invalidDate: "Unesite datum kao DD.MM.GGGG.",
+  impossibleDate: "Unesite valjani kalendarski datum.",
+  months: [
+    "siječanj",
+    "veljača",
+    "ožujak",
+    "travanj",
+    "svibanj",
+    "lipanj",
+    "srpanj",
+    "kolovoz",
+    "rujan",
+    "listopad",
+    "studeni",
+    "prosinac",
+  ],
+  weekdays: ["pon", "uto", "sri", "čet", "pet", "sub", "ned"],
+};
+
+export function resolvePaymentsApplicationLocale(
+  documentLang?: string | null
+): PaymentsExportLocale {
+  return resolvePaymentsExportLocale(documentLang || PAYMENTS_APPLICATION_LOCALE);
+}
+
+export function paymentsCalendarMessages(
+  locale?: string | null
+): PaymentsCalendarMessages {
+  return resolvePaymentsApplicationLocale(locale) === "hr" ? HR_CALENDAR : EN_CALENDAR;
+}

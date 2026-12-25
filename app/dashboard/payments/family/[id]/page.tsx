@@ -4,6 +4,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   PaymentsEmptyState,
@@ -103,14 +104,22 @@ export default async function FamilyPaymentsPage({
                 Currency
                 <input name="currency" className={ui.input} defaultValue={loaded.currency} />
               </label>
-              <label className={ui.label}>
-                Effective date
-                <input type="date" name="effective_from" className={ui.input} required />
-              </label>
-              <label className={ui.label}>
-                End date
-                <input type="date" name="effective_to" className={ui.input} />
-              </label>
+              <div>
+                <label className={ui.label} htmlFor="family-effective-from">
+                  Effective date
+                </label>
+                <PaymentsDateField
+                  id="family-effective-from"
+                  name="effective_from"
+                  required
+                />
+              </div>
+              <div>
+                <label className={ui.label} htmlFor="family-effective-to">
+                  End date
+                </label>
+                <PaymentsDateField id="family-effective-to" name="effective_to" />
+              </div>
               <PaymentsFieldSpan>
                 <label className={ui.label}>
                   Reason

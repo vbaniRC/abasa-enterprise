@@ -4,6 +4,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   FinancialIndicator,
@@ -46,10 +47,16 @@ export default async function BillingPage({ searchParams }: PageProps) {
               <option value="one_time">One-time</option>
             </select>
           </label>
-          <label className={ui.label}>
-            Anchor date
-            <input type="date" name="date" className={ui.input} defaultValue={anchorDate} />
-          </label>
+          <div>
+            <label className={ui.label} htmlFor="billing-anchor-date">
+              Anchor date
+            </label>
+            <PaymentsDateField
+              id="billing-anchor-date"
+              name="date"
+              defaultValue={anchorDate}
+            />
+          </div>
           <div className="flex items-end">
             <button className={`${ui.btnSecondary} w-full sm:w-auto`} type="submit">
               Preview

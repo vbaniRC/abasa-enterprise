@@ -5,6 +5,7 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { MemberFeeSummary } from "@/app/dashboard/payments/_components/MemberFeeSummary";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   CurrentOverrideSummary,
@@ -114,14 +115,22 @@ export default async function MemberPaymentsPage({
                         <option value="one_time">One-time</option>
                       </select>
                     </label>
-                    <label className={ui.label}>
-                      Effective date
-                      <input type="date" name="effective_from" className={ui.input} required />
-                    </label>
-                    <label className={ui.label}>
-                      End date
-                      <input type="date" name="effective_to" className={ui.input} />
-                    </label>
+                    <div>
+                      <label className={ui.label} htmlFor="override-effective-from">
+                        Effective date
+                      </label>
+                      <PaymentsDateField
+                        id="override-effective-from"
+                        name="effective_from"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={ui.label} htmlFor="override-effective-to">
+                        End date
+                      </label>
+                      <PaymentsDateField id="override-effective-to" name="effective_to" />
+                    </div>
                     <PaymentsFieldSpan>
                       <label className={ui.label}>
                         Reason

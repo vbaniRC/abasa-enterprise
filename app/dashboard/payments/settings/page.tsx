@@ -4,6 +4,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   FeeFact,
@@ -143,15 +144,16 @@ export default async function PaymentsSettingsPage() {
                   defaultValue={context.vat?.exemptionReason ?? ""}
                 />
               </label>
-              <label className={ui.label}>
-                Effective date
-                <input
-                  type="date"
+              <div>
+                <label className={ui.label} htmlFor="vat-effective-from">
+                  Effective date
+                </label>
+                <PaymentsDateField
+                  id="vat-effective-from"
                   name="effective_from"
-                  className={ui.input}
                   defaultValue={context.vat?.effectiveFrom ?? new Date().toISOString().slice(0, 10)}
                 />
-              </label>
+              </div>
               <label className={ui.label}>
                 Change reason
                 <input name="change_reason" className={ui.input} />

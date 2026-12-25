@@ -1,4 +1,5 @@
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   FeeFact,
@@ -130,15 +131,23 @@ export async function GroupFeePanel({ groupId }: { groupId: string }) {
                 <option value="one_time">One-time</option>
               </select>
             </label>
-            <label className={ui.label}>
-              Effective date
-              <input type="date" name="effective_from" className={ui.input} required />
-            </label>
-            <PaymentsFieldSpan>
-              <label className={ui.label}>
-                End date
-                <input type="date" name="effective_to" className={ui.input} />
+            <div>
+              <label className={ui.label} htmlFor="group-fee-effective-from">
+                Effective date
               </label>
+              <PaymentsDateField
+                id="group-fee-effective-from"
+                name="effective_from"
+                required
+              />
+            </div>
+            <PaymentsFieldSpan>
+              <div>
+                <label className={ui.label} htmlFor="group-fee-effective-to">
+                  End date
+                </label>
+                <PaymentsDateField id="group-fee-effective-to" name="effective_to" />
+              </div>
             </PaymentsFieldSpan>
           </PaymentsForm>
         </div>

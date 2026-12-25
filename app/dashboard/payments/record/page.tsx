@@ -4,6 +4,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
 import {
   PaymentsEmptyState,
@@ -119,16 +120,17 @@ export default async function RecordPaymentPage() {
               Currency
               <input name="currency" className={ui.input} defaultValue={context.currency} required />
             </label>
-            <label className={ui.label}>
-              Payment date
-              <input
-                type="date"
+            <div>
+              <label className={ui.label} htmlFor="payment-paid-on">
+                Payment date
+              </label>
+              <PaymentsDateField
+                id="payment-paid-on"
                 name="paid_on"
-                className={ui.input}
                 defaultValue={new Date().toISOString().slice(0, 10)}
                 required
               />
-            </label>
+            </div>
             <label className={ui.label}>
               Method
               <select name="method" className={ui.input} defaultValue="bank_transfer">
