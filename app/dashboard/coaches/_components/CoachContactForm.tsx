@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -17,6 +18,7 @@ type Props = {
 };
 
 export function CoachContactForm({ mode, canWrite, coach }: Props) {
+  const router = useRouter();
   const [message, setMessage] = useState<string | null>(
     canWrite ? null : COACH_MANAGEMENT_PREPARED_MESSAGE
   );
@@ -45,6 +47,7 @@ export function CoachContactForm({ mode, canWrite, coach }: Props) {
               lastName: form.get("lastName"),
               email: form.get("email"),
               phone: form.get("phone"),
+              active: form.get("active"),
             })
           : await updateCoachContact({
               coachId: coach?.id,
@@ -57,6 +60,12 @@ export function CoachContactForm({ mode, canWrite, coach }: Props) {
 
       setTone(result.ok ? "success" : "danger");
       setMessage(result.message);
+      if (result.ok) {
+        router.refresh();
+        if (mode === "create" && result.coachId) {
+          router.push(`/dashboard/coaches/${result.coachId}`);
+        }
+      }
     } catch {
       setTone("danger");
       setMessage("Could not save this coach.");
@@ -132,23 +141,21 @@ export function CoachContactForm({ mode, canWrite, coach }: Props) {
           autoComplete="tel"
         />
       </div>
-      {mode === "edit" ? (
-        <div>
-          <label className={ui.label} htmlFor="coach-active">
-            Active status
-          </label>
-          <select
-            id="coach-active"
-            name="active"
-            defaultValue={coach?.active === false ? "false" : "true"}
-            disabled={!canWrite || pending}
-            className={ui.input}
-          >
-            <option value="true">Active</option>
-            <option value="false">Inactive</option>
-          </select>
-        </div>
-      ) : null}
+      <div>
+        <label className={ui.label} htmlFor="coach-active">
+          Active status
+        </label>
+        <select
+          id="coach-active"
+          name="active"
+          defaultValue={coach?.active === false ? "false" : "true"}
+          disabled={!canWrite || pending}
+          className={ui.input}
+        >
+          <option value="true">Active</option>
+          <option value="false">Inactive</option>
+        </select>
+      </div>
       {message ? <p className={`text-sm ${toneClass}`}>{message}</p> : null}
       {canWrite ? (
         <div>

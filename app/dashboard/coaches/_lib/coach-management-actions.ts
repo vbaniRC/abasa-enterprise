@@ -5,12 +5,34 @@ import { revalidatePath } from "next/cache";
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
 import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import {
+  coachesDirectoryHref,
+  coachesFilterLabel,
+  filterCoachDirectory,
+  parseCoachDirectoryFilters,
+  resolveCoachAssignments,
+  sanitizeCoachDirectoryFilters,
+  type CoachDirectoryFilters,
+  type CoachFilterOption,
+  type CoachGroupFilterOption,
+} from "@/app/dashboard/coaches/_lib/coach-directory";
+import {
+  buildCoachesExportWorkbook,
+  coachExportName,
+  coachesExportDate,
+  coachesExportFilename,
+} from "@/app/dashboard/coaches/_lib/coaches-export";
+import {
+  parseCoachesExportColumns,
+  type CoachesPrintRow,
+} from "@/app/dashboard/coaches/_lib/coaches-print-columns";
+import {
+  COACH_DUPLICATE_EMAIL_MESSAGE,
+  coachEmailTaken,
   coachInsertRow,
-  coachSearchOrFilter,
-  coachSearchTerm,
   coachesVisibleToClub,
   coachUpdateRow,
   isFailure,
+  parseCoachActive,
   parseCoachContact,
   parseCoachEdit,
   parseCoachId,
@@ -26,11 +48,21 @@ import {
 import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema";
 
 const DIRECTORY_COLUMNS =
-  "id, club_id, first_name, last_name, email, phone, active";
+  "id, club_id, first_name, last_name, email, phone, active, profile_id";
+const PAGE_SIZE = 200;
 
 export type CoachActionResult =
   | { ok: true; message: string; coachId?: string }
   | { ok: false; message: string };
+
+export type CoachDirectoryPayload = {
+  coaches: CoachDirectoryRow[];
+  canWrite: boolean;
+  filters: CoachDirectoryFilters;
+  programs: CoachFilterOption[];
+  groups: CoachGroupFilterOption[];
+  total: number;
+};
 
 type CoachRow = {
   id: string;
@@ -40,10 +72,20 @@ type CoachRow = {
   email: string;
   phone: string | null;
   active: boolean;
-  profile_id?: string | null;
+  profile_id: string | null;
 };
 
-function mapRow(row: CoachRow): CoachDirectoryRow {
+function emptyDirectoryRow(
+  row: CoachRow,
+  assignment?: {
+    linkedLogin: boolean;
+    programIds: string[];
+    groupIds: string[];
+    programsLabel: string;
+    groupsLabel: string;
+  }
+): CoachDirectoryRow {
+  const linkedLogin = assignment?.linkedLogin ?? Boolean(row.profile_id);
   return {
     id: row.id,
     clubId: row.club_id,
@@ -52,6 +94,15 @@ function mapRow(row: CoachRow): CoachDirectoryRow {
     email: row.email,
     phone: row.phone,
     active: row.active,
+    linkedLogin,
+    programIds: assignment?.programIds ?? [],
+    groupIds: assignment?.groupIds ?? [],
+    programsLabel:
+      assignment?.programsLabel ??
+      (linkedLogin ? "Unassigned" : "No linked login"),
+    groupsLabel:
+      assignment?.groupsLabel ??
+      (linkedLogin ? "Unassigned" : "No linked login"),
   };
 }
 
@@ -79,8 +130,199 @@ export async function readCoachDirectoryState() {
   };
 }
 
-export async function listCoachContacts(search: unknown): Promise<
-  | { ok: true; coaches: CoachDirectoryRow[]; canWrite: boolean }
+async function loadClubPrograms(
+  clubId: string
+): Promise<CoachFilterOption[] | null> {
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("programs")
+    .select("id, name")
+    .eq("club_id", clubId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    return null;
+  }
+
+  return (data ?? []).map((program) => ({
+    id: program.id,
+    name: program.name,
+  }));
+}
+
+async function loadClubGroups(
+  clubId: string
+): Promise<CoachGroupFilterOption[] | null> {
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("groups")
+    .select("id, name, program_id")
+    .eq("club_id", clubId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    return null;
+  }
+
+  return (data ?? []).map((group) => ({
+    id: group.id,
+    name: group.name,
+    programId: group.program_id,
+  }));
+}
+
+async function loadAllClubCoaches(clubId: string): Promise<CoachRow[] | null> {
+  const admin = getMembersAdminClient();
+  const rows: CoachRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await admin
+      .from("coaches")
+      .select(DIRECTORY_COLUMNS)
+      .eq("club_id", clubId)
+      .order("last_name", { ascending: true })
+      .order("first_name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error || !data) {
+      return null;
+    }
+
+    rows.push(...(data as CoachRow[]));
+
+    if (data.length < PAGE_SIZE) {
+      break;
+    }
+
+    from += PAGE_SIZE;
+  }
+
+  return rows.filter((row) => row.club_id === clubId);
+}
+
+async function loadScheduleAssignments(clubId: string) {
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("schedule")
+    .select("coach_id, group_id, club_id")
+    .eq("club_id", clubId)
+    .not("coach_id", "is", null);
+
+  if (error) {
+    return null;
+  }
+
+  return (data ?? [])
+    .filter((row) => row.club_id === clubId && row.coach_id)
+    .map((row) => ({
+      coachId: row.coach_id as string,
+      groupId: row.group_id,
+    }));
+}
+
+async function loadSessionAssignments(clubId: string) {
+  const admin = getMembersAdminClient();
+  const { data: assignments, error } = await admin
+    .from("training_session_coaches")
+    .select("profile_id, session_id, club_id, revoked_at")
+    .eq("club_id", clubId)
+    .is("revoked_at", null);
+
+  if (error) {
+    return null;
+  }
+
+  const active = (assignments ?? []).filter(
+    (row) => row.club_id === clubId && row.profile_id && row.revoked_at == null
+  );
+  const sessionIds = Array.from(new Set(active.map((row) => row.session_id)));
+
+  if (sessionIds.length === 0) {
+    return [];
+  }
+
+  const { data: sessions, error: sessionError } = await admin
+    .from("training_sessions")
+    .select("id, group_id, club_id")
+    .eq("club_id", clubId)
+    .in("id", sessionIds);
+
+  if (sessionError) {
+    return null;
+  }
+
+  const groupBySession = new Map(
+    (sessions ?? [])
+      .filter((session) => session.club_id === clubId)
+      .map((session) => [session.id, session.group_id])
+  );
+
+  return active
+    .map((row) => {
+      const groupId = groupBySession.get(row.session_id);
+      if (!groupId || !row.profile_id) {
+        return null;
+      }
+      return { profileId: row.profile_id, groupId };
+    })
+    .filter((row): row is { profileId: string; groupId: string } => row != null);
+}
+
+async function loadDirectoryRows(clubId: string): Promise<
+  | {
+      coaches: CoachDirectoryRow[];
+      programs: CoachFilterOption[];
+      groups: CoachGroupFilterOption[];
+    }
+  | null
+> {
+  const [rows, programs, groups, scheduleAssignments, sessionAssignments] =
+    await Promise.all([
+      loadAllClubCoaches(clubId),
+      loadClubPrograms(clubId),
+      loadClubGroups(clubId),
+      loadScheduleAssignments(clubId),
+      loadSessionAssignments(clubId),
+    ]);
+
+  if (
+    !rows ||
+    !programs ||
+    !groups ||
+    !scheduleAssignments ||
+    !sessionAssignments
+  ) {
+    return null;
+  }
+
+  const assignments = resolveCoachAssignments({
+    coaches: rows.map((row) => ({ id: row.id, profileId: row.profile_id })),
+    groups,
+    programs,
+    scheduleAssignments,
+    sessionAssignments,
+  });
+
+  return {
+    programs,
+    groups,
+    coaches: coachesVisibleToClub(
+      rows.map((row) => emptyDirectoryRow(row, assignments.get(row.id))),
+      clubId
+    ),
+  };
+}
+
+export async function listCoachDirectory(rawFilters: {
+  q?: unknown;
+  search?: unknown;
+  status?: unknown;
+  program?: unknown;
+  group?: unknown;
+} = {}): Promise<
+  | ({ ok: true } & CoachDirectoryPayload)
   | { ok: false; message: string; canWrite: false }
 > {
   const access = await requireClubManager();
@@ -113,27 +355,9 @@ export async function listCoachContacts(search: unknown): Promise<
     };
   }
 
-  let query = admin
-    .from("coaches")
-    .select(DIRECTORY_COLUMNS)
-    .eq("club_id", access.clubId)
-    .order("last_name", { ascending: true })
-    .limit(200);
+  const loaded = await loadDirectoryRows(access.clubId);
 
-  const term = coachSearchTerm(search);
-  const filter = coachSearchOrFilter(term);
-
-  if (term.trim() && !filter) {
-    return { ok: true, coaches: [], canWrite };
-  }
-
-  if (filter) {
-    query = query.or(filter);
-  }
-
-  const { data, error } = await query;
-
-  if (error || !data) {
+  if (!loaded) {
     return {
       ok: false,
       message: "Could not load coaches.",
@@ -141,13 +365,39 @@ export async function listCoachContacts(search: unknown): Promise<
     };
   }
 
+  const requested = parseCoachDirectoryFilters(rawFilters);
+  const filters = sanitizeCoachDirectoryFilters(
+    requested,
+    loaded.programs,
+    loaded.groups
+  );
+  const coaches = filterCoachDirectory(loaded.coaches, filters);
+
   return {
     ok: true,
     canWrite,
-    coaches: coachesVisibleToClub(
-      (data as CoachRow[]).map(mapRow),
-      access.clubId
-    ),
+    coaches,
+    filters,
+    programs: loaded.programs,
+    groups: loaded.groups,
+    total: coaches.length,
+  };
+}
+
+export async function listCoachContacts(search: unknown): Promise<
+  | { ok: true; coaches: CoachDirectoryRow[]; canWrite: boolean }
+  | { ok: false; message: string; canWrite: false }
+> {
+  const directory = await listCoachDirectory({ q: search });
+
+  if (isFailure(directory)) {
+    return directory;
+  }
+
+  return {
+    ok: true,
+    coaches: directory.coaches,
+    canWrite: directory.canWrite,
   };
 }
 
@@ -178,34 +428,15 @@ export async function getCoachContact(
     };
   }
 
-  const admin = getMembersAdminClient();
+  const loaded = await loadDirectoryRows(access.clubId);
 
-  if (!admin) {
-    return {
-      ok: false,
-      message: coachMutationMessage("schema"),
-      canWrite: false,
-    };
-  }
-
-  const { data, error } = await admin
-    .from("coaches")
-    .select(DIRECTORY_COLUMNS)
-    .eq("id", id)
-    .eq("club_id", access.clubId)
-    .maybeSingle();
-
-  if (error) {
+  if (!loaded) {
     return { ok: false, message: "Could not load this coach.", canWrite: false };
   }
 
-  if (!data) {
-    return { ok: false, message: "Coach not found.", canWrite: false };
-  }
+  const coach = loaded.coaches.find((row) => row.id === id);
 
-  const coach = mapRow(data as CoachRow);
-
-  if (coach.clubId !== access.clubId) {
+  if (!coach || coach.clubId !== access.clubId) {
     return { ok: false, message: "Coach not found.", canWrite: false };
   }
 
@@ -231,6 +462,22 @@ async function rejectClosedWrites(): Promise<CoachActionResult | null> {
   return null;
 }
 
+async function clubCoachEmails(clubId: string) {
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("coaches")
+    .select("id, email, club_id")
+    .eq("club_id", clubId);
+
+  if (error || !data) {
+    return null;
+  }
+
+  return data
+    .filter((row) => row.club_id === clubId)
+    .map((row) => ({ id: row.id, email: row.email }));
+}
+
 export async function createCoachContact(
   input: CoachContactInput
 ): Promise<CoachActionResult> {
@@ -249,6 +496,16 @@ export async function createCoachContact(
 
   if (isFailure(parsed)) {
     return parsed;
+  }
+
+  const existing = await clubCoachEmails(access.clubId);
+
+  if (!existing) {
+    return { ok: false, message: "Could not save this coach." };
+  }
+
+  if (coachEmailTaken(parsed.contact.email, existing)) {
+    return { ok: false, message: COACH_DUPLICATE_EMAIL_MESSAGE };
   }
 
   const admin = getMembersAdminClient();
@@ -328,6 +585,16 @@ export async function updateCoachContact(
     return { ok: false, message: "Coach not found." };
   }
 
+  const emails = await clubCoachEmails(access.clubId);
+
+  if (!emails) {
+    return { ok: false, message: "Could not save this coach." };
+  }
+
+  if (coachEmailTaken(parsed.contact.email, emails, parsed.contact.coachId)) {
+    return { ok: false, message: COACH_DUPLICATE_EMAIL_MESSAGE };
+  }
+
   const row = coachUpdateRow(parsed.contact);
   const { data, error } = await admin
     .from("coaches")
@@ -352,3 +619,184 @@ export async function updateCoachContact(
   revalidatePath(`/dashboard/coaches/${parsed.contact.coachId}`);
   return { ok: true, message: "Coach saved." };
 }
+
+export async function setCoachContactActive(input: {
+  coachId: unknown;
+  active: unknown;
+}): Promise<CoachActionResult> {
+  const access = await requireClubManager();
+  const blocked = await rejectClosedWrites();
+
+  if (blocked) {
+    return blocked;
+  }
+
+  if (!access.clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const coachId = parseCoachId(input.coachId);
+  const active = parseCoachActive(input.active);
+
+  if (!coachId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (active == null) {
+    return { ok: false, message: "Active status is not valid." };
+  }
+
+  const admin = getMembersAdminClient();
+
+  if (!admin) {
+    return { ok: false, message: coachMutationMessage("schema") };
+  }
+
+  const { data: existing, error: existingError } = await admin
+    .from("coaches")
+    .select("id, club_id, profile_id, first_name, last_name")
+    .eq("id", coachId)
+    .eq("club_id", access.clubId)
+    .maybeSingle();
+
+  if (existingError) {
+    return { ok: false, message: "Could not update this coach." };
+  }
+
+  if (!existing || existing.club_id !== access.clubId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  const { data, error } = await admin
+    .from("coaches")
+    .update({ active })
+    .eq("id", coachId)
+    .eq("club_id", access.clubId)
+    .select("id, club_id, profile_id, active")
+    .maybeSingle();
+
+  if (error || !data) {
+    return { ok: false, message: "Could not update this coach." };
+  }
+
+  if (
+    data.club_id !== access.clubId ||
+    data.profile_id !== existing.profile_id ||
+    data.active !== active
+  ) {
+    return { ok: false, message: "Could not update this coach." };
+  }
+
+  revalidatePath("/dashboard/coaches");
+  revalidatePath(`/dashboard/coaches/${coachId}`);
+  return {
+    ok: true,
+    message: active ? "Coach activated." : "Coach deactivated.",
+    coachId,
+  };
+}
+
+async function loadClubName(clubId: string): Promise<string> {
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("club")
+    .select("name")
+    .eq("id", clubId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to load club.");
+  }
+
+  return data?.name?.trim() || "Club";
+}
+
+export async function listCoachesForExport(rawFilters: {
+  q?: unknown;
+  status?: unknown;
+  program?: unknown;
+  group?: unknown;
+} = {}): Promise<{
+  clubName: string;
+  search: string;
+  exportedOn: string;
+  rows: CoachesPrintRow[];
+}> {
+  const access = await requireClubManager();
+  const exportedOn = coachesExportDate();
+  const requested = parseCoachDirectoryFilters(rawFilters);
+
+  if (!access.clubId) {
+    return {
+      clubName: "Club",
+      search: coachesFilterLabel(requested, [], []),
+      exportedOn,
+      rows: [],
+    };
+  }
+
+  const schema = await probeCoachSchemaLive();
+
+  if (!schema.columnsReady) {
+    return {
+      clubName: await loadClubName(access.clubId),
+      search: coachesFilterLabel(requested, [], []),
+      exportedOn,
+      rows: [],
+    };
+  }
+
+  const loaded = await loadDirectoryRows(access.clubId);
+
+  if (!loaded) {
+    throw new Error("Unable to export coaches.");
+  }
+
+  const filters = sanitizeCoachDirectoryFilters(
+    requested,
+    loaded.programs,
+    loaded.groups
+  );
+  const coaches = filterCoachDirectory(loaded.coaches, filters);
+
+  return {
+    clubName: await loadClubName(access.clubId),
+    search: coachesFilterLabel(filters, loaded.programs, loaded.groups),
+    exportedOn,
+    rows: coaches.map((coach) => ({
+      name: coachExportName(coach.firstName, coach.lastName),
+      email: coach.email,
+      phone: coach.phone ?? "",
+      programs: coach.programsLabel,
+      groups: coach.groupsLabel,
+      status: coach.active ? "Active" : "Inactive",
+    })),
+  };
+}
+
+export async function exportCoachesWorkbook(
+  rawFilters: {
+    q?: unknown;
+    status?: unknown;
+    program?: unknown;
+    group?: unknown;
+  } = {},
+  columns?: readonly string[]
+): Promise<{
+  filename: string;
+  base64: string;
+}> {
+  await requireClubManager();
+  const selected = parseCoachesExportColumns(columns);
+  if (selected.length === 0) {
+    throw new Error("Select at least one column.");
+  }
+  const payload = await listCoachesForExport(rawFilters);
+  const bytes = await buildCoachesExportWorkbook(payload.rows, selected);
+  return {
+    filename: coachesExportFilename(payload.exportedOn),
+    base64: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+export { coachesDirectoryHref };

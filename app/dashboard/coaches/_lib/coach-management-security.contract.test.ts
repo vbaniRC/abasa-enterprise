@@ -23,11 +23,14 @@ const layout = source("app/dashboard/coaches/layout.tsx");
 pass("mutations check the gate before a write", () => {
   const createAt = actions.indexOf("export async function createCoachContact");
   const updateAt = actions.indexOf("export async function updateCoachContact");
+  const statusAt = actions.indexOf("export async function setCoachContactActive");
   assert.ok(createAt > 0);
   assert.ok(updateAt > createAt);
+  assert.ok(statusAt > updateAt);
   const createBody = actions.slice(createAt, updateAt);
-  const updateBody = actions.slice(updateAt);
-  for (const body of [createBody, updateBody]) {
+  const updateBody = actions.slice(updateAt, statusAt);
+  const statusBody = actions.slice(statusAt);
+  for (const body of [createBody, updateBody, statusBody]) {
     const gateAt = body.indexOf("rejectClosedWrites");
     const writeAt = Math.min(
       ...[".insert(", ".update("]
@@ -37,6 +40,8 @@ pass("mutations check the gate before a write", () => {
     assert.ok(gateAt >= 0);
     assert.ok(writeAt > gateAt);
   }
+  assert.doesNotMatch(statusBody, /profile_id:\s*|from\("profiles"\)|from\("training_session/);
+  assert.match(statusBody, /\.update\(\{ active \}\)/);
 });
 
 pass("writes use the session club and never client identity fields", () => {
@@ -68,17 +73,24 @@ pass("contact writes do not call coach auth routes", () => {
 });
 
 pass("schema probe does not treat the repository as production RLS", () => {
-  assert.match(schema, /policyCatalog: null/);
-  assert.doesNotMatch(schema, /from\("coaches"\)|pg_policies|schema\.sql/);
+  assert.match(schema, /coach_directory_rls_catalog/);
+  assert.match(schema, /policyCatalog/);
+  assert.doesNotMatch(schema, /from\("coaches"\)|schema\.sql/);
+  assert.match(schema, /return null/);
 });
 
 pass("directory is club scoped and omits payroll fields", () => {
-  assert.match(actions, /id, club_id, first_name, last_name, email, phone, active/);
+  assert.match(
+    actions,
+    /id, club_id, first_name, last_name, email, phone, active, profile_id/
+  );
   assert.doesNotMatch(actions, /\boib\b|\biban\b|cijena_po_satu/);
   assert.match(actions, /coachesVisibleToClub/);
+  assert.match(actions, /coachEmailTaken/);
   assert.match(layout, /ManagerOnlyGate/);
   assert.doesNotMatch(listPage, /SERVICE_ROLE|createClient/);
   assert.doesNotMatch(editPage, /\.update\(/);
+  assert.doesNotMatch(listPage, /\boib\b|\biban\b|cijena_po_satu/);
 });
 
 pass("existing auth and session files are not the contact writer", () => {

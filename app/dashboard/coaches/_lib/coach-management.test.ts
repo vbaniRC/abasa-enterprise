@@ -11,6 +11,8 @@ import {
   coachesVisibleToClub,
   coachUpdateKeys,
   coachUpdateRow,
+  coachEmailTaken,
+  COACH_DUPLICATE_EMAIL_MESSAGE,
   interpretCoachSchema,
   parseCoachContact,
   parseCoachEdit,
@@ -266,6 +268,11 @@ pass("cross-club coach access rejected", () => {
         email: "ana@example.com",
         phone: null,
         active: true,
+        linkedLogin: false,
+        programIds: [],
+        groupIds: [],
+        programsLabel: "No linked login",
+        groupsLabel: "No linked login",
       },
       {
         id: OTHER,
@@ -275,6 +282,11 @@ pass("cross-club coach access rejected", () => {
         email: "ivo@example.com",
         phone: null,
         active: true,
+        linkedLogin: false,
+        programIds: [],
+        groupIds: [],
+        programsLabel: "No linked login",
+        groupsLabel: "No linked login",
       },
     ],
     CLUB
@@ -362,6 +374,7 @@ pass("no auth user, profile, invitation, or email is created", () => {
     lastName: "Horvat",
     email: "ana@example.com",
     phone: null,
+    active: true,
   });
   assert.equal(row.profile_id, null);
 });
@@ -430,12 +443,48 @@ pass("production without verified RLS remains fail-closed", () => {
   if (!decision.ok) {
     assert.equal(decision.block, "rls");
   }
+  const verified = interpretCoachSchema({
+    openApiStatus: 200,
+    openApi,
+    anonStatus: 401,
+    policyCatalog: managerCatalog,
+  });
+  assert.equal(verified.rlsVerified, true);
+  const openCatalog = interpretCoachSchema({
+    openApiStatus: 200,
+    openApi,
+    anonStatus: 401,
+    policyCatalog: `${managerCatalog} true`,
+  });
+  assert.equal(openCatalog.rlsVerified, false);
   const probe = readFileSync(
     resolve("app/dashboard/coaches/_lib/coach-schema.ts"),
     "utf8"
   );
-  assert.match(probe, /policyCatalog: null/);
-  assert.doesNotMatch(probe, /pg_policies/);
+  assert.match(probe, /coach_directory_rls_catalog/);
+  assert.match(probe, /policyCatalog/);
+  assert.doesNotMatch(probe, /schema\.sql/);
+  assert.doesNotMatch(probe, /from\("coaches"\)/);
+});
+
+pass("invalid phone and duplicate email are rejected without merging", () => {
+  const badPhone = parseCoachContact(
+    {
+      firstName: "Ana",
+      lastName: "Horvat",
+      email: "ana@example.com",
+      phone: "abc",
+    },
+    CLUB
+  );
+  assert.equal(badPhone.ok, false);
+  assert.equal(
+    coachEmailTaken("Ana@Example.com", [
+      { id: COACH, email: "ana@example.com" },
+    ]),
+    true
+  );
+  assert.match(COACH_DUPLICATE_EMAIL_MESSAGE, /already exists/);
 });
 
 pass("prepared message is exact", () => {

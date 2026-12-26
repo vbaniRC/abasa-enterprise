@@ -38,12 +38,16 @@ pass("schedule page keeps its existing browser read", () => {
 pass("directory select omits payroll columns", () => {
   assert.match(
     actions,
-    /id, club_id, first_name, last_name, email, phone, active/
+    /id, club_id, first_name, last_name, email, phone, active, profile_id/
   );
   assert.doesNotMatch(actions, /\boib\b/);
   assert.doesNotMatch(actions, /\biban\b/);
+  assert.doesNotMatch(actions, /cijena_po_satu/);
   assert.doesNotMatch(listPage, /\boib\b/);
   assert.doesNotMatch(listPage, /\biban\b/);
+  assert.match(listPage, /Programs/);
+  assert.match(listPage, /Groups/);
+  assert.match(listPage, /Reset filters|CoachesDirectoryFilters/);
 });
 
 pass("query errors are not shown as an empty directory", () => {

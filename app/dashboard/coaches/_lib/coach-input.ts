@@ -8,6 +8,7 @@ export type CoachContactInput = {
   lastName: unknown;
   email: unknown;
   phone?: unknown;
+  active?: unknown;
   clientClubId?: unknown;
   profileId?: unknown;
 };
@@ -18,6 +19,7 @@ export type CoachContactDraft = {
   lastName: string;
   email: string;
   phone: string | null;
+  active: boolean;
 };
 
 export type CoachEditInput = CoachContactInput & {
@@ -38,6 +40,11 @@ export type CoachDirectoryRow = {
   email: string;
   phone: string | null;
   active: boolean;
+  linkedLogin: boolean;
+  programIds: string[];
+  groupIds: string[];
+  programsLabel: string;
+  groupsLabel: string;
 };
 
 const INSERT_KEYS = [
@@ -65,7 +72,17 @@ export function isFailure<T extends { ok: boolean }>(
 }
 
 function cleanText(value: unknown) {
-  return typeof value === "string" ? value.trim() : "";
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
+const PHONE_PATTERN = /^\+?[0-9][0-9\s()./-]*$/;
+
+function phoneDigitCount(value: string) {
+  return (value.match(/\d/g) ?? []).length;
+}
+
+export function normalizeCoachEmail(value: string) {
+  return value.trim().replace(/\s+/g, "").toLocaleLowerCase("en-US");
 }
 
 function rejectIdentityFields(input: {
@@ -110,7 +127,7 @@ function parseNameAndContact(
 
   const firstName = cleanText(input.firstName);
   const lastName = cleanText(input.lastName);
-  const email = cleanText(input.email);
+  const email = cleanText(input.email).replace(/\s+/g, "");
   const phone = cleanText(input.phone);
 
   if (!firstName) {
@@ -141,6 +158,22 @@ function parseNameAndContact(
     return { ok: false, message: "Phone is not valid." };
   }
 
+  if (
+    phone &&
+    (!PHONE_PATTERN.test(phone) || phoneDigitCount(phone) < 6)
+  ) {
+    return { ok: false, message: "Phone is not valid." };
+  }
+
+  const active =
+    input.active === undefined || input.active === null || input.active === ""
+      ? true
+      : parseCoachActive(input.active);
+
+  if (active == null) {
+    return { ok: false, message: "Active status is not valid." };
+  }
+
   return {
     ok: true,
     contact: {
@@ -149,6 +182,7 @@ function parseNameAndContact(
       lastName,
       email,
       phone: phone || null,
+      active,
     },
   };
 }
@@ -219,9 +253,24 @@ export function coachInsertRow(contact: CoachContactDraft) {
     last_name: contact.lastName,
     email: contact.email,
     phone: contact.phone,
-    active: true,
+    active: contact.active,
     profile_id: null,
   };
+}
+
+export const COACH_DUPLICATE_EMAIL_MESSAGE =
+  "A coach contact with this email already exists in this club.";
+
+export function coachEmailTaken(
+  email: string,
+  existing: Array<{ id: string; email: string }>,
+  excludeId?: string
+) {
+  const needle = normalizeCoachEmail(email);
+  return existing.some(
+    (row) =>
+      row.id !== excludeId && normalizeCoachEmail(row.email) === needle
+  );
 }
 
 export function coachUpdateRow(contact: CoachEditDraft) {
@@ -359,7 +408,8 @@ export function interpretCoachSchema(input: {
     catalog.includes("coaches_delete_managers_same_club") &&
     catalog.includes("can_manage_club") &&
     catalog.includes("current_profile_club_id") &&
-    !/using\s*\(\s*true\s*\)/i.test(catalog);
+    !/using\s*\(\s*true\s*\)/i.test(catalog) &&
+    !/(^|\s)true(\s|$)/i.test(catalog);
 
   return {
     columnsReady,
