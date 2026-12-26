@@ -64,6 +64,20 @@ expect_eq() {
   echo "PASS ${label}"
 }
 
+expect_fail() {
+  local label="$1"
+  local sql="$2"
+  local needle="$3"
+  local output
+  if output="$("${PSQL[@]}" -d "$DB_NAME" -c "$sql" 2>&1)"; then
+    fail "${label}: statement succeeded"
+  fi
+  if [[ "$output" != *"$needle"* ]]; then
+    fail "${label}: expected error containing ${needle}, got ${output}"
+  fi
+  echo "PASS ${label}"
+}
+
 expect_eq "writes default closed" "$(scalar "select writes_enabled::text from private.membership_payments_settings where id")" "false"
 expect_eq "schema ready" "$(scalar "select public.membership_payments_schema_ready()::text")" "true"
 expect_eq "legacy payments cascade unchanged" "$(scalar "select confdeltype from pg_constraint where conname = 'payments_member_id_fkey'")" "c"
@@ -355,6 +369,102 @@ select public.generate_membership_charges(
   '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
 );"
 expect_eq "repeated generation does not duplicate" "$(scalar "select count(*) from public.membership_charges where member_id = 2")" "1"
+expect_eq "matching existing period keeps requested dates" "$(scalar "select period_start::text || ':' || period_end::text || ':' || timezone from public.membership_billing_periods where club_id = '11111111-1111-1111-1111-111111111111' and period_key = '2027-01'")" "2027-01-01:2027-01-31:UTC"
+
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);"
+echo "PASS existing period with matching dates and timezone succeeds"
+
+PERIOD_MISMATCH_CHARGES_BEFORE="$("${PSQL[@]}" -d "$DB_NAME" -t -A -c "select count(*) from public.membership_charges")"
+expect_fail "existing period with different start date fails" "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-02',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" "Existing billing period start date does not match the requested start date."
+expect_fail "existing period with different end date fails" "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-30',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" "Existing billing period end date does not match the requested end date."
+expect_fail "existing period with different timezone fails" "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'Europe/Zagreb',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" "Existing billing period timezone does not match the requested timezone."
+expect_eq "period mismatch does not change stored period" "$(scalar "select period_start::text || ':' || period_end::text || ':' || timezone from public.membership_billing_periods where club_id = '11111111-1111-1111-1111-111111111111' and period_key = '2027-01'")" "2027-01-01:2027-01-31:UTC"
+expect_eq "period mismatch rolls back charges" "$(scalar "select count(*) from public.membership_charges")" "$PERIOD_MISMATCH_CHARGES_BEFORE"
+
+"${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+create unique index isolated_membership_charges_probe_name
+  on public.membership_charges (member_name)
+  where member_name = 'Unique Probe Member';
+
+insert into public.membership_charges (
+  club_id, billing_period_id, member_id, member_name, pricing_source, currency,
+  base_fee_minor, net_amount_minor, vat_treatment, vat_rate_bps, vat_amount_minor,
+  gross_amount_minor, tax_configuration_version, status, due_on
+) values (
+  '11111111-1111-1111-1111-111111111111',
+  '44444444-4444-4444-4444-444444444444',
+  99,
+  'Unique Probe Member',
+  'highest_group_fee',
+  'EUR',
+  4000,
+  4000,
+  'VAT_NOT_APPLICABLE',
+  0,
+  0,
+  4000,
+  1,
+  'OPEN',
+  '2026-12-15'
+);
+SQL
+
+UNRELATED_UNIQUE_CHARGES_BEFORE="$("${PSQL[@]}" -d "$DB_NAME" -t -A -c "select count(*) from public.membership_charges")"
+UNRELATED_UNIQUE_PERIODS_BEFORE="$("${PSQL[@]}" -d "$DB_NAME" -t -A -c "select count(*) from public.membership_billing_periods")"
+expect_fail "unrelated unique violation is not swallowed" "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-04',
+  '2027-04-01',
+  '2027-04-30',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Unique Probe Member\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" "isolated_membership_charges_probe_name"
+expect_eq "unrelated unique violation rolls back charges" "$(scalar "select count(*) from public.membership_charges")" "$UNRELATED_UNIQUE_CHARGES_BEFORE"
+expect_eq "unrelated unique violation rolls back period" "$(scalar "select count(*) from public.membership_billing_periods")" "$UNRELATED_UNIQUE_PERIODS_BEFORE"
+"${PSQL[@]}" -d "$DB_NAME" -c "drop index if exists public.isolated_membership_charges_probe_name;"
 
 "${PSQL[@]}" -d "$DB_NAME" -c "
 select public.record_membership_payment(
