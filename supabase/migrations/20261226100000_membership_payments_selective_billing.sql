@@ -25,6 +25,11 @@ set search_path = ''
 as $$
 declare
   v_period_id uuid;
+  v_period_start date;
+  v_period_end date;
+  v_period_timezone text;
+  v_requested_timezone text;
+  v_constraint_name text;
   v_charge jsonb;
   v_member_id bigint;
   v_inserted integer := 0;
@@ -49,15 +54,17 @@ begin
     raise exception 'No billable members are available for this period.';
   end if;
 
+  v_requested_timezone := coalesce(nullif(p_timezone, ''), 'UTC');
+
   insert into public.membership_billing_periods (
     club_id, frequency, period_key, period_start, period_end, timezone
   ) values (
-    p_club_id, p_frequency, p_period_key, p_period_start, p_period_end, coalesce(nullif(p_timezone, ''), 'UTC')
+    p_club_id, p_frequency, p_period_key, p_period_start, p_period_end, v_requested_timezone
   )
   on conflict (club_id, frequency, period_key) do nothing;
 
-  select id
-    into v_period_id
+  select id, period_start, period_end, timezone
+    into v_period_id, v_period_start, v_period_end, v_period_timezone
     from public.membership_billing_periods
     where club_id = p_club_id
       and frequency = p_frequency
@@ -66,6 +73,15 @@ begin
 
   if v_period_id is null then
     raise exception 'Unable to create the billing period.';
+  end if;
+  if v_period_start is distinct from p_period_start then
+    raise exception 'Existing billing period start date does not match the requested start date.';
+  end if;
+  if v_period_end is distinct from p_period_end then
+    raise exception 'Existing billing period end date does not match the requested end date.';
+  end if;
+  if v_period_timezone is distinct from v_requested_timezone then
+    raise exception 'Existing billing period timezone does not match the requested timezone.';
   end if;
 
   for v_charge in
@@ -148,6 +164,10 @@ begin
       v_inserted := v_inserted + 1;
     exception
       when unique_violation then
+        get stacked diagnostics v_constraint_name = constraint_name;
+        if v_constraint_name is distinct from 'idx_membership_charges_period_member' then
+          raise;
+        end if;
         v_skipped := v_skipped + 1;
     end;
   end loop;
