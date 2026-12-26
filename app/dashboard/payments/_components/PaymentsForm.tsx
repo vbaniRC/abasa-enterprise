@@ -50,6 +50,9 @@ export function PaymentsForm({
       ref={formRef}
       className={grid ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}
       onSubmit={async (event) => {
+        if (event.defaultPrevented) {
+          return;
+        }
         event.preventDefault();
         const formData = new FormData(event.currentTarget);
         if (confirmMessage && !confirmedRef.current) {

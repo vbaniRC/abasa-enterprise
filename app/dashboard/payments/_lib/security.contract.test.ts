@@ -82,6 +82,10 @@ describe("membership payments security contract", () => {
     assert.match(data, /Member not found in this club/);
     assert.match(data, /Group not found in this club/);
     assert.match(
+      read("app/dashboard/payments/_components/PaymentsForm.tsx"),
+      /if \(event\.defaultPrevented\)/
+    );
+    assert.match(
       read("supabase/migrations/20261224150000_members_safe_reset_v1.sql"),
       /payments/
     );
