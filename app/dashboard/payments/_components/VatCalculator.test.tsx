@@ -73,7 +73,7 @@ describe("VAT calculator UI", () => {
   let root: Root | null = null;
   let container: HTMLDivElement | null = null;
 
-  async function renderCalculator(locale = "en") {
+  async function renderCalculator(locale = "en", currency = "EUR") {
     if (root) {
       await act(async () => {
         root?.unmount();
@@ -87,7 +87,7 @@ describe("VAT calculator UI", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () => {
-      root?.render(createElement(VatCalculator, { currency: "EUR", locale }));
+      root?.render(createElement(VatCalculator, { currency, locale }));
     });
   }
 
@@ -168,5 +168,24 @@ describe("VAT calculator UI", () => {
     });
     assert.match(document.body.textContent ?? "", /Članarina ne može biti negativna/);
     assert.equal(fee.getAttribute("aria-invalid"), "true");
+  });
+
+  it("opens and resets a zero-decimal currency with a valid example fee", async () => {
+    await renderCalculator("en", "JPY");
+    const fee = document.querySelector("input") as HTMLInputElement;
+    assert.equal(fee.value, "100");
+    assert.doesNotMatch(document.body.textContent ?? "", /Enter a valid membership fee/);
+    assert.match(document.body.textContent ?? "", /¥125/);
+
+    await act(async () => {
+      setNativeValue(fee, "50");
+    });
+    const reset = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent === "Reset example"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      reset.click();
+    });
+    assert.equal((document.querySelector("input") as HTMLInputElement).value, "100");
   });
 });

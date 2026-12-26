@@ -1,5 +1,7 @@
 import {
   assertCurrencyCode,
+  currencyMinorScale,
+  minorToDecimalString,
   parseDecimalToMinor,
   parsePercentToBps,
 } from "@/app/dashboard/payments/_lib/money";
@@ -20,6 +22,16 @@ export const VAT_CALCULATOR_DEFAULTS = {
   discountKind: "none" as const,
   discountValue: "",
 };
+
+export function defaultVatCalculatorFee(currency: string): string {
+  try {
+    const code = assertCurrencyCode(currency);
+    const scale = currencyMinorScale(code);
+    return minorToDecimalString(100 * 10 ** scale, code);
+  } catch {
+    return VAT_CALCULATOR_DEFAULTS.fee;
+  }
+}
 
 export const VAT_CALCULATOR_DISCOUNT_KINDS = [
   "none",

@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { buildBillingPreview } from "./billing";
 import { vatCalculatorMessages } from "./vat-calculator-i18n";
 import {
+  defaultVatCalculatorFee,
   simulateVatCalculator,
   VAT_CALCULATOR_DEFAULTS,
   type VatCalculatorInput,
@@ -99,6 +100,27 @@ function billingPreview(options: {
 }
 
 describe("VAT calculator simulation", () => {
+  it("uses a currency-scale example fee for zero-decimal currencies", () => {
+    assert.equal(defaultVatCalculatorFee("EUR"), "100.00");
+    assert.equal(defaultVatCalculatorFee("JPY"), "100");
+    assert.equal(defaultVatCalculatorFee("KWD"), "100.000");
+
+    const jpy = simulateVatCalculator(
+      input({ fee: defaultVatCalculatorFee("JPY"), currency: "JPY" })
+    );
+    assert.equal(jpy.ok, true);
+    if (!jpy.ok) return;
+    assert.equal(jpy.enteredFeeMinor, 100);
+    assert.equal(jpy.selected.netMinor, 100);
+    assert.equal(jpy.selected.vatMinor, 25);
+    assert.equal(jpy.selected.grossMinor, 125);
+
+    assert.deepEqual(
+      simulateVatCalculator(input({ fee: "100.00", currency: "JPY" })),
+      { ok: false, errors: ["invalid_fee"] }
+    );
+  });
+
   it("calculates exclusive 25% VAT from a €100 fee", () => {
     const result = simulateVatCalculator(input({ priceIncludesVat: false }));
     assert.equal(result.ok, true);

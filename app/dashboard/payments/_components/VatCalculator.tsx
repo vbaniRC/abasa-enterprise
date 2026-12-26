@@ -7,6 +7,7 @@ import { FinancialIndicator } from "@/app/dashboard/payments/_components/payment
 import { bpsToPercentString, formatMoney } from "@/app/dashboard/payments/_lib/money";
 import { vatCalculatorMessages } from "@/app/dashboard/payments/_lib/vat-calculator-i18n";
 import {
+  defaultVatCalculatorFee,
   simulateVatCalculator,
   VAT_CALCULATOR_DEFAULTS,
   type VatCalculatorDiscountKind,
@@ -22,9 +23,9 @@ type CalculatorState = {
   discountValue: string;
 };
 
-function defaultState(): CalculatorState {
+function defaultState(currency: string): CalculatorState {
   return {
-    fee: VAT_CALCULATOR_DEFAULTS.fee,
+    fee: defaultVatCalculatorFee(currency),
     treatment: VAT_CALCULATOR_DEFAULTS.treatment,
     rate: VAT_CALCULATOR_DEFAULTS.rate,
     priceIncludesVat: VAT_CALCULATOR_DEFAULTS.priceIncludesVat,
@@ -50,7 +51,7 @@ export function VatCalculator({
     discountValue: useId(),
     results: useId(),
   };
-  const [state, setState] = useState<CalculatorState>(defaultState);
+  const [state, setState] = useState<CalculatorState>(() => defaultState(currency));
   const result = useMemo(
     () =>
       simulateVatCalculator({
@@ -242,7 +243,7 @@ export function VatCalculator({
         <button
           type="button"
           className={`${ui.btnSecondary} w-full sm:w-auto`}
-          onClick={() => setState(defaultState())}
+          onClick={() => setState(defaultState(currency))}
         >
           {messages.resetExample}
         </button>
