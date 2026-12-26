@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import type { PaymentsActionResult } from "@/app/dashboard/payments/_lib/actions";
@@ -28,8 +28,14 @@ export function PaymentsForm({
   const [pending, setPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const confirmedRef = useRef(false);
   const grid = layout === "grid";
+
+  useEffect(() => {
+    if (!confirmOpen) return;
+    confirmButtonRef.current?.focus();
+  }, [confirmOpen]);
 
   async function submit(formData: FormData) {
     setPending(true);
@@ -43,7 +49,9 @@ export function PaymentsForm({
     <form
       ref={formRef}
       className={grid ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}
-      action={async (formData) => {
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
         if (confirmMessage && !confirmedRef.current) {
           setConfirmOpen(true);
           return;
@@ -74,18 +82,20 @@ export function PaymentsForm({
         ) : null}
       </div>
       {confirmOpen && confirmMessage ? (
-        <div
-          className={`rounded-2xl border border-panel bg-surface-overlay p-4 shadow-panel ${grid ? "sm:col-span-2" : ""}`}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="payments-confirm-title"
-        >
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+          <div
+            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-4 shadow-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payments-confirm-title"
+          >
           <p id="payments-confirm-title" className="text-sm font-semibold text-heading">
             Confirm charge generation
           </p>
           <p className="mt-2 text-sm leading-6 text-content">{confirmMessage}</p>
           <div className="mt-4 flex flex-wrap gap-3">
             <button
+              ref={confirmButtonRef}
               type="button"
               className={`${ui.btnPrimary} w-full sm:w-auto`}
               disabled={pending}
@@ -107,6 +117,7 @@ export function PaymentsForm({
             >
               Cancel
             </button>
+          </div>
           </div>
         </div>
       ) : null}
