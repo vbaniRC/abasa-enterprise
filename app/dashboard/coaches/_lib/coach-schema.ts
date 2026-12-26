@@ -8,10 +8,13 @@ import {
 
 export type { CoachSchemaInterpretation };
 
+export const COACH_DIRECTORY_RLS_CATALOG_RPC = "coach_directory_rls_catalog";
+
 /**
- * Fresh column and grant probe. Never cached.
- * Policy text is not read here. rlsVerified stays false until a separately
- * approved catalog check supplies it. No coach rows are selected.
+ * Fresh column, grant, and policy-catalog probe. Never cached.
+ * Policy text comes only from the live read-only catalog RPC. The repository
+ * schema is never treated as production. A missing RPC keeps rlsVerified
+ * false. No coach rows are selected.
  */
 export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation> {
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
@@ -33,7 +36,7 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
     Authorization: `Bearer ${anonKey}`,
   };
 
-  const [openApi, anon] = await Promise.all([
+  const [openApi, anon, catalog] = await Promise.all([
     fetch(`${baseUrl}/rest/v1/`, {
       headers: {
         apikey: serviceKey,
@@ -46,11 +49,22 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
       headers,
       cache: "no-store",
     }).catch(() => null),
+    fetch(`${baseUrl}/rest/v1/rpc/${COACH_DIRECTORY_RLS_CATALOG_RPC}`, {
+      method: "POST",
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+      cache: "no-store",
+    }).catch(() => null),
   ]);
 
   const openApiStatus = openApi?.status ?? 0;
   const openApiBody = openApi?.ok ? await openApi.json().catch(() => null) : null;
   const anonStatus = anon?.status ?? null;
+  const policyCatalog = await readPolicyCatalog(catalog);
 
   if (anon && !anon.bodyUsed) {
     await anon.text().catch(() => undefined);
@@ -60,6 +74,27 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
     openApiStatus,
     openApi: openApiBody,
     anonStatus,
-    policyCatalog: null,
+    policyCatalog,
   });
+}
+
+async function readPolicyCatalog(
+  response: Response | null
+): Promise<string | null> {
+  if (!response) {
+    return null;
+  }
+
+  if (!response.ok) {
+    await response.text().catch(() => undefined);
+    return null;
+  }
+
+  const body = await response.json().catch(() => null);
+
+  if (typeof body === "string" && body.trim()) {
+    return body;
+  }
+
+  return null;
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 import { CoachContactForm } from "@/app/dashboard/coaches/_components/CoachContactForm";
+import { CoachRowActions } from "@/app/dashboard/coaches/_components/CoachRowActions";
 import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
@@ -36,11 +37,23 @@ export default async function CoachDetailPage({ params }: PageProps) {
         </ModuleCard>
       ) : (
         <ModuleCard title="Edit coach">
+          <p className="mb-4 text-sm text-content-muted">
+            Programs: {result.coach.programsLabel}. Groups: {result.coach.groupsLabel}.
+          </p>
           <CoachContactForm
             mode="edit"
             canWrite={result.canWrite}
             coach={result.coach}
           />
+          <div className="mt-6">
+            <CoachRowActions
+              coachId={result.coach.id}
+              coachName={`${result.coach.firstName} ${result.coach.lastName}`.trim()}
+              active={result.coach.active}
+              canWrite={result.canWrite}
+              showView={false}
+            />
+          </div>
         </ModuleCard>
       )}
     </ModuleShell>

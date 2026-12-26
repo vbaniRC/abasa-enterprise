@@ -38,18 +38,53 @@ pass("schedule page keeps its existing browser read", () => {
 pass("directory select omits payroll columns", () => {
   assert.match(
     actions,
-    /id, club_id, first_name, last_name, email, phone, active/
+    /id, club_id, first_name, last_name, email, phone, active, profile_id/
   );
   assert.doesNotMatch(actions, /\boib\b/);
   assert.doesNotMatch(actions, /\biban\b/);
+  assert.doesNotMatch(actions, /cijena_po_satu/);
   assert.doesNotMatch(listPage, /\boib\b/);
   assert.doesNotMatch(listPage, /\biban\b/);
+  assert.match(listPage, /Programs/);
+  assert.match(listPage, /Groups/);
+  assert.match(listPage, /Reset filters|CoachesDirectoryFilters/);
 });
 
 pass("query errors are not shown as an empty directory", () => {
   assert.match(actions, /Could not load coaches/);
   assert.match(listPage, /isFailure\(directory\)/);
   assert.match(listPage, /No coaches in this club/);
+});
+
+pass("directory reads page past the PostgREST row cap", () => {
+  assert.match(actions, /async function loadPagedRows/);
+  assert.match(actions, /\.range\(from, to\)/);
+  for (const table of [
+    'from("programs")',
+    'from("groups")',
+    'from("coaches")',
+    'from("schedule")',
+    'from("training_session_coaches")',
+    'from("training_sessions")',
+  ]) {
+    assert.match(actions, new RegExp(table.replace(/[()]/g, "\\$&")));
+  }
+  assert.equal((actions.match(/loadPagedRows/g) ?? []).length >= 7, true);
+});
+
+pass("session assignments join club sessions without a giant id filter", () => {
+  assert.doesNotMatch(actions, /\.in\("id", sessionIds\)/);
+  assert.match(actions, /from\("training_sessions"\)/);
+  assert.match(actions, /\.eq\("status", "scheduled"\)/);
+  assert.match(actions, /\.gte\("session_date", today\)/);
+  assert.match(actions, /todaysTrainingDateIso/);
+});
+
+pass("only active schedules and current sessions count as assignments", () => {
+  assert.match(actions, /\.eq\("active", true\)/);
+  assert.match(actions, /row\.active/);
+  assert.match(actions, /session\.status === "scheduled"/);
+  assert.match(actions, /session\.session_date >= today/);
 });
 
 pass("manager route gate remains on coaches segment", () => {

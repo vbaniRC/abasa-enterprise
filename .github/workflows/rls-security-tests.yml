@@ -114,6 +114,9 @@ jobs:
           npx --yes tsx app/dashboard/coaches/_lib/coach-management.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-management-security.contract.test.ts
           npx --yes tsx app/dashboard/coaches/coaches-list-client.test.ts
+          npx --yes tsx --test app/dashboard/coaches/_lib/coach-directory.test.ts
+          npx --yes tsx --test app/dashboard/coaches/_lib/coaches-export.test.ts
+          npx --yes tsx --test app/dashboard/coaches/_lib/coaches-actions-menu.test.ts
 
       - name: Quarantine repo migrations for controlled baseline
         run: |
