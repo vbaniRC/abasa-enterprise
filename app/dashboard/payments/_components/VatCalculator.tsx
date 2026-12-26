@@ -51,7 +51,12 @@ export function VatCalculator({
     discountValue: useId(),
     results: useId(),
   };
+  const [trackedCurrency, setTrackedCurrency] = useState(currency);
   const [state, setState] = useState<CalculatorState>(() => defaultState(currency));
+  if (currency !== trackedCurrency) {
+    setTrackedCurrency(currency);
+    setState(defaultState(currency));
+  }
   const result = useMemo(
     () =>
       simulateVatCalculator({

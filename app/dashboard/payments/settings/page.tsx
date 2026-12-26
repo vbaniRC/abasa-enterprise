@@ -191,7 +191,11 @@ export default async function PaymentsSettingsPage() {
               title={calculatorMessages.title}
               description={calculatorMessages.subtitle}
             >
-              <VatCalculator currency={context.currency} locale={context.locale} />
+              <VatCalculator
+                key={context.currency}
+                currency={context.currency}
+                locale={context.locale}
+              />
             </ModuleCard>
           ) : null}
         </>

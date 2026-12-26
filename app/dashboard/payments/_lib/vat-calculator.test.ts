@@ -319,7 +319,7 @@ describe("VAT calculator isolation contract", () => {
     assert.match(calculator, /data-vat-calculator="simulation"/);
     assert.doesNotMatch(calculator, /type="submit"/);
     assert.doesNotMatch(calculator, /Save VAT configuration/);
-    assert.match(settings, /<VatCalculator /);
+    assert.match(settings, /<VatCalculator/);
     assert.match(settings, /Confirmed VAT configuration/);
     const vatFormIndex = settings.indexOf("Save VAT configuration");
     const calculatorIndex = settings.indexOf("<VatCalculator");

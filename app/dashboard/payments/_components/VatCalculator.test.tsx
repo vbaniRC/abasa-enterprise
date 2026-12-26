@@ -91,6 +91,15 @@ describe("VAT calculator UI", () => {
     });
   }
 
+  async function rerenderCalculator(locale = "en", currency = "EUR") {
+    const { VatCalculator } = await import(
+      "@/app/dashboard/payments/_components/VatCalculator"
+    );
+    await act(async () => {
+      root?.render(createElement(VatCalculator, { currency, locale }));
+    });
+  }
+
   after(async () => {
     if (root) {
       await act(async () => {
@@ -187,5 +196,14 @@ describe("VAT calculator UI", () => {
       reset.click();
     });
     assert.equal((document.querySelector("input") as HTMLInputElement).value, "100");
+  });
+
+  it("resets the example fee when the club currency scale changes", async () => {
+    await renderCalculator("en", "EUR");
+    assert.equal((document.querySelector("input") as HTMLInputElement).value, "100.00");
+    await rerenderCalculator("en", "JPY");
+    assert.equal((document.querySelector("input") as HTMLInputElement).value, "100");
+    assert.doesNotMatch(document.body.textContent ?? "", /Enter a valid membership fee/);
+    assert.match(document.body.textContent ?? "", /¥125/);
   });
 });
