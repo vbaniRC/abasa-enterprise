@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { todaysTrainingDateIso } from "@/app/dashboard/_lib/todays-training-date";
 import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import {
   coachesDirectoryHref,
@@ -50,6 +51,32 @@ import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema"
 const DIRECTORY_COLUMNS =
   "id, club_id, first_name, last_name, email, phone, active, profile_id";
 const PAGE_SIZE = 200;
+
+async function loadPagedRows<T>(
+  run: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[] | null> {
+  const rows: T[] = [];
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await run(from, from + PAGE_SIZE - 1);
+
+    if (error) {
+      return null;
+    }
+
+    const page = data ?? [];
+    rows.push(...page);
+
+    if (page.length < PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return rows;
+}
 
 export type CoachActionResult =
   | { ok: true; message: string; coachId?: string }
@@ -134,17 +161,21 @@ async function loadClubPrograms(
   clubId: string
 ): Promise<CoachFilterOption[] | null> {
   const admin = getMembersAdminClient();
-  const { data, error } = await admin
-    .from("programs")
-    .select("id, name")
-    .eq("club_id", clubId)
-    .order("name", { ascending: true });
+  const data = await loadPagedRows<{ id: string; name: string }>((from, to) =>
+    admin
+      .from("programs")
+      .select("id, name")
+      .eq("club_id", clubId)
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (error) {
+  if (!data) {
     return null;
   }
 
-  return (data ?? []).map((program) => ({
+  return data.map((program) => ({
     id: program.id,
     name: program.name,
   }));
@@ -154,17 +185,25 @@ async function loadClubGroups(
   clubId: string
 ): Promise<CoachGroupFilterOption[] | null> {
   const admin = getMembersAdminClient();
-  const { data, error } = await admin
-    .from("groups")
-    .select("id, name, program_id")
-    .eq("club_id", clubId)
-    .order("name", { ascending: true });
+  const data = await loadPagedRows<{
+    id: string;
+    name: string;
+    program_id: string;
+  }>((from, to) =>
+    admin
+      .from("groups")
+      .select("id, name, program_id")
+      .eq("club_id", clubId)
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (error) {
+  if (!data) {
     return null;
   }
 
-  return (data ?? []).map((group) => ({
+  return data.map((group) => ({
     id: group.id,
     name: group.name,
     programId: group.program_id,
@@ -173,30 +212,19 @@ async function loadClubGroups(
 
 async function loadAllClubCoaches(clubId: string): Promise<CoachRow[] | null> {
   const admin = getMembersAdminClient();
-  const rows: CoachRow[] = [];
-  let from = 0;
-
-  while (true) {
-    const { data, error } = await admin
+  const rows = await loadPagedRows<CoachRow>((from, to) =>
+    admin
       .from("coaches")
       .select(DIRECTORY_COLUMNS)
       .eq("club_id", clubId)
       .order("last_name", { ascending: true })
       .order("first_name", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
+      .range(from, to)
+  );
 
-    if (error || !data) {
-      return null;
-    }
-
-    rows.push(...(data as CoachRow[]));
-
-    if (data.length < PAGE_SIZE) {
-      break;
-    }
-
-    from += PAGE_SIZE;
+  if (!rows) {
+    return null;
   }
 
   return rows.filter((row) => row.club_id === clubId);
@@ -204,18 +232,28 @@ async function loadAllClubCoaches(clubId: string): Promise<CoachRow[] | null> {
 
 async function loadScheduleAssignments(clubId: string) {
   const admin = getMembersAdminClient();
-  const { data, error } = await admin
-    .from("schedule")
-    .select("coach_id, group_id, club_id")
-    .eq("club_id", clubId)
-    .not("coach_id", "is", null);
+  const data = await loadPagedRows<{
+    coach_id: string | null;
+    group_id: string;
+    club_id: string;
+    active: boolean;
+  }>((from, to) =>
+    admin
+      .from("schedule")
+      .select("coach_id, group_id, club_id, active")
+      .eq("club_id", clubId)
+      .eq("active", true)
+      .not("coach_id", "is", null)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (error) {
+  if (!data) {
     return null;
   }
 
-  return (data ?? [])
-    .filter((row) => row.club_id === clubId && row.coach_id)
+  return data
+    .filter((row) => row.club_id === clubId && row.coach_id && row.active)
     .map((row) => ({
       coachId: row.coach_id as string,
       groupId: row.group_id,
@@ -224,42 +262,59 @@ async function loadScheduleAssignments(clubId: string) {
 
 async function loadSessionAssignments(clubId: string) {
   const admin = getMembersAdminClient();
-  const { data: assignments, error } = await admin
-    .from("training_session_coaches")
-    .select("profile_id, session_id, club_id, revoked_at")
-    .eq("club_id", clubId)
-    .is("revoked_at", null);
+  const today = todaysTrainingDateIso();
+  const [assignments, sessions] = await Promise.all([
+    loadPagedRows<{
+      profile_id: string | null;
+      session_id: string;
+      club_id: string;
+      revoked_at: string | null;
+    }>((from, to) =>
+      admin
+        .from("training_session_coaches")
+        .select("profile_id, session_id, club_id, revoked_at")
+        .eq("club_id", clubId)
+        .is("revoked_at", null)
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    loadPagedRows<{
+      id: string;
+      group_id: string;
+      club_id: string;
+      status: string;
+      session_date: string;
+    }>((from, to) =>
+      admin
+        .from("training_sessions")
+        .select("id, group_id, club_id, status, session_date")
+        .eq("club_id", clubId)
+        .eq("status", "scheduled")
+        .gte("session_date", today)
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+  ]);
 
-  if (error) {
-    return null;
-  }
-
-  const active = (assignments ?? []).filter(
-    (row) => row.club_id === clubId && row.profile_id && row.revoked_at == null
-  );
-  const sessionIds = Array.from(new Set(active.map((row) => row.session_id)));
-
-  if (sessionIds.length === 0) {
-    return [];
-  }
-
-  const { data: sessions, error: sessionError } = await admin
-    .from("training_sessions")
-    .select("id, group_id, club_id")
-    .eq("club_id", clubId)
-    .in("id", sessionIds);
-
-  if (sessionError) {
+  if (!assignments || !sessions) {
     return null;
   }
 
   const groupBySession = new Map(
-    (sessions ?? [])
-      .filter((session) => session.club_id === clubId)
+    sessions
+      .filter(
+        (session) =>
+          session.club_id === clubId &&
+          session.status === "scheduled" &&
+          session.session_date >= today
+      )
       .map((session) => [session.id, session.group_id])
   );
 
-  return active
+  return assignments
+    .filter(
+      (row) => row.club_id === clubId && row.profile_id && row.revoked_at == null
+    )
     .map((row) => {
       const groupId = groupBySession.get(row.session_id);
       if (!groupId || !row.profile_id) {
@@ -464,12 +519,20 @@ async function rejectClosedWrites(): Promise<CoachActionResult | null> {
 
 async function clubCoachEmails(clubId: string) {
   const admin = getMembersAdminClient();
-  const { data, error } = await admin
-    .from("coaches")
-    .select("id, email, club_id")
-    .eq("club_id", clubId);
+  const data = await loadPagedRows<{
+    id: string;
+    email: string;
+    club_id: string;
+  }>((from, to) =>
+    admin
+      .from("coaches")
+      .select("id, email, club_id")
+      .eq("club_id", clubId)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (error || !data) {
+  if (!data) {
     return null;
   }
 
@@ -738,12 +801,7 @@ export async function listCoachesForExport(rawFilters: {
   const schema = await probeCoachSchemaLive();
 
   if (!schema.columnsReady) {
-    return {
-      clubName: await loadClubName(access.clubId),
-      search: coachesFilterLabel(requested, [], []),
-      exportedOn,
-      rows: [],
-    };
+    throw new Error("Unable to export coaches.");
   }
 
   const loaded = await loadDirectoryRows(access.clubId);

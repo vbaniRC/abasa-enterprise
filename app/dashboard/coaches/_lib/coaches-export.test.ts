@@ -81,3 +81,21 @@ test("unknown export columns are ignored", () => {
   assert.deepEqual(parseCoachesPrintColumns("name,oib,email"), ["name", "email"]);
   assert.deepEqual(parseCoachesExportColumns(["iban", "status"]), ["status"]);
 });
+
+test("export fails closed when the coach schema probe is not ready", () => {
+  const actions = readFileSync(
+    "app/dashboard/coaches/_lib/coach-management-actions.ts",
+    "utf8"
+  );
+  const printPage = readFileSync("app/dashboard/coaches/print/page.tsx", "utf8");
+  const exportAt = actions.indexOf("export async function listCoachesForExport");
+  const exportBody = actions.slice(
+    exportAt,
+    actions.indexOf("export async function exportCoachesWorkbook")
+  );
+  assert.match(
+    exportBody,
+    /if \(!schema\.columnsReady\) \{\s*throw new Error\("Unable to export coaches\."\);/
+  );
+  assert.match(printPage, /Coaches could not be exported/);
+});

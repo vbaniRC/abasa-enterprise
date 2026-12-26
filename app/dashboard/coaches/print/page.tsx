@@ -31,12 +31,25 @@ export default async function CoachesPrintPage({ searchParams }: PageProps) {
 
   const messages = coachesExportMessages();
   const columns = parseCoachesPrintColumns(paramValue(searchParams?.columns));
-  const payload = await listCoachesForExport({
-    q: paramValue(searchParams?.q),
-    status: paramValue(searchParams?.status),
-    program: paramValue(searchParams?.program),
-    group: paramValue(searchParams?.group),
-  });
+  let payload: Awaited<ReturnType<typeof listCoachesForExport>>;
+
+  try {
+    payload = await listCoachesForExport({
+      q: paramValue(searchParams?.q),
+      status: paramValue(searchParams?.status),
+      program: paramValue(searchParams?.program),
+      group: paramValue(searchParams?.group),
+    });
+  } catch {
+    return (
+      <main className="mx-auto max-w-5xl bg-white px-6 py-8 text-neutral-900">
+        <p>Coaches could not be exported.</p>
+        <Link href="/dashboard/coaches" className="text-sm font-semibold text-neutral-700">
+          {messages.backToCoaches}
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <main className="coaches-print mx-auto max-w-5xl bg-white px-6 py-8 text-neutral-900">

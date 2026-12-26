@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -27,9 +28,14 @@ export function CoachesDirectoryFilters({
   groups: CoachGroupFilterOption[];
 }) {
   const router = useRouter();
+  const [search, setSearch] = useState(filters.search);
   const visibleGroups = filters.program
     ? groups.filter((group) => group.programId === filters.program)
     : groups;
+
+  useEffect(() => {
+    setSearch(filters.search);
+  }, [filters.search]);
 
   function go(next: CoachDirectoryFilters) {
     router.push(coachesDirectoryHref(next));
@@ -42,10 +48,9 @@ export function CoachesDirectoryFilters({
         className="grid gap-3 lg:grid-cols-[1fr_auto] lg:items-end"
         onSubmit={(event) => {
           event.preventDefault();
-          const form = new FormData(event.currentTarget);
           go({
             ...filters,
-            search: String(form.get("q") ?? "").trim(),
+            search: search.trim(),
           });
         }}
       >
@@ -56,7 +61,8 @@ export function CoachesDirectoryFilters({
           <input
             id="coach-directory-search"
             name="q"
-            defaultValue={filters.search}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
             className={ui.input}
             autoComplete="off"
           />

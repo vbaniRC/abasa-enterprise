@@ -41,6 +41,17 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.doesNotMatch(row, /deleteCoach|hard delete/i);
 });
 
+test("reset filters clears the controlled search field", () => {
+  const filters = readFileSync(
+    "app/dashboard/coaches/_components/CoachesDirectoryFilters.tsx",
+    "utf8"
+  );
+  assert.match(filters, /value=\{search\}/);
+  assert.match(filters, /setSearch\(filters\.search\)/);
+  assert.doesNotMatch(filters, /defaultValue=\{filters\.search\}/);
+  assert.match(filters, /Reset filters/);
+});
+
 test("members and parents action menus stay in place", () => {
   const members = readFileSync(
     "app/dashboard/members/_components/MembersDirectoryActions.tsx",
