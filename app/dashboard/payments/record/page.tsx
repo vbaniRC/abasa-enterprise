@@ -2,21 +2,16 @@ import {
   ModuleAlert,
   ModuleCard,
   ModuleShell,
-  ui,
 } from "@/app/dashboard/_components/ModuleShell";
-import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
-import {
-  PaymentsEmptyState,
-  PaymentsFieldSpan,
-} from "@/app/dashboard/payments/_components/payments-ui";
+import { RecordPaymentFields } from "@/app/dashboard/payments/_components/RecordPaymentFields";
+import { PaymentsEmptyState } from "@/app/dashboard/payments/_components/payments-ui";
 import { recordMembershipPaymentAction } from "@/app/dashboard/payments/_lib/actions";
 import {
   isPaymentsFailure,
   loadClubFinanceContext,
 } from "@/app/dashboard/payments/_lib/data";
 import { getPaymentsAdminClient } from "@/app/dashboard/payments/_lib/db";
-import { formatMoney } from "@/app/dashboard/payments/_lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -84,74 +79,23 @@ export default async function RecordPaymentPage() {
             layout="grid"
             showReset
           >
-            <label className={ui.label}>
-              Member
-              <select name="member_id" className={ui.input} required>
-                <option value="">Select member</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.first_name} {member.last_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={ui.label}>
-              Charge
-              <select name="charge_id" className={ui.input}>
-                <option value="">Unallocated payment</option>
-                {charges.map((charge) => (
-                  <option key={charge.id} value={charge.id}>
-                    {charge.member_name} · {charge.status} ·{" "}
-                    {formatMoney(
-                      Number(charge.gross_amount_minor) - Number(charge.allocated_minor),
-                      charge.currency,
-                      context.locale
-                    )}{" "}
-                    outstanding
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={ui.label}>
-              Amount
-              <input name="amount" className={ui.input} required />
-            </label>
-            <label className={ui.label}>
-              Currency
-              <input name="currency" className={ui.input} defaultValue={context.currency} required />
-            </label>
-            <div>
-              <label className={ui.label} htmlFor="payment-paid-on">
-                Payment date
-              </label>
-              <PaymentsDateField
-                id="payment-paid-on"
-                name="paid_on"
-                defaultValue={new Date().toISOString().slice(0, 10)}
-                required
-              />
-            </div>
-            <label className={ui.label}>
-              Method
-              <select name="method" className={ui.input} defaultValue="bank_transfer">
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="cash">Cash</option>
-                <option value="card_manual">Card payment recorded manually</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <PaymentsFieldSpan>
-              <label className={ui.label}>
-                External reference
-                <input name="external_reference" className={ui.input} />
-              </label>
-            </PaymentsFieldSpan>
-            <PaymentsFieldSpan>
-              <label className={ui.label}>
-                Notes
-                <textarea name="notes" className={ui.input} rows={3} />
-              </label>
-            </PaymentsFieldSpan>
+            <RecordPaymentFields
+              members={members.map((member) => ({
+                id: member.id,
+                firstName: member.first_name,
+                lastName: member.last_name,
+              }))}
+              charges={charges.map((charge) => ({
+                id: charge.id,
+                memberId: charge.member_id,
+                memberName: charge.member_name,
+                status: charge.status,
+                outstandingMinor: Number(charge.gross_amount_minor) - Number(charge.allocated_minor),
+                currency: charge.currency,
+              }))}
+              currency={context.currency}
+              locale={context.locale}
+            />
           </PaymentsForm>
         </ModuleCard>
       )}

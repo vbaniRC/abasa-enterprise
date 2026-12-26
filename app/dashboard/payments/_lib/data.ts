@@ -19,7 +19,7 @@ import {
   type ClubVatConfiguration,
   type VerifiedVatCatalogRow,
 } from "@/app/dashboard/payments/_lib/vat";
-import { billingPeriodBounds } from "@/app/dashboard/payments/_lib/billing";
+import { billingPeriodBounds, type BillingScope } from "@/app/dashboard/payments/_lib/billing";
 
 const PAGE_SIZE = 1000;
 
@@ -294,7 +294,59 @@ export async function loadPaymentsDashboard() {
   }
 }
 
-export async function loadBillingPreview(frequency: BillingFrequency, anchorDate: string) {
+export async function loadBillingSelectors() {
+  const context = await loadClubFinanceContext();
+  if (context.ok === false) {
+    return { ok: false as const, message: context.message, access: context.access };
+  }
+
+  const supabase = getPaymentsAdminClient();
+  try {
+    const [members, groups] = await Promise.all([
+      fetchAllRows<{ id: number; first_name: string; last_name: string; active: boolean | null }>(
+        (from, to) =>
+          supabase
+            .from("members")
+            .select("id, first_name, last_name, active")
+            .eq("club_id", context.clubId)
+            .order("last_name")
+            .order("first_name")
+            .range(from, to)
+      ),
+      fetchAllRows<{ id: string; name: string }>((from, to) =>
+        supabase
+          .from("groups")
+          .select("id, name")
+          .eq("club_id", context.clubId)
+          .order("name")
+          .range(from, to)
+      ),
+    ]);
+
+    return {
+      ...context,
+      members: members.map((member) => ({
+        id: member.id,
+        firstName: member.first_name,
+        lastName: member.last_name,
+        active: member.active !== false,
+      })),
+      groups,
+    };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof Error ? error.message : "Unable to load billing selectors.",
+      access: context.access,
+    };
+  }
+}
+
+export async function loadBillingPreview(
+  frequency: BillingFrequency,
+  anchorDate: string,
+  scope: BillingScope
+) {
   const context = await loadClubFinanceContext();
   if (context.ok === false) {
     return { ok: false as const, message: context.message, access: context.access };
@@ -421,6 +473,50 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
     );
   const vat = selectVatConfigurationForDate(context.vat, history, periodStart);
 
+  let scopedMembers = members;
+  let resolvedScope = scope;
+  if (scope.kind === "individual") {
+    const selected = members.find((member) => member.id === scope.memberId);
+    if (!selected) {
+      return {
+        ok: false as const,
+        message: "Member not found in this club.",
+        access: context.access,
+      };
+    }
+    if (selected.active === false) {
+      return {
+        ok: false as const,
+        message: "Inactive members cannot be charged.",
+        access: context.access,
+      };
+    }
+    scopedMembers = [selected];
+    resolvedScope = {
+      ...scope,
+      label: `${selected.first_name} ${selected.last_name}`.trim(),
+    };
+  } else if (scope.kind === "group") {
+    const { data: group, error: groupError } = await supabase
+      .from("groups")
+      .select("id, name")
+      .eq("id", scope.groupId)
+      .eq("club_id", context.clubId)
+      .maybeSingle();
+    if (groupError || !group) {
+      return {
+        ok: false as const,
+        message: "Group not found in this club.",
+        access: context.access,
+      };
+    }
+    const groupMemberIds = new Set(
+      links.filter((link) => link.group_id === group.id).map((link) => link.member_id)
+    );
+    scopedMembers = members.filter((member) => groupMemberIds.has(member.id));
+    resolvedScope = { ...scope, label: group.name };
+  }
+
   const overrideByMember = new Map<number, MemberOverride>();
   for (const row of overrides as Array<{
     member_id: number;
@@ -453,7 +549,8 @@ export async function loadBillingPreview(frequency: BillingFrequency, anchorDate
     clubId: context.clubId,
     frequency,
     anchorDate,
-    members: members.map((member) => {
+    scope: resolvedScope,
+    members: scopedMembers.map((member) => {
       const discounts = discountsByMember.get(member.id) ?? [];
       return {
         memberId: member.id,
