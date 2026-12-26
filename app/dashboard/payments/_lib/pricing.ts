@@ -150,6 +150,24 @@ function applyDiscount(
   return Math.max(0, subtractMinor(baseMinor, amountMinor));
 }
 
+export function applyMembershipDiscount(
+  baseMinor: number,
+  discount: {
+    kind: "percent_discount" | "fixed_discount";
+    amountMinor: number | null;
+    percentBps: number | null;
+  } | null
+): { amountAfterDiscountMinor: number; discountMinor: number } {
+  if (!discount) {
+    return { amountAfterDiscountMinor: baseMinor, discountMinor: 0 };
+  }
+  const amountAfterDiscountMinor = applyDiscount(baseMinor, discount);
+  return {
+    amountAfterDiscountMinor,
+    discountMinor: baseMinor - amountAfterDiscountMinor,
+  };
+}
+
 export function resolveMembershipPrice(input: {
   onDate: string;
   memberGroupIds: readonly string[];
@@ -264,13 +282,13 @@ export function resolveMembershipPrice(input: {
     ) {
       return review(["override_conflict"], "Discount cannot be negative.");
     }
-    const discounted = applyDiscount(amountMinor, {
+    const discounted = applyMembershipDiscount(amountMinor, {
       kind: override.kind,
       amountMinor: override.amountMinor,
       percentBps: override.percentBps,
     });
-    discountMinor = amountMinor - discounted;
-    amountMinor = discounted;
+    discountMinor = discounted.discountMinor;
+    amountMinor = discounted.amountAfterDiscountMinor;
     source = "individual_discount";
     explanation = override.reason || "Approved individual discount.";
   } else if (
@@ -299,9 +317,9 @@ export function resolveMembershipPrice(input: {
     ) {
       return review(["override_conflict"], "Family discount cannot be negative.");
     }
-    const discounted = applyDiscount(amountMinor, input.familyDiscount);
-    discountMinor = amountMinor - discounted;
-    amountMinor = discounted;
+    const discounted = applyMembershipDiscount(amountMinor, input.familyDiscount);
+    discountMinor = discounted.discountMinor;
+    amountMinor = discounted.amountAfterDiscountMinor;
     source = "family_discount";
     explanation = input.familyDiscount.reason || "Approved family discount.";
   }
