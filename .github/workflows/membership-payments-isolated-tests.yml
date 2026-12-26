@@ -6,6 +6,7 @@ name: Membership Payments isolated tests
       - main
     paths:
       - "supabase/migrations/20261225120000_membership_payments_v1.sql"
+      - "supabase/migrations/20261226100000_membership_payments_selective_billing.sql"
       - "supabase/ci/membership_payments/**"
       - "scripts/ci-membership-payments-isolated.sh"
       - "app/dashboard/payments/**"
@@ -82,6 +83,7 @@ jobs:
             app/dashboard/payments/_lib/pricing.test.ts \
             app/dashboard/payments/_lib/fee-display.test.ts \
             app/dashboard/payments/_lib/billing.test.ts \
+            app/dashboard/payments/_lib/member-search.test.ts \
             app/dashboard/payments/_lib/allocation.test.ts \
             app/dashboard/payments/_lib/security.contract.test.ts \
             app/dashboard/payments/_lib/export.test.ts

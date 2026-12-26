@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
-import { assertPreviewCanGenerate } from "@/app/dashboard/payments/_lib/billing";
+import {
+  assertPreviewCanGenerate,
+  parseBillingScope,
+} from "@/app/dashboard/payments/_lib/billing";
 import {
   loadBillingPreview,
   loadClubFinanceContext,
@@ -387,7 +390,19 @@ export async function generateMembershipChargesAction(
   const frequency = text(formData, "frequency") as BillingFrequency;
   const anchorDate = text(formData, "anchor_date");
   const fingerprint = text(formData, "fingerprint");
-  const loaded = await loadBillingPreview(frequency, anchorDate);
+  const scope = parseBillingScope({
+    scope: text(formData, "scope"),
+    memberId: text(formData, "member_id"),
+    groupId: text(formData, "group_id"),
+  });
+  if (!scope) {
+    return { ok: false, message: "Select a billing scope before generating charges." };
+  }
+  if (!(BILLING_FREQUENCIES as readonly string[]).includes(frequency)) {
+    return { ok: false, message: "Select a billing frequency." };
+  }
+
+  const loaded = await loadBillingPreview(frequency, anchorDate, scope);
   if (loaded.ok === false) return { ok: false, message: loaded.message };
 
   try {
@@ -396,67 +411,23 @@ export async function generateMembershipChargesAction(
     return { ok: false, message: error instanceof Error ? error.message : "Preview rejected." };
   }
 
-  const { data: period, error: periodError } = await gate.supabase
-    .from("membership_billing_periods")
-    .upsert(
-      {
-        club_id: gate.clubId,
-        frequency,
-        period_key: loaded.preview.periodKey,
-        period_start: loaded.preview.periodStart,
-        period_end: loaded.preview.periodEnd,
-        timezone: loaded.timezone,
-      },
-      { onConflict: "club_id,frequency,period_key" }
-    )
-    .select("id")
-    .maybeSingle();
-
-  if (periodError || !period) {
-    return { ok: false, message: "Unable to create the billing period." };
-  }
-
   const vat = loaded.vat;
   if (!vat?.confirmed) {
     return { ok: false, message: "VAT configuration requires confirmation." };
   }
 
-  const existingCharges: Array<{ member_id: number | null }> = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error: existingChargeError } = await gate.supabase
-      .from("membership_charges")
-      .select("id, member_id")
-      .eq("club_id", gate.clubId)
-      .eq("billing_period_id", period.id)
-      .neq("status", "CANCELLED")
-      .order("id")
-      .range(from, from + 999);
-    if (existingChargeError) {
-      return { ok: false, message: "Unable to check existing charges." };
-    }
-    const page = data ?? [];
-    existingCharges.push(...page);
-    if (page.length < 1000) break;
-  }
-  const alreadyCharged = new Set(
-    existingCharges
-      .map((row) => row.member_id)
-      .filter((memberId): memberId is number => memberId !== null)
-  );
-
   const rows = loaded.preview.lines
-    .filter((line) => line.billable && !alreadyCharged.has(line.memberId))
+    .filter((line) => line.billable && line.grossAmountMinor > 0)
     .map((line) => ({
-      club_id: gate.clubId,
-      billing_period_id: period.id,
       member_id: line.memberId,
       member_name: line.memberName,
       group_id: line.pricing.groupId,
       group_name: line.pricing.groupName,
       pricing_source: line.pricing.source,
-      override_kind: line.pricing.source.includes("discount") || line.pricing.source.includes("fee")
-        ? line.pricing.source
-        : null,
+      override_kind:
+        line.pricing.source.includes("discount") || line.pricing.source.includes("fee")
+          ? line.pricing.source
+          : null,
       currency: line.pricing.currency,
       base_fee_minor: (line.pricing.amountMinor ?? 0) + line.pricing.discountMinor,
       discount_minor: line.pricing.discountMinor,
@@ -466,38 +437,43 @@ export async function generateMembershipChargesAction(
       vat_rate_bps: vat.rateBps,
       vat_amount_minor: line.vatAmountMinor,
       gross_amount_minor: line.grossAmountMinor,
-      allocated_minor: 0,
       tax_configuration_version: vat.version,
-      status: "OPEN",
-      due_on: loaded.preview.periodEnd,
-      created_by: gate.access.user.id,
     }));
 
-  if (rows.length === 0) {
+  if (scope.kind === "individual" && rows.some((row) => row.member_id !== scope.memberId)) {
+    return { ok: false, message: "Individual billing can charge only the selected member." };
+  }
+
+  const { data, error } = await gate.supabase.rpc("generate_membership_charges", {
+    p_club_id: gate.clubId,
+    p_actor_id: gate.access.user.id,
+    p_frequency: frequency,
+    p_period_key: loaded.preview.periodKey,
+    p_period_start: loaded.preview.periodStart,
+    p_period_end: loaded.preview.periodEnd,
+    p_timezone: loaded.timezone,
+    p_charges: rows,
+  });
+  if (error) {
+    return { ok: false, message: error.message || "Unable to generate charges." };
+  }
+
+  const inserted = Number((data as { inserted?: number } | null)?.inserted ?? 0);
+  const skipped = Number((data as { skipped?: number } | null)?.skipped ?? 0);
+  revalidatePayments();
+  if (inserted === 0 && skipped > 0) {
     return { ok: true, message: "Charges for this period already exist." };
   }
-
-  const { error } = await gate.supabase.from("membership_charges").insert(rows);
-  if (error) {
-    if (error.code === "23505") {
-      return {
-        ok: false,
-        message: "Charge generation conflicted with another run. Review the period and try again.",
-      };
-    }
-    return { ok: false, message: "Unable to generate charges." };
+  if (inserted === 0) {
+    return { ok: false, message: "No membership charges were created." };
   }
-
-  await audit(
-    gate.supabase,
-    gate.clubId,
-    gate.access.user.id,
-    "generate_charges",
-    "membership_billing_periods",
-    period.id
-  );
-  revalidatePayments();
-  return { ok: true, message: "Membership charges generated." };
+  return {
+    ok: true,
+    message:
+      inserted === 1
+        ? "1 membership charge generated."
+        : `${inserted} membership charges generated.`,
+  };
 }
 
 export async function recordMembershipPaymentAction(

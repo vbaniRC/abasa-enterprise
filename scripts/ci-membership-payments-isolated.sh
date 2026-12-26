@@ -11,6 +11,7 @@ PROD_REF="grvomwpejsgokxcandkr"
 SANDBOX_REF="iihigfnklvrrmxyntgrg"
 DB_NAME="abasa_membership_payments_isolated"
 MIGRATION="${ROOT}/supabase/migrations/20261225120000_membership_payments_v1.sql"
+SELECTIVE_MIGRATION="${ROOT}/supabase/migrations/20261226100000_membership_payments_selective_billing.sql"
 SCHEMA="${ROOT}/supabase/ci/membership_payments/00_isolated_schema.sql"
 
 fail() {
@@ -33,7 +34,7 @@ for key in ISOLATED_SUPABASE_URL ISOLATED_SUPABASE_DB_URL; do
   fi
 done
 
-if [[ ! -f "$MIGRATION" || ! -f "$SCHEMA" ]]; then
+if [[ ! -f "$MIGRATION" || ! -f "$SELECTIVE_MIGRATION" || ! -f "$SCHEMA" ]]; then
   fail "isolated schema or migration is missing"
 fi
 
@@ -47,6 +48,7 @@ PSQL=(sudo -u postgres psql -v ON_ERROR_STOP=1 -X -q)
 # checkout path, so psql -f fails with Permission denied.
 "${PSQL[@]}" -d "$DB_NAME" < "$SCHEMA"
 "${PSQL[@]}" -d "$DB_NAME" < "$MIGRATION"
+"${PSQL[@]}" -d "$DB_NAME" < "$SELECTIVE_MIGRATION"
 
 scalar() {
   "${PSQL[@]}" -d "$DB_NAME" -t -A -c "$1"
@@ -252,6 +254,207 @@ insert into public.membership_charges (
 fi
 echo "PASS duplicate charge rejected"
 
+# Selective billing RPC: gate, club isolation, idempotency, rollback, concurrency.
+expect_eq "generate function exists" "$(scalar "select to_regprocedure('public.generate_membership_charges(uuid,uuid,text,text,date,date,text,jsonb)') is not null")" "t"
+expect_eq "authenticated cannot execute generate" "$(scalar "select has_function_privilege('authenticated', 'public.generate_membership_charges(uuid,uuid,text,text,date,date,text,jsonb)', 'EXECUTE')::text")" "false"
+expect_eq "service role can execute generate" "$(scalar "select has_function_privilege('service_role', 'public.generate_membership_charges(uuid,uuid,text,text,date,date,text,jsonb)', 'EXECUTE')::text")" "true"
+
+"${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+insert into public.members (club_id, first_name, last_name, active) values
+  ('11111111-1111-1111-1111-111111111111', 'Paola', 'Crevatini Rebsamen', true),
+  ('11111111-1111-1111-1111-111111111111', 'Inactive', 'Member', false),
+  ('22222222-2222-2222-2222-222222222222', 'Other', 'Club', true);
+SQL
+
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" >/dev/null 2>&1; then
+  fail "disabled database write gate allowed charge generation"
+fi
+echo "PASS disabled database gate blocks generation"
+
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = true where id;"
+
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 4, \"member_name\": \"Other Club\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" >/dev/null 2>&1; then
+  fail "cross-club member charge was accepted"
+fi
+echo "PASS cross-club member rejected"
+
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 3, \"member_name\": \"Inactive Member\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);" >/dev/null 2>&1; then
+  fail "inactive member charge was accepted"
+fi
+echo "PASS inactive member rejected"
+
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 0, \"vat_amount_minor\": 0, \"gross_amount_minor\": 0}]'::jsonb
+);" >/dev/null 2>&1; then
+  fail "zero-value charge was accepted"
+fi
+echo "PASS zero-value charge rejected"
+
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"base_fee_minor\": 12000, \"discount_minor\": 6000, \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000, \"pricing_source\": \"individual_discount\"}]'::jsonb
+);"
+expect_eq "individual charge created" "$(scalar "select count(*) from public.membership_charges where member_id = 2 and gross_amount_minor = 6000")" "1"
+expect_eq "individual charge club and period" "$(scalar "select c.club_id::text || ':' || p.period_key from public.membership_charges c join public.membership_billing_periods p on p.id = c.billing_period_id where c.member_id = 2")" "11111111-1111-1111-1111-111111111111:2027-01"
+expect_eq "generation audit written" "$(scalar "select count(*) from public.membership_financial_audit where action = 'generate_charges'")" "1"
+
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-01',
+  '2027-01-01',
+  '2027-01-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);"
+expect_eq "repeated generation does not duplicate" "$(scalar "select count(*) from public.membership_charges where member_id = 2")" "1"
+
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.record_membership_payment(
+  '11111111-1111-1111-1111-111111111111',
+  2,
+  'Paola Crevatini Rebsamen',
+  2000,
+  'EUR',
+  '2027-01-10',
+  'bank_transfer',
+  null,
+  null,
+  (select id from public.membership_charges where member_id = 2),
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  '2027-01-10'
+);"
+expect_eq "partial payment allocation" "$(scalar "select allocated_minor::text || ':' || status from public.membership_charges where member_id = 2")" "2000:PARTIALLY_PAID"
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.record_membership_payment(
+  '11111111-1111-1111-1111-111111111111',
+  2,
+  'Paola Crevatini Rebsamen',
+  4000,
+  'EUR',
+  '2027-01-11',
+  'cash',
+  null,
+  null,
+  (select id from public.membership_charges where member_id = 2),
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  '2027-01-11'
+);"
+expect_eq "full payment clears outstanding" "$(scalar "select allocated_minor::text || ':' || status || ':' || (gross_amount_minor - allocated_minor)::text from public.membership_charges where member_id = 2")" "6000:PAID:0"
+expect_eq "unrelated december charge unchanged" "$(scalar "select allocated_minor::text || ':' || status from public.membership_charges where member_name = 'Ana Kovac'")" "0:OPEN"
+expect_eq "reversed december payment preserved" "$(scalar "select reversed::text from public.membership_payments where member_name = 'Ana Kovac'")" "true"
+
+CHARGE_COUNT_BEFORE="$("${PSQL[@]}" -d "$DB_NAME" -t -A -c "select count(*) from public.membership_charges")"
+PERIOD_COUNT_BEFORE="$("${PSQL[@]}" -d "$DB_NAME" -t -A -c "select count(*) from public.membership_billing_periods")"
+if "${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-02',
+  '2027-02-01',
+  '2027-02-28',
+  'UTC',
+  '[
+    {\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000},
+    {\"member_id\": 4, \"member_name\": \"Other Club\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}
+  ]'::jsonb
+);" >/dev/null 2>&1; then
+  fail "mixed valid and cross-club charges were accepted"
+fi
+echo "PASS mixed batch rejected"
+expect_eq "failed batch rolls back charges" "$(scalar "select count(*) from public.membership_charges")" "$CHARGE_COUNT_BEFORE"
+expect_eq "failed batch rolls back period" "$(scalar "select count(*) from public.membership_billing_periods")" "$PERIOD_COUNT_BEFORE"
+
+READY_FILE="/tmp/membership-charge-holder-ready-$$"
+sudo rm -f "$READY_FILE"
+"${PSQL[@]}" -d "$DB_NAME" <<SQL &
+begin;
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-03',
+  '2027-03-01',
+  '2027-03-31',
+  'UTC',
+  '[{"member_id": 2, "member_name": "Paola Crevatini Rebsamen", "currency": "EUR", "net_amount_minor": 6000, "vat_amount_minor": 0, "gross_amount_minor": 6000}]'::jsonb
+);
+\\! touch ${READY_FILE}
+select pg_sleep(3);
+commit;
+SQL
+holder_pid=$!
+for _ in $(seq 1 50); do
+  [[ -f "$READY_FILE" ]] && break
+  sleep 0.1
+done
+if [[ ! -f "$READY_FILE" ]]; then
+  fail "concurrent charge holder did not start"
+fi
+"${PSQL[@]}" -d "$DB_NAME" -c "
+select public.generate_membership_charges(
+  '11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'monthly',
+  '2027-03',
+  '2027-03-01',
+  '2027-03-31',
+  'UTC',
+  '[{\"member_id\": 2, \"member_name\": \"Paola Crevatini Rebsamen\", \"currency\": \"EUR\", \"net_amount_minor\": 6000, \"vat_amount_minor\": 0, \"gross_amount_minor\": 6000}]'::jsonb
+);"
+wait "$holder_pid"
+expect_eq "concurrent generation leaves one charge" "$(scalar "select count(*) from public.membership_charges c join public.membership_billing_periods p on p.id = c.billing_period_id where c.member_id = 2 and p.period_key = '2027-03'")" "1"
+sudo rm -f "$READY_FILE"
+"${PSQL[@]}" -d "$DB_NAME" -c "update private.membership_payments_settings set writes_enabled = false where id;"
+
 # Financial history survives member deletion.
 "${PSQL[@]}" -d "$DB_NAME" -c "delete from public.members where id = 1;"
 expect_eq "charge survives member deletion" "$(scalar "select count(*) from public.membership_charges where member_name = 'Ana Kovac'")" "1"
@@ -262,6 +465,7 @@ expect_eq "club B has no charges" "$(scalar "select count(*) from public.members
 
 # Rollback consideration: drop new objects without touching legacy payments.
 "${PSQL[@]}" -d "$DB_NAME" <<'SQL'
+drop function if exists public.generate_membership_charges(uuid, uuid, text, text, date, date, text, jsonb);
 drop function if exists public.replace_group_membership_fee(uuid, uuid, bigint, text, text, date, date, boolean, uuid);
 drop function if exists public.reverse_membership_payment(uuid, uuid, text, uuid, date);
 drop function if exists public.record_membership_payment(uuid, bigint, text, bigint, text, date, text, text, text, uuid, uuid, date);
