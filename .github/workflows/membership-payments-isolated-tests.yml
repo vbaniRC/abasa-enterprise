@@ -86,4 +86,6 @@ jobs:
             app/dashboard/payments/_lib/member-search.test.ts \
             app/dashboard/payments/_lib/allocation.test.ts \
             app/dashboard/payments/_lib/security.contract.test.ts \
-            app/dashboard/payments/_lib/export.test.ts
+            app/dashboard/payments/_lib/export.test.ts \
+            app/dashboard/payments/_lib/vat-calculator.test.ts \
+            app/dashboard/payments/_components/VatCalculator.test.tsx

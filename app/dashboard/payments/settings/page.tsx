@@ -6,6 +6,7 @@ import {
 } from "@/app/dashboard/_components/ModuleShell";
 import { PaymentsDateField } from "@/app/dashboard/payments/_components/PaymentsDateField";
 import { PaymentsForm } from "@/app/dashboard/payments/_components/PaymentsForm";
+import { VatCalculator } from "@/app/dashboard/payments/_components/VatCalculator";
 import {
   FeeFact,
   PaymentsFieldSpan,
@@ -21,12 +22,16 @@ import {
 } from "@/app/dashboard/payments/_lib/data";
 import { bpsToPercentString } from "@/app/dashboard/payments/_lib/money";
 import { VAT_LEGAL_DISCLAIMER, VAT_TREATMENTS } from "@/app/dashboard/payments/_lib/vat";
+import { vatCalculatorMessages } from "@/app/dashboard/payments/_lib/vat-calculator-i18n";
 
 export const dynamic = "force-dynamic";
 
 export default async function PaymentsSettingsPage() {
   const context = await loadClubFinanceContext();
   const vatUnconfirmed = !isPaymentsFailure(context) && !context.vat?.confirmed;
+  const calculatorMessages = isPaymentsFailure(context)
+    ? null
+    : vatCalculatorMessages(context.locale);
 
   return (
     <ModuleShell
@@ -180,6 +185,15 @@ export default async function PaymentsSettingsPage() {
               </PaymentsFieldSpan>
             </PaymentsForm>
           </ModuleCard>
+
+          {calculatorMessages ? (
+            <ModuleCard
+              title={calculatorMessages.title}
+              description={calculatorMessages.subtitle}
+            >
+              <VatCalculator currency={context.currency} locale={context.locale} />
+            </ModuleCard>
+          ) : null}
         </>
       )}
     </ModuleShell>
