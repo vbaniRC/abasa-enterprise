@@ -161,10 +161,12 @@ describe("VAT calculator UI", () => {
     await renderCalculator("hr");
     assert.match(document.body.textContent ?? "", /SAMO SIMULACIJA/);
     assert.match(document.body.textContent ?? "", /Kalkulator \/ pregled PDV-a|Članarina/);
+    assert.match(document.body.textContent ?? "", /25,00%/);
     const fee = document.querySelector("input") as HTMLInputElement;
     await act(async () => {
       setNativeValue(fee, "-10");
     });
     assert.match(document.body.textContent ?? "", /Članarina ne može biti negativna/);
+    assert.equal(fee.getAttribute("aria-invalid"), "true");
   });
 });

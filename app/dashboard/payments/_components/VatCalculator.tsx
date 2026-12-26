@@ -62,6 +62,17 @@ export function VatCalculator({
 
   const money = (minor: number) => formatMoney(minor, currency, locale);
   const rateApplies = state.treatment === "VAT_APPLICABLE";
+  const errors = result.ok === false ? result.errors : [];
+  const feeInvalid = errors.includes("invalid_fee") || errors.includes("negative_fee");
+  const rateInvalid = errors.includes("invalid_rate");
+  const discountInvalid =
+    errors.includes("invalid_discount") || errors.includes("negative_discount");
+  const formatRate = (bps: number) => {
+    const value = bpsToPercentString(bps);
+    return locale.toLowerCase().startsWith("hr")
+      ? `${value.replace(".", ",")}%`
+      : `${value}%`;
+  };
 
   return (
     <div className="space-y-6" data-vat-calculator="simulation">
@@ -88,11 +99,22 @@ export function VatCalculator({
             className={ui.input}
             inputMode="decimal"
             autoComplete="off"
+            aria-invalid={feeInvalid}
+            aria-describedby={feeInvalid ? `${ids.fee}-error` : undefined}
             value={state.fee}
             onChange={(event) =>
               setState((current) => ({ ...current, fee: event.target.value }))
             }
           />
+          {feeInvalid ? (
+            <span
+              id={`${ids.fee}-error`}
+              role="alert"
+              className="mt-2 block text-sm text-warning"
+            >
+              {messages.errors[errors.includes("negative_fee") ? "negative_fee" : "invalid_fee"]}
+            </span>
+          ) : null}
         </label>
         <div>
           <p className={ui.label}>{messages.currency}</p>
@@ -128,11 +150,22 @@ export function VatCalculator({
             inputMode="decimal"
             autoComplete="off"
             disabled={!rateApplies}
+            aria-invalid={rateInvalid}
+            aria-describedby={rateInvalid ? `${ids.rate}-error` : undefined}
             value={state.rate}
             onChange={(event) =>
               setState((current) => ({ ...current, rate: event.target.value }))
             }
           />
+          {rateInvalid ? (
+            <span
+              id={`${ids.rate}-error`}
+              role="alert"
+              className="mt-2 block text-sm text-warning"
+            >
+              {messages.errors.invalid_rate}
+            </span>
+          ) : null}
         </label>
         <label className={ui.label} htmlFor={ids.discountKind}>
           {messages.optionalDiscount}
@@ -162,6 +195,8 @@ export function VatCalculator({
             inputMode="decimal"
             autoComplete="off"
             disabled={state.discountKind === "none"}
+            aria-invalid={discountInvalid}
+            aria-describedby={discountInvalid ? `${ids.discountValue}-error` : undefined}
             value={state.discountValue}
             onChange={(event) =>
               setState((current) => ({
@@ -170,6 +205,21 @@ export function VatCalculator({
               }))
             }
           />
+          {discountInvalid ? (
+            <span
+              id={`${ids.discountValue}-error`}
+              role="alert"
+              className="mt-2 block text-sm text-warning"
+            >
+              {
+                messages.errors[
+                  errors.includes("negative_discount")
+                    ? "negative_discount"
+                    : "invalid_discount"
+                ]
+              }
+            </span>
+          ) : null}
         </label>
         <label className="flex items-start gap-2 text-sm text-content-muted sm:col-span-2">
           <input
@@ -199,13 +249,22 @@ export function VatCalculator({
       </div>
 
       {result.ok === false ? (
-        <div className="space-y-2" role="alert">
-          {result.errors.map((error) => (
-            <p key={error} className="text-sm leading-6 text-warning">
-              {messages.errors[error]}
-            </p>
-          ))}
-        </div>
+        errors.some(
+          (error) => error === "invalid_treatment" || error === "invalid_currency"
+        ) ? (
+          <div className="space-y-2" role="alert">
+            {errors
+              .filter(
+                (error) =>
+                  error === "invalid_treatment" || error === "invalid_currency"
+              )
+              .map((error) => (
+                <p key={error} className="text-sm leading-6 text-warning">
+                  {messages.errors[error]}
+                </p>
+              ))}
+          </div>
+        ) : null
       ) : (
         <div className="space-y-6" aria-live="polite" id={ids.results}>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -223,7 +282,7 @@ export function VatCalculator({
             />
             <FinancialIndicator
               label={messages.vatRate}
-              value={`${bpsToPercentString(result.rateBps)}%`}
+              value={formatRate(result.rateBps)}
             />
             <FinancialIndicator
               label={messages.netAmount}
