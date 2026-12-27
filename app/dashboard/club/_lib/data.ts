@@ -161,6 +161,7 @@ export async function getClubContext(): Promise<{
             club_id: profile.club_id,
             email: user.email ?? null,
             is_owner: true,
+            coach_access: false,
             created_at: null,
           },
         ];
@@ -174,18 +175,28 @@ export async function getClubCoaches(
   supabase: Supabase,
   clubId: string
 ): Promise<Profile[]> {
-  const { data, error } = await supabase
+  const withAccess = await supabase
     .from("profiles")
     .select(PROFILE_SELECT)
     .eq("club_id", clubId)
-    .eq("role", "coach")
+    .eq("coach_access", true)
     .order("created_at", { ascending: false });
 
-  if (error) {
-    throw new Error(error.message);
+  const fallback =
+    withAccess.error && /coach_access/i.test(withAccess.error.message)
+      ? await supabase
+          .from("profiles")
+          .select(PROFILE_SELECT)
+          .eq("club_id", clubId)
+          .eq("role", "coach")
+          .order("created_at", { ascending: false })
+      : withAccess;
+
+  if (fallback.error) {
+    throw new Error(fallback.error.message);
   }
 
-  return withAuthEmails(supabase, (data ?? []) as Profile[]);
+  return withAuthEmails(supabase, (fallback.data ?? []) as Profile[]);
 }
 
 export async function getClubMembers(

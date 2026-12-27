@@ -24,12 +24,27 @@ export const POST = withApiHandler(async (request) => {
 
   throwIfSupabaseError(createError);
 
-  const { error: profileInsertError } = await supabase.from("profiles").insert({
+  const profileRow = {
     id: newUser.user.id,
     full_name,
-    role: "coach",
+    role: "coach" as const,
     club_id,
-  });
+    coach_access: true,
+  };
+
+  let { error: profileInsertError } = await supabase
+    .from("profiles")
+    .insert(profileRow);
+
+  if (profileInsertError && /coach_access/i.test(profileInsertError.message)) {
+    const retry = await supabase.from("profiles").insert({
+      id: newUser.user.id,
+      full_name,
+      role: "coach",
+      club_id,
+    });
+    profileInsertError = retry.error;
+  }
 
   throwIfSupabaseError(profileInsertError);
 

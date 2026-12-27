@@ -9,6 +9,11 @@ import { listCoachDirectory } from "@/app/dashboard/coaches/_lib/coach-managemen
 import { COACH_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/coaches/_lib/coach-management-gate";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { MemberAvatar } from "@/components/member/MemberAvatar";
+import {
+  coachAccessLabel,
+  linkedYesNo,
+} from "@/app/dashboard/coaches/_lib/coach-identity";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -88,6 +93,9 @@ export default async function CoachesPage({ searchParams }: PageProps) {
                     <th className={ui.th}>Programs</th>
                     <th className={ui.th}>Groups</th>
                     <th className={ui.th}>Status</th>
+                    <th className={ui.th}>Linked Member</th>
+                    <th className={ui.th}>Linked login</th>
+                    <th className={ui.th}>Coach access</th>
                     <th className={ui.th}>Actions</th>
                   </tr>
                 </thead>
@@ -95,7 +103,17 @@ export default async function CoachesPage({ searchParams }: PageProps) {
                   {directory.coaches.map((coach) => (
                     <tr key={coach.id} className={ui.tr}>
                       <td className={ui.td}>
-                        {coach.firstName} {coach.lastName}
+                        <div className="flex items-center gap-3">
+                          <MemberAvatar
+                            firstName={coach.firstName}
+                            lastName={coach.lastName}
+                            photoUrl={coach.photoUrl}
+                            size="sm"
+                          />
+                          <span>
+                            {coach.firstName} {coach.lastName}
+                          </span>
+                        </div>
                       </td>
                       <td className={ui.td}>{coach.email || "No email"}</td>
                       <td className={ui.td}>{coach.phone || "No phone"}</td>
@@ -104,12 +122,16 @@ export default async function CoachesPage({ searchParams }: PageProps) {
                       <td className={ui.td}>
                         {coach.active ? "Active" : "Inactive"}
                       </td>
+                      <td className={ui.td}>{linkedYesNo(coach.linkedMember)}</td>
+                      <td className={ui.td}>{linkedYesNo(coach.linkedLogin)}</td>
+                      <td className={ui.td}>{coachAccessLabel(coach.coachAccess)}</td>
                       <td className={ui.td}>
                         <CoachRowActions
                           coachId={coach.id}
                           coachName={`${coach.firstName} ${coach.lastName}`.trim()}
                           active={coach.active}
                           canWrite={directory.canWrite}
+                          canDelete={directory.canDelete}
                         />
                       </td>
                     </tr>

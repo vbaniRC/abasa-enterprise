@@ -56,7 +56,7 @@ export default async function DashboardAccessPage() {
     );
   }
 
-  if (access.role === "coach") {
+  if (access.coachAccess || access.role === "coach") {
     return (
       <ModuleShell
         eyebrow="Coach"

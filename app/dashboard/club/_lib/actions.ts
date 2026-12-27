@@ -193,15 +193,51 @@ export async function addCoachAction(formData: FormData) {
       ? coachUser.user_metadata.full_name
       : coachUser.email ?? "Coach";
 
-  const { error } = await supabase.from("profiles").upsert(
-    {
-      id: coachUser.id,
-      full_name: fullName,
-      role: "coach",
-      club_id: club.id,
-    },
-    { onConflict: "id" }
+  const { data: existingProfile } = await supabase
+    .from("profiles")
+    .select("id, role, is_owner, club_id")
+    .eq("id", coachUser.id)
+    .maybeSingle();
+
+  if (existingProfile?.club_id && existingProfile.club_id !== club.id) {
+    redirect(
+      statePath(
+        "/dashboard/club/roles",
+        "error",
+        "That login belongs to another club."
+      )
+    );
+  }
+
+  const preserveManagerRole = Boolean(
+    existingProfile?.is_owner ||
+      ["owner", "admin", "superadmin"].includes(existingProfile?.role ?? "")
   );
+
+  const upsertRow = {
+    id: coachUser.id,
+    full_name: fullName,
+    role: preserveManagerRole ? existingProfile?.role ?? "admin" : "coach",
+    club_id: club.id,
+    coach_access: true,
+  };
+
+  let { error } = await supabase.from("profiles").upsert(upsertRow, {
+    onConflict: "id",
+  });
+
+  if (error && /coach_access/i.test(error.message) && !preserveManagerRole) {
+    const retry = await supabase.from("profiles").upsert(
+      {
+        id: coachUser.id,
+        full_name: fullName,
+        role: "coach",
+        club_id: club.id,
+      },
+      { onConflict: "id" }
+    );
+    error = retry.error;
+  }
 
   if (error) {
     redirect(statePath("/dashboard/club/roles", "error", error.message));
@@ -226,12 +262,74 @@ export async function removeCoachAction(formData: FormData) {
     );
   }
 
-  const { error } = await supabase
+  const withAccess = await supabase
     .from("profiles")
-    .update({ role: "member" })
+    .select("id, role, is_owner, club_id, coach_access")
     .eq("id", parsed.data)
     .eq("club_id", club.id)
-    .eq("role", "coach");
+    .maybeSingle();
+
+  const fallback =
+    withAccess.error && /coach_access/i.test(withAccess.error.message)
+      ? await supabase
+          .from("profiles")
+          .select("id, role, is_owner, club_id")
+          .eq("id", parsed.data)
+          .eq("club_id", club.id)
+          .maybeSingle()
+      : withAccess;
+
+  const target = fallback.data as
+    | {
+        id: string;
+        role: string | null;
+        is_owner: boolean | null;
+        club_id: string | null;
+        coach_access?: boolean | null;
+      }
+    | null;
+
+  if (!target || target.club_id !== club.id) {
+    redirect(statePath("/dashboard/club/roles", "error", "Coach not found."));
+  }
+
+  const hasCoachAccess =
+    target.role === "coach" || Boolean(target.coach_access);
+  if (!hasCoachAccess) {
+    redirect(
+      statePath(
+        "/dashboard/club/roles",
+        "error",
+        "That login does not have coach access."
+      )
+    );
+  }
+
+  const preserveManagerRole = Boolean(
+    target.is_owner ||
+      ["owner", "admin", "superadmin"].includes(target.role ?? "")
+  );
+
+  let { error } = await supabase
+    .from("profiles")
+    .update(
+      preserveManagerRole
+        ? { coach_access: false }
+        : { coach_access: false, role: "member" }
+    )
+    .eq("id", parsed.data)
+    .eq("club_id", club.id)
+    .or("role.eq.coach,coach_access.eq.true");
+
+  if (error && /coach_access/i.test(error.message) && !preserveManagerRole) {
+    const retry = await supabase
+      .from("profiles")
+      .update({ role: "member" })
+      .eq("id", parsed.data)
+      .eq("club_id", club.id)
+      .eq("role", "coach");
+    error = retry.error;
+  }
 
   if (error) {
     redirect(statePath("/dashboard/club/roles", "error", error.message));

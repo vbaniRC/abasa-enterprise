@@ -65,7 +65,9 @@ pass("save stays hidden while the gate is closed", () => {
 });
 
 pass("contact writes do not call coach auth routes", () => {
-  assert.doesNotMatch(actions, /create-coach|createUser|auth\.admin|from\("profiles"\)/);
+  assert.doesNotMatch(actions, /create-coach|createUser|auth\.admin/);
+  assert.match(actions, /from\("profiles"\)/);
+  assert.match(actions, /select\("id, role, coach_access, club_id"\)/);
   assert.doesNotMatch(form, /\/api\/users\/create/);
   const clubActions = source("app/dashboard/club/_lib/actions.ts");
   assert.match(clubActions, /export async function addCoachAction/);
@@ -98,7 +100,7 @@ pass("existing auth and session files are not the contact writer", () => {
   assert.match(createCoach, /createUser/);
   assert.doesNotMatch(createCoach, /coach-management-actions/);
   const coachGate = source("app/dashboard/_lib/coach-gate.ts");
-  assert.match(coachGate, /access\.canManageClub/);
+  assert.match(coachGate, /hasCoachCapability/);
 });
 
 console.log("Coach management security contract complete.");

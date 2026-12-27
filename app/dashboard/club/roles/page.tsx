@@ -93,7 +93,7 @@ export default async function ClubRolesPage({ searchParams }: PageProps) {
 
       <ClubCard
         title="Coaches"
-        description="Coaches are loaded from profiles where role is coach and club_id matches this club."
+        description="Coaches include role coach and any login with explicit coach access in this club."
       >
         <div className="divide-y divide-panel overflow-hidden rounded-3xl border border-panel">
           {coaches.map((coach) => (

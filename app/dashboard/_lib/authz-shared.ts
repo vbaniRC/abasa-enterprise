@@ -23,7 +23,19 @@ export type NavLinkKey =
 export type DashboardAccessLike = {
   canManageClub: boolean;
   role: string | null;
+  coachAccess?: boolean;
 };
+
+export function hasCoachCapability(access: {
+  role: string | null | undefined;
+  coachAccess?: boolean | null;
+}): boolean {
+  if (typeof access.coachAccess === "boolean") {
+    return access.coachAccess;
+  }
+
+  return access.role === "coach";
+}
 
 export function isClubManagerProfile(profile: {
   role: string | null | undefined;
@@ -64,7 +76,7 @@ export function allowsClubManagerAccess(access: {
  */
 export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
   if (access.canManageClub) {
-    return [
+    const keys: NavLinkKey[] = [
       "dashboard",
       "members",
       "parents",
@@ -79,9 +91,15 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
       "settings",
       "logout",
     ];
+
+    if (hasCoachCapability(access)) {
+      keys.splice(keys.indexOf("training-sessions") + 1, 0, "my-training-sessions");
+    }
+
+    return keys;
   }
 
-  if (access.role === "coach") {
+  if (hasCoachCapability(access)) {
     return ["my-training-sessions", "access", "logout"];
   }
 
@@ -89,5 +107,5 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
 }
 
 export function isCoachProfile(access: DashboardAccessLike): boolean {
-  return access.role === "coach" && !access.canManageClub;
+  return hasCoachCapability(access) && !access.canManageClub;
 }

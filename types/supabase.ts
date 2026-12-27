@@ -149,6 +149,8 @@ export type Database = {
           oib: string | null
           phone: string | null
           profile_id: string | null
+          member_id: number | null
+          photo_path: string | null
         }
         Insert: {
           active?: boolean
@@ -163,6 +165,8 @@ export type Database = {
           oib?: string | null
           phone?: string | null
           profile_id?: string | null
+          member_id?: number | null
+          photo_path?: string | null
         }
         Update: {
           active?: boolean
@@ -177,6 +181,8 @@ export type Database = {
           oib?: string | null
           phone?: string | null
           profile_id?: string | null
+          member_id?: number | null
+          photo_path?: string | null
         }
         Relationships: [
           {
@@ -191,6 +197,13 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: true
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "coaches_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members"
             referencedColumns: ["id"]
           },
         ]
@@ -810,6 +823,7 @@ export type Database = {
           id: string
           is_owner: boolean | null
           role: string
+          coach_access: boolean
         }
         Insert: {
           club_id?: string | null
@@ -819,6 +833,7 @@ export type Database = {
           id: string
           is_owner?: boolean | null
           role?: string
+          coach_access?: boolean
         }
         Update: {
           club_id?: string | null
@@ -828,6 +843,7 @@ export type Database = {
           id?: string
           is_owner?: boolean | null
           role?: string
+          coach_access?: boolean
         }
         Relationships: [
           {
