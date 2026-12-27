@@ -119,20 +119,20 @@ pass("collapsedStorageKey is scoped by userId", () => {
   assert.notEqual(collapsedStorageKey(USER_A), collapsedStorageKey(USER_B));
 });
 
-pass("defaultCollapsedPreference is collapsed on compact viewports", () => {
+pass("defaultCollapsedPreference is the compact ticker on every viewport", () => {
   withMatchMedia(true, () => {
     assert.equal(defaultCollapsedPreference(), true);
   });
   withMatchMedia(false, () => {
-    assert.equal(defaultCollapsedPreference(), false);
+    assert.equal(defaultCollapsedPreference(), true);
   });
 });
 
-pass("readCollapsedPreference defaults to open on desktop when unset", () => {
+pass("readCollapsedPreference defaults to the compact ticker when unset", () => {
   const memory = createMemoryStorage();
   withMatchMedia(false, () => {
     withSessionStorage(memory, () => {
-      assert.equal(readCollapsedPreference(USER_A), false);
+      assert.equal(readCollapsedPreference(USER_A), true);
     });
   });
 });
@@ -212,7 +212,7 @@ pass("readCollapsedPreference uses viewport default when storage throws", () => 
 
   withMatchMedia(false, () => {
     withSessionStorage(throwing, () => {
-      assert.equal(readCollapsedPreference(USER_A), false);
+      assert.equal(readCollapsedPreference(USER_A), true);
     });
   });
   withMatchMedia(true, () => {
@@ -242,7 +242,7 @@ pass("writeCollapsedPreference swallows storage errors", () => {
 pass("missing sessionStorage uses viewport default / no-op write", () => {
   withMatchMedia(false, () => {
     withSessionStorage(undefined, () => {
-      assert.equal(readCollapsedPreference(USER_A), false);
+      assert.equal(readCollapsedPreference(USER_A), true);
       assert.doesNotThrow(() => writeCollapsedPreference(USER_A, true));
     });
   });

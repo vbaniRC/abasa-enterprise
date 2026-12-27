@@ -26,6 +26,7 @@ const ABASA_PULSE_KEYS = [
   "activeMembers",
   "todaysSessions",
   "todayIso",
+  "notifications",
   "available",
   "error",
 ] as const satisfies ReadonlyArray<keyof AbasaPulseData>;
@@ -37,6 +38,7 @@ pass("AbasaPulseData schema exposes the expected keys", () => {
     "activeMembers",
     "todaysSessions",
     "todayIso",
+    "notifications",
     "available",
     "error",
   ]);
@@ -118,6 +120,16 @@ pass("metrics failure keeps available:true with null counts (no fake zeros)", ()
     source,
     /activeMembers:\s*0,\s*\n\s*todaysSessions:\s*0/
   );
+});
+
+pass("notifications are read with the manager session client, never service role", () => {
+  assert.match(source, /getMembersAuthClient/);
+  assert.match(source, /\.from\("notifications"\)/);
+  assert.match(source, /\.select\("id, title, message, created_at"\)/);
+  assert.match(source, /\.limit\(12\)/);
+  assert.doesNotMatch(source, /getMembersAdminClient|SERVICE_ROLE|service_role/);
+  assert.doesNotMatch(source, /\.insert\(|\.update\(|\.delete\(/);
+  assert.match(source, /!access\.canManageClub\s*\|\|\s*!access\.clubId/);
 });
 
 pass("module is server-only", () => {

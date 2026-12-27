@@ -12,7 +12,7 @@ export function collapsedStorageKey(userId: string): string {
 
 /** SSR/hydrate-safe seed: never touch sessionStorage or matchMedia here. */
 export function ssrCollapsedPreference(): boolean {
-  return false;
+  return true;
 }
 
 export function getCachedCollapsedPreference(
@@ -29,19 +29,11 @@ export function setCachedCollapsedPreference(
 }
 
 /**
- * Prefer collapsed launcher on compact viewports when no preference is stored.
- * Matches the lg breakpoint used by the Manager Workspace sidebar.
+ * Compact ticker is the default Pulse appearance on every viewport.
+ * A stored session preference can still reopen the expanded panel.
  */
 export function defaultCollapsedPreference(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  try {
-    return window.matchMedia("(max-width: 1023px)").matches;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 /**

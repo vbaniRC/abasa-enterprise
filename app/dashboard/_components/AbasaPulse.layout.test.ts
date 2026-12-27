@@ -24,6 +24,7 @@ pass("dashboard template mounts AbasaPulseHost only when pulse.available", () =>
   assert.match(template, /pulse\.available/);
   assert.match(template, /activeMembers=\{pulse\.activeMembers\}/);
   assert.match(template, /todaysSessions=\{pulse\.todaysSessions\}/);
+  assert.match(template, /notifications=\{pulse\.notifications\}/);
 });
 
 pass("shared layout keeps shell only (Pulse remounts via template)", () => {
@@ -49,10 +50,12 @@ pass("host hydrates safely and never hides Pulse behind a null gate", () => {
   assert.doesNotMatch(host, /return null/);
 });
 
-pass("host accepts null-safe metric props", () => {
+pass("host accepts null-safe metric props and notification rows", () => {
   assert.match(host, /firstName:\s*string\s*\|\s*null/);
   assert.match(host, /activeMembers:\s*number\s*\|\s*null/);
   assert.match(host, /todaysSessions:\s*number\s*\|\s*null/);
+  assert.match(host, /notifications:\s*AbasaPulseNotification\[\]/);
+  assert.match(host, /notifications=\{notifications\}/);
 });
 
 pass("Escape ignores open dialogs/modals", () => {

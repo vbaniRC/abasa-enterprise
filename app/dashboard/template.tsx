@@ -23,6 +23,7 @@ export default async function DashboardTemplate({
           firstName={pulse.firstName}
           activeMembers={pulse.activeMembers}
           todaysSessions={pulse.todaysSessions}
+          notifications={pulse.notifications}
         />
       ) : null}
     </>
