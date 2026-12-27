@@ -48,6 +48,9 @@
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
+}
+
+.viewportScrolling {
   mask-image: linear-gradient(
     to right,
     transparent,
@@ -81,11 +84,14 @@
 
 .copy {
   flex: 0 0 auto;
-  padding-right: 28px;
   color: #e5e7eb;
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
+}
+
+.copyGap {
+  padding-right: 28px;
 }
 
 .idle {
@@ -134,7 +140,8 @@
     transform: none !important;
   }
 
-  .copy {
+  .copy,
+  .copyGap {
     max-width: 100%;
     padding-right: 0;
     overflow: hidden;

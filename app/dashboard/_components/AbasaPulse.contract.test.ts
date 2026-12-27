@@ -49,10 +49,13 @@ pass("reduced motion disables the marquee and shows static text", () => {
 
 pass("short ticker text stays static and long panel text wraps", () => {
   assert.match(source, /setTickerOverflows/);
-  assert.match(source, /scrollWidth > nextViewport\.clientWidth/);
+  assert.match(source, /scrollWidth - gap/);
   assert.match(source, /tickerOverflows \? styles\.track : styles\.trackStatic/);
+  assert.match(source, /styles\.viewportScrolling/);
   assert.match(source, /break-words/);
   assert.match(styles, /\.trackStatic/);
+  assert.match(styles, /\.viewportScrolling/);
+  assert.match(styles, /\.copyGap/);
 });
 
 pass("idle state does not invent messages or animate", () => {

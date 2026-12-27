@@ -123,9 +123,11 @@ export function AbasaPulse({
       if (!nextViewport || !nextCopy) {
         return;
       }
-      // Scroll only when one copy is wider than the visible track.
-      // A shorter copy would otherwise leave a blank gap before the loop repeats.
-      setTickerOverflows(nextCopy.scrollWidth > nextViewport.clientWidth + 1);
+      // Ignore the marquee gap padding. Scroll only when the text itself
+      // is wider than the visible track.
+      const gap = Number.parseFloat(getComputedStyle(nextCopy).paddingRight) || 0;
+      const textWidth = nextCopy.scrollWidth - gap;
+      setTickerOverflows(textWidth > nextViewport.clientWidth + 1);
     }
 
     measure();
@@ -163,7 +165,15 @@ export function AbasaPulse({
             {tickerText ?? "ABASA Pulse"}
           </span>
           {tickerText ? (
-            <span ref={viewportRef} className={styles.viewport} aria-hidden="true">
+            <span
+              ref={viewportRef}
+              className={
+                tickerOverflows
+                  ? `${styles.viewport} ${styles.viewportScrolling}`
+                  : styles.viewport
+              }
+              aria-hidden="true"
+            >
               <span
                 className={tickerOverflows ? styles.track : styles.trackStatic}
                 style={
@@ -172,11 +182,20 @@ export function AbasaPulse({
                     : undefined
                 }
               >
-                <span ref={copyRef} className={styles.copy}>
+                <span
+                  ref={copyRef}
+                  className={
+                    tickerOverflows
+                      ? `${styles.copy} ${styles.copyGap}`
+                      : styles.copy
+                  }
+                >
                   {tickerText}
                 </span>
                 {tickerOverflows ? (
-                  <span className={styles.copy}>{tickerText}</span>
+                  <span className={`${styles.copy} ${styles.copyGap}`}>
+                    {tickerText}
+                  </span>
                 ) : null}
               </span>
             </span>
