@@ -220,14 +220,14 @@ export function CoachRowActions({
           </button>
         ) : null}
       </CoachOverlayMenu>
-      {message && !open ? (
+      {message && !open && !deleteOpen ? (
         actionsVisible ? (
           <p className="text-sm text-content-muted">{message}</p>
         ) : typeof document !== "undefined" ? (
           createPortal(
             <p
               role="status"
-              className="fixed bottom-4 left-1/2 z-50 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-panel bg-surface-overlay px-4 py-3 text-sm text-content shadow-panel"
+              className="fixed bottom-4 left-1/2 z-30 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-panel bg-surface-overlay px-4 py-3 text-sm text-content shadow-panel"
             >
               {message}
             </p>,

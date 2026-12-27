@@ -67,6 +67,10 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /data-coach-actions/);
   assert.match(row, /actionsVisible/);
   assert.match(row, /role="status"/);
+  assert.match(row, /message && !open && !deleteOpen/);
+  assert.match(row, /fixed bottom-4 left-1\/2 z-30/);
+  assert.match(row, /fixed inset-0 z-50/);
+  assert.doesNotMatch(row, /fixed bottom-4 left-1\/2 z-50/);
 });
 
 test("reset filters clears the controlled search field", () => {
