@@ -61,8 +61,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
             />
             {photo.canManagePhotos && result.canWrite ? null : (
               <p className="text-sm text-content-muted">
-                Photograph changes stay unavailable until coach photo management
-                is enabled for this club.
+                Photograph changes are not available.
               </p>
             )}
           </ModuleCard>

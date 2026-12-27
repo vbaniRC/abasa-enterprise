@@ -93,10 +93,17 @@ export function mapCoachScheduleAssignments(
 
 export function mapCoachSessionAssignments(
   rows: CoachProfileSessionSource[],
-  clubId: string
+  clubId: string,
+  today: string
 ): CoachProfileAssignmentItem[] {
   return rows
-    .filter((row) => row.clubId === clubId && row.revokedAt == null)
+    .filter(
+      (row) =>
+        row.clubId === clubId &&
+        row.revokedAt == null &&
+        row.status === "scheduled" &&
+        row.sessionDate >= today
+    )
     .slice()
     .sort((left, right) => {
       const dateCompare = left.sessionDate.localeCompare(right.sessionDate);

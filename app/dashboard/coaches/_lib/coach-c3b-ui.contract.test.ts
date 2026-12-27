@@ -45,6 +45,7 @@ pass("coach profile separates member, coach, and login identities", () => {
   assert.match(cards, /never inferred from a name or email/);
   assert.match(assignments, /Training Assignments/);
   assert.match(assignments, /Open training sessions/);
+  assert.match(assignments, /No upcoming training session assignments/);
   assert.doesNotMatch(page, /from \"@\/utils\/supabase\/client\"/);
   assert.doesNotMatch(cards, /password|access_token|refresh_token/i);
 });
@@ -61,6 +62,9 @@ pass("profile reads stay club scoped and do not assign coaches", () => {
   assert.match(actions, /from\("schedule"\)/);
   assert.match(actions, /from\("training_session_coaches"\)/);
   assert.match(actions, /from\("training_sessions"\)/);
+  assert.match(actions, /\.eq\("status", "scheduled"\)/);
+  assert.match(actions, /\.gte\("session_date", today\)/);
+  assert.doesNotMatch(actions, /training_session_coaches[\s\S]*\.limit\(50\)/);
   assert.doesNotMatch(actions, /assign_training_session_coach/);
   assert.doesNotMatch(actions, /revoke_training_session_coach/);
   assert.doesNotMatch(actions, /\.insert\(|\.update\(|\.delete\(/);
@@ -83,6 +87,16 @@ pass("existing identity writes and photo flow stay in place", () => {
   assert.match(photo, /uploadCoachPhotoAction/);
   assert.match(photo, /removeCoachPhotoAction/);
   assert.match(photo, /object-cover|MemberAvatar/);
+  assert.match(photo, /Selected photo:/);
+  assert.match(photo, /Selected file:/);
+  assert.match(
+    source("app/dashboard/coaches/[id]/page.tsx"),
+    /Photograph changes are not available/
+  );
+  assert.doesNotMatch(
+    source("app/dashboard/coaches/[id]/page.tsx"),
+    /until coach photo management is enabled/
+  );
   assert.match(layout, /ManagerOnlyGate/);
 });
 

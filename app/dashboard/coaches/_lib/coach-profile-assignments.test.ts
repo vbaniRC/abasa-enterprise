@@ -82,9 +82,31 @@ test("schedule assignments stay on the explicit coach id", () => {
   assert.equal(items[0]?.href, "/dashboard/schedules/slot-1");
 });
 
-test("session assignments ignore revoked rows and other clubs", () => {
+test("session assignments keep upcoming scheduled rows only", () => {
   const items = mapCoachSessionAssignments(
     [
+      {
+        id: "session-past",
+        clubId: CLUB,
+        groupName: "U14",
+        locationName: "Hall A",
+        sessionDate: "2026-12-20",
+        startTime: "18:00:00",
+        endTime: "19:30:00",
+        status: "scheduled",
+        revokedAt: null,
+      },
+      {
+        id: "session-cancelled",
+        clubId: CLUB,
+        groupName: "U14",
+        locationName: "Hall A",
+        sessionDate: "2026-12-29",
+        startTime: "18:00:00",
+        endTime: "19:30:00",
+        status: "cancelled",
+        revokedAt: null,
+      },
       {
         id: "session-1",
         clubId: CLUB,
@@ -119,7 +141,8 @@ test("session assignments ignore revoked rows and other clubs", () => {
         revokedAt: null,
       },
     ],
-    CLUB
+    CLUB,
+    "2026-12-27"
   );
 
   assert.equal(items.length, 1);

@@ -1,6 +1,7 @@
 "use server";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { todaysTrainingDateIso } from "@/app/dashboard/_lib/todays-training-date";
 import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import { parseCoachId } from "@/app/dashboard/coaches/_lib/coach-input";
 import {
@@ -113,26 +114,37 @@ export async function getCoachProfileAssignments(
     }> = [];
 
     if (profileId) {
-      const { data: assignmentRows, error: assignmentError } = await admin
-        .from("training_session_coaches")
-        .select("session_id, profile_id, club_id, revoked_at")
-        .eq("club_id", access.clubId)
-        .eq("profile_id", profileId)
-        .is("revoked_at", null)
-        .limit(50);
+      const assignmentRows: Array<{
+        session_id: string;
+        profile_id: string | null;
+        club_id: string;
+        revoked_at: string | null;
+      }> = [];
 
-      if (assignmentError) {
-        return { ok: false, message: "Could not load training assignments." };
+      for (let from = 0; ; from += 200) {
+        const { data, error: assignmentError } = await admin
+          .from("training_session_coaches")
+          .select("session_id, profile_id, club_id, revoked_at")
+          .eq("club_id", access.clubId)
+          .eq("profile_id", profileId)
+          .is("revoked_at", null)
+          .order("session_id", { ascending: true })
+          .range(from, from + 199);
+
+        if (assignmentError) {
+          return { ok: false, message: "Could not load training assignments." };
+        }
+
+        const page = (data ?? []) as typeof assignmentRows;
+        assignmentRows.push(...page);
+        if (page.length < 200) {
+          break;
+        }
       }
 
       const sessionIds = Array.from(
         new Set(
-          ((assignmentRows ?? []) as Array<{
-            session_id: string;
-            profile_id: string | null;
-            club_id: string;
-            revoked_at: string | null;
-          }>)
+          assignmentRows
             .filter(
               (row) =>
                 row.club_id === access.clubId &&
@@ -144,23 +156,31 @@ export async function getCoachProfileAssignments(
       );
 
       if (sessionIds.length > 0) {
-        const { data: sessions, error: sessionError } = await admin
-          .from("training_sessions")
-          .select(
-            "id, club_id, group_id, location_id, session_date, start_time, end_time, status"
-          )
-          .eq("club_id", access.clubId)
-          .in("id", sessionIds);
+        const today = todaysTrainingDateIso();
+        for (let index = 0; index < sessionIds.length; index += 100) {
+          const chunk = sessionIds.slice(index, index + 100);
+          const { data: sessions, error: sessionError } = await admin
+            .from("training_sessions")
+            .select(
+              "id, club_id, group_id, location_id, session_date, start_time, end_time, status"
+            )
+            .eq("club_id", access.clubId)
+            .eq("status", "scheduled")
+            .gte("session_date", today)
+            .in("id", chunk)
+            .order("session_date", { ascending: true })
+            .order("start_time", { ascending: true });
 
-        if (sessionError) {
-          return { ok: false, message: "Could not load training assignments." };
+          if (sessionError) {
+            return { ok: false, message: "Could not load training assignments." };
+          }
+
+          sessionRows.push(
+            ...((sessions ?? []) as typeof sessionRows).filter(
+              (row) => row.club_id === access.clubId
+            )
+          );
         }
-
-        sessionRows.push(
-          ...((sessions ?? []) as typeof sessionRows).filter(
-            (row) => row.club_id === access.clubId
-          )
-        );
       }
     }
 
@@ -207,7 +227,8 @@ export async function getCoachProfileAssignments(
           status: row.status,
           revokedAt: null,
         })),
-        access.clubId
+        access.clubId,
+        todaysTrainingDateIso()
       ),
     };
   } catch {

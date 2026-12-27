@@ -130,7 +130,7 @@ export function CoachPhotoUpload({
 
   return (
     <div className={compact ? "space-y-4" : "grid gap-6 lg:grid-cols-[12rem_1fr]"}>
-      {compact ? null : (
+      {compact && !previewUrl ? null : (
         <div className="rounded-3xl border border-panel bg-panel-inset p-5">
           <MemberAvatar
             firstName={firstName}
@@ -140,11 +140,13 @@ export function CoachPhotoUpload({
             className="mx-auto"
           />
           <p className="mt-4 text-center text-sm text-content-subtle">
-            {photoSource === "member"
-              ? "Showing the linked member photo"
-              : photoUrl || previewUrl
-                ? "Current coach photo"
-                : "No photo yet"}
+            {previewUrl
+              ? `Selected photo: ${file?.name ?? "new image"}`
+              : photoSource === "member"
+                ? "Showing the linked member photo"
+                : photoUrl
+                  ? "Current coach photo"
+                  : "No photo yet"}
           </p>
         </div>
       )}
@@ -159,7 +161,9 @@ export function CoachPhotoUpload({
               {photoSource === "coach" ? "Replace coach photo" : "Upload coach photo"}
             </span>
             <span className="mt-2 text-sm text-content-subtle">
-              JPEG, PNG, or WebP up to 5 MB. This does not change a linked member photo.
+              {file
+                ? `Selected file: ${file.name}`
+                : "JPEG, PNG, or WebP up to 5 MB. This does not change a linked member photo."}
             </span>
             <input
               id={`coach-photo-${coachId}`}

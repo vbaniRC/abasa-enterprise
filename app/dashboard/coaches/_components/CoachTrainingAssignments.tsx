@@ -104,7 +104,7 @@ export function CoachTrainingAssignments({
                 items={result.sessions}
                 emptyLabel={
                   result.linkedLogin
-                    ? "No current training session assignments for this login."
+                    ? "No upcoming training session assignments for this login."
                     : "No login linked, so session assignments cannot be listed."
                 }
               />
