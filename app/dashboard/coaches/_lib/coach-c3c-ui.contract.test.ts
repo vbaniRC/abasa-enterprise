@@ -52,6 +52,7 @@ pass("role change is never applied on page load", () => {
   const page = source("app/dashboard/coaches/[id]/page.tsx");
   assert.match(panel, /onConfirm/);
   assert.match(panel, /changeLoginRoleToCoach/);
+  assert.match(panel, /linkedLoginId/);
   assert.doesNotMatch(page, /changeLoginRoleToCoach/);
   const loadEffect = panel.slice(
     panel.indexOf("useEffect(() => {"),

@@ -58,7 +58,10 @@ begin;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;
-select public.change_login_role_member_to_coach('10000000-0000-4000-8000-000000000003');
+select public.change_login_role_member_to_coach(
+  '10000000-0000-4000-8000-000000000003',
+  '00000000-0000-4000-8000-000000000003'
+);
 select pg_sleep(1);
 commit;
 SQL

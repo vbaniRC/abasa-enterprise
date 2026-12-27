@@ -7,13 +7,16 @@
 -- Does not create a general role-update capability.
 --
 -- Rollback considerations:
---   1. Drop function public.change_login_role_member_to_coach(uuid).
+--   1. Drop function public.change_login_role_member_to_coach(uuid, uuid).
 --   Existing profile roles changed after apply are left intact by rollback.
 
 begin;
 
+drop function if exists public.change_login_role_member_to_coach(uuid);
+
 create or replace function public.change_login_role_member_to_coach(
-  p_coach_id uuid
+  p_coach_id uuid,
+  p_profile_id uuid
 )
 returns jsonb
 language plpgsql
@@ -44,11 +47,11 @@ begin
     );
   end if;
 
-  if p_coach_id is null then
+  if p_coach_id is null or p_profile_id is null then
     return jsonb_build_object(
       'ok', false,
       'code', 'invalid_input',
-      'message', 'Coach contact is required.'
+      'message', 'Coach contact and linked login are required.'
     );
   end if;
 
@@ -113,6 +116,14 @@ begin
       'ok', false,
       'code', 'unlinked',
       'message', 'This coach contact has no linked login.'
+    );
+  end if;
+
+  if v_coach_profile_id is distinct from p_profile_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'stale_link',
+      'message', 'This login role could not be changed. Refresh and try again.'
     );
   end if;
 
@@ -194,6 +205,7 @@ begin
       where c.id = p_coach_id
         and c.club_id = v_actor_club_id
         and c.profile_id = p.id
+        and c.profile_id = p_profile_id
     )
   returning p.id, p.role, p.coach_access
   into v_updated_id, v_updated_role, v_updated_coach_access;
@@ -218,12 +230,12 @@ begin
 end;
 $$;
 
-comment on function public.change_login_role_member_to_coach(uuid) is
+comment on function public.change_login_role_member_to_coach(uuid, uuid) is
   'OWNER or administrator transition of one same-club linked Member login to Coach. Preserves coach access, member/coach links, and training history.';
 
-revoke all on function public.change_login_role_member_to_coach(uuid) from public;
-revoke all on function public.change_login_role_member_to_coach(uuid) from anon;
-revoke all on function public.change_login_role_member_to_coach(uuid) from service_role;
-grant execute on function public.change_login_role_member_to_coach(uuid) to authenticated;
+revoke all on function public.change_login_role_member_to_coach(uuid, uuid) from public;
+revoke all on function public.change_login_role_member_to_coach(uuid, uuid) from anon;
+revoke all on function public.change_login_role_member_to_coach(uuid, uuid) from service_role;
+grant execute on function public.change_login_role_member_to_coach(uuid, uuid) to authenticated;
 
 commit;

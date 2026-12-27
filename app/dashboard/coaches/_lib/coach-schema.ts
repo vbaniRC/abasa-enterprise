@@ -98,7 +98,10 @@ export async function probeLoginRoleChangeReady(): Promise<boolean> {
 
     const { data, error } = await supabase.rpc(
       LOGIN_ROLE_CHANGE_RPC,
-      { p_coach_id: "00000000-0000-4000-8000-000000000000" } as never
+      {
+        p_coach_id: "00000000-0000-4000-8000-000000000000",
+        p_profile_id: "00000000-0000-4000-8000-000000000000",
+      } as never
     );
 
     if (error) {

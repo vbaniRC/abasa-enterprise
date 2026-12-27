@@ -1,16 +1,21 @@
 -- Isolated C3c login-role security tests. Synthetic identities only.
 
-create or replace function private.c3c_call(p_actor uuid, p_coach uuid)
+create or replace function private.c3c_call(p_actor uuid, p_coach uuid, p_profile uuid default null)
 returns jsonb
 language plpgsql
 as $$
 declare
   v_result jsonb;
+  v_profile uuid;
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_actor::text, ''), true);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
+  select c.profile_id into v_profile from public.coaches as c where c.id = p_coach;
   set local role authenticated;
-  v_result := public.change_login_role_member_to_coach(p_coach);
+  v_result := public.change_login_role_member_to_coach(
+    p_coach,
+    coalesce(p_profile, v_profile, '00000000-0000-4000-8000-000000000099')
+  );
   reset role;
   return v_result;
 exception
@@ -239,6 +244,24 @@ begin
   end if;
   raise notice 'PASS 15 stale eligibility fails closed';
 
+  -- Stale coach-to-login link fails closed
+  perform private.c3c_reset_member_coach();
+  v_result := private.c3c_call(
+    v_admin,
+    v_coach,
+    '00000000-0000-4000-8000-000000000004'
+  );
+  if coalesce((v_result ->> 'ok')::boolean, false) is true then
+    raise exception 'STALE_LINK_FAIL: mismatched profile id succeeded';
+  end if;
+  if exists (
+    select 1 from public.profiles
+    where id = v_member and role = 'coach'
+  ) then
+    raise exception 'STALE_LINK_FAIL: mismatched profile id changed the login role';
+  end if;
+  raise notice 'PASS stale coach-to-login link fails closed';
+
   -- 21-22 OWNER + COACH and Administrator + Coach unchanged
   if not exists (
     select 1 from public.profiles
@@ -261,7 +284,7 @@ begin
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
       and p.proname = 'change_login_role_member_to_coach'
-      and pg_get_function_identity_arguments(p.oid) <> 'p_coach_id uuid'
+      and pg_get_function_identity_arguments(p.oid) <> 'p_coach_id uuid, p_profile_id uuid'
   ) then
     raise exception 'ARBITRARY_FAIL: function signature is not coach-id only';
   end if;
@@ -276,7 +299,10 @@ declare
 begin
   begin
     set local role anon;
-    perform public.change_login_role_member_to_coach('10000000-0000-4000-8000-000000000003');
+    perform public.change_login_role_member_to_coach(
+      '10000000-0000-4000-8000-000000000003',
+      '00000000-0000-4000-8000-000000000003'
+    );
     reset role;
   exception when insufficient_privilege then
     denied := true;
@@ -295,7 +321,10 @@ declare
 begin
   begin
     set local role service_role;
-    perform public.change_login_role_member_to_coach('10000000-0000-4000-8000-000000000003');
+    perform public.change_login_role_member_to_coach(
+      '10000000-0000-4000-8000-000000000003',
+      '00000000-0000-4000-8000-000000000003'
+    );
     reset role;
   exception when insufficient_privilege then
     denied := true;

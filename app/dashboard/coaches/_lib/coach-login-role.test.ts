@@ -180,6 +180,8 @@ pass("server action uses the session RPC and never a general role writer", () =>
   assert.match(body, /decideMemberToCoachRoleChange/);
   assert.match(body, /getMembersAuthClient/);
   assert.match(body, /change_login_role_member_to_coach/);
+  assert.match(body, /p_profile_id/);
+  assert.match(body, /profileId/);
   assert.doesNotMatch(body, /getMembersAdminClient\(\)[\s\S]*\.update\(/);
   assert.doesNotMatch(body, /update-role|addCoachAction|upsertMemberProfileRole/);
   assert.doesNotMatch(body, /role:\s*["']admin["']|role:\s*input/);

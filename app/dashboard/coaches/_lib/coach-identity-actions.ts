@@ -760,6 +760,7 @@ export async function revokeCoachAccess(input: {
 
 export async function changeLoginRoleToCoach(input: {
   coachId: unknown;
+  profileId: unknown;
 }): Promise<CoachIdentityActionResult> {
   const access = await requireClubManager();
   const blocked = await rejectClosedWrites();
@@ -768,8 +769,13 @@ export async function changeLoginRoleToCoach(input: {
   }
 
   const coachId = parseCoachId(input.coachId);
+  const profileId = parseCoachId(input.profileId);
   if (!access.clubId || !coachId) {
     return { ok: false, message: "Coach not found." };
+  }
+
+  if (!profileId) {
+    return { ok: false, message: "This coach contact has no linked login." };
   }
 
   if (!isLoginRoleChangeActor(access.profile)) {
@@ -791,6 +797,13 @@ export async function changeLoginRoleToCoach(input: {
   const coach = await loadClubCoach(access.clubId, coachId);
   if (!coach) {
     return { ok: false, message: "Coach not found." };
+  }
+
+  if (coach.profile_id !== profileId) {
+    return {
+      ok: false,
+      message: "This login role could not be changed. Refresh and try again.",
+    };
   }
 
   const loaded = coach.profile_id
@@ -821,7 +834,7 @@ export async function changeLoginRoleToCoach(input: {
   const userClient = getMembersAuthClient();
   const { data, error } = await userClient.rpc(
     "change_login_role_member_to_coach",
-    { p_coach_id: coachId } as never
+    { p_coach_id: coachId, p_profile_id: profileId } as never
   );
 
   if (error) {
@@ -872,6 +885,7 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
       linkedMemberId: number | null;
       linkedMemberName: string | null;
       linkedLogin: boolean;
+      linkedLoginId: string | null;
       linkedLoginName: string | null;
       linkedLoginRole: string | null;
       linkedLoginIsOwner: boolean;
@@ -987,6 +1001,7 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
     linkedMemberId: memberId,
     linkedMemberName,
     linkedLogin: Boolean(coach.profile_id),
+    linkedLoginId: coach.profile_id,
     linkedLoginName,
     linkedLoginRole,
     linkedLoginIsOwner,

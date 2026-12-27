@@ -2175,7 +2175,8 @@ end;
 $$;
 
 create or replace function public.change_login_role_member_to_coach(
-  p_coach_id uuid
+  p_coach_id uuid,
+  p_profile_id uuid
 )
 returns jsonb
 language plpgsql
@@ -2206,11 +2207,11 @@ begin
     );
   end if;
 
-  if p_coach_id is null then
+  if p_coach_id is null or p_profile_id is null then
     return jsonb_build_object(
       'ok', false,
       'code', 'invalid_input',
-      'message', 'Coach contact is required.'
+      'message', 'Coach contact and linked login are required.'
     );
   end if;
 
@@ -2275,6 +2276,14 @@ begin
       'ok', false,
       'code', 'unlinked',
       'message', 'This coach contact has no linked login.'
+    );
+  end if;
+
+  if v_coach_profile_id is distinct from p_profile_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'stale_link',
+      'message', 'This login role could not be changed. Refresh and try again.'
     );
   end if;
 
@@ -2356,6 +2365,7 @@ begin
       where c.id = p_coach_id
         and c.club_id = v_actor_club_id
         and c.profile_id = p.id
+        and c.profile_id = p_profile_id
     )
   returning p.id, p.role, p.coach_access
   into v_updated_id, v_updated_role, v_updated_coach_access;
@@ -2446,12 +2456,12 @@ revoke all on function public.assign_training_session_coach(uuid, uuid) from pub
 revoke all on function public.revoke_training_session_coach(uuid) from public;
 revoke all on function public.link_hr_coach_profile(uuid, uuid) from public;
 revoke all on function public.get_assigned_session_roster_attendance(uuid) from public;
-revoke all on function public.change_login_role_member_to_coach(uuid) from public;
+revoke all on function public.change_login_role_member_to_coach(uuid, uuid) from public;
 grant execute on function public.assign_training_session_coach(uuid, uuid) to authenticated;
 grant execute on function public.revoke_training_session_coach(uuid) to authenticated;
 grant execute on function public.link_hr_coach_profile(uuid, uuid) to authenticated;
 grant execute on function public.get_assigned_session_roster_attendance(uuid) to authenticated;
-grant execute on function public.change_login_role_member_to_coach(uuid) to authenticated;
+grant execute on function public.change_login_role_member_to_coach(uuid, uuid) to authenticated;
 
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
@@ -2471,13 +2481,13 @@ revoke execute on function public.assign_training_session_coach(uuid, uuid) from
 revoke execute on function public.revoke_training_session_coach(uuid) from anon;
 revoke execute on function public.link_hr_coach_profile(uuid, uuid) from anon;
 revoke execute on function public.get_assigned_session_roster_attendance(uuid) from anon;
-revoke all on function public.change_login_role_member_to_coach(uuid) from anon, service_role;
+revoke all on function public.change_login_role_member_to_coach(uuid, uuid) from anon, service_role;
 grant execute on function public.save_training_session_attendance(uuid, jsonb) to authenticated;
 grant execute on function public.assign_training_session_coach(uuid, uuid) to authenticated;
 grant execute on function public.revoke_training_session_coach(uuid) to authenticated;
 grant execute on function public.link_hr_coach_profile(uuid, uuid) to authenticated;
 grant execute on function public.get_assigned_session_roster_attendance(uuid) to authenticated;
-grant execute on function public.change_login_role_member_to_coach(uuid) to authenticated;
+grant execute on function public.change_login_role_member_to_coach(uuid, uuid) to authenticated;
 
 -- After broad grants: authenticated may not rewrite Session identity or freeze marker.
 revoke update on table public.training_sessions from authenticated;

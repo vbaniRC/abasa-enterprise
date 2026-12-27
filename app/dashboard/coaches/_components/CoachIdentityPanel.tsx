@@ -60,6 +60,8 @@ export function CoachIdentityPanel({
     );
   }
 
+  const linkedLoginId = state.linkedLoginId;
+
   async function refresh(nextMessage: string) {
     setMessage(nextMessage);
     setState(await getCoachIdentityState(coachId));
@@ -77,7 +79,14 @@ export function CoachIdentityPanel({
     setRoleBusy(true);
     setRoleError(null);
     try {
-      const result = await changeLoginRoleToCoach({ coachId });
+      if (!linkedLoginId) {
+        setRoleError("This coach contact has no linked login.");
+        return;
+      }
+      const result = await changeLoginRoleToCoach({
+        coachId,
+        profileId: linkedLoginId,
+      });
       if (!result.ok) {
         setRoleError(result.message);
         return;

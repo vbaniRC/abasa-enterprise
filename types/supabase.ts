@@ -1232,7 +1232,7 @@ export type Database = {
         Returns: Json
       }
       change_login_role_member_to_coach: {
-        Args: { p_coach_id: string }
+        Args: { p_coach_id: string; p_profile_id: string }
         Returns: Json
       }
       get_assigned_session_roster_attendance: {
