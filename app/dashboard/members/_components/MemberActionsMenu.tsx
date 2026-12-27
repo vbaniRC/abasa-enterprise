@@ -17,6 +17,24 @@ type MenuPosition = {
   left: number;
 };
 
+function menuItems(menu: HTMLDivElement | null) {
+  return Array.from(
+    menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+  );
+}
+
+function targetCanReceiveFocus(target: EventTarget | null) {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
+  return Boolean(
+    target.closest(
+      'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    )
+  );
+}
+
 export function MemberActionsMenu({
   memberId,
   memberName,
@@ -28,6 +46,12 @@ export function MemberActionsMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const wasOpenRef = useRef(false);
+  const restoreFocusRef = useRef(true);
+
+  function closeMenu(restoreFocus: boolean) {
+    restoreFocusRef.current = restoreFocus;
+    setOpen(false);
+  }
 
   useLayoutEffect(() => {
     if (!open) {
@@ -66,31 +90,83 @@ export function MemberActionsMenu({
       if (target instanceof Element && target.closest('[role="dialog"]')) {
         return;
       }
-      setOpen(false);
+      closeMenu(!targetCanReceiveFocus(event.target));
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+
+      const items = menuItems(menuRef.current);
+      const activeIndex = items.findIndex(
+        (item) => item === document.activeElement
+      );
+
       if (event.key === "Escape") {
-        setOpen(false);
+        event.preventDefault();
+        closeMenu(true);
+        return;
+      }
+
+      if (items.length === 0) {
+        return;
+      }
+
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIndex =
+          activeIndex < 0
+            ? event.key === "ArrowDown"
+              ? 0
+              : items.length - 1
+            : (activeIndex + delta + items.length) % items.length;
+        items[nextIndex]?.focus();
+        return;
+      }
+
+      if (event.key === "Home") {
+        event.preventDefault();
+        items[0]?.focus();
+        return;
+      }
+
+      if (event.key === "End") {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+        return;
+      }
+
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const delta = event.shiftKey ? -1 : 1;
+        const nextIndex =
+          activeIndex < 0
+            ? 0
+            : (activeIndex + delta + items.length) % items.length;
+        items[nextIndex]?.focus();
       }
     }
 
     placeMenu();
+    menuItems(menuRef.current)[0]?.focus();
     window.addEventListener("resize", placeMenu);
     window.addEventListener("scroll", placeMenu, true);
     document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
+    // Capture so portaled menu keys are handled before ancestor keydown guards.
+    document.addEventListener("keydown", handleKeyDown, true);
 
     return () => {
       window.removeEventListener("resize", placeMenu);
       window.removeEventListener("scroll", placeMenu, true);
       document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [open]);
 
   useEffect(() => {
-    if (wasOpenRef.current && !open) {
+    if (wasOpenRef.current && !open && restoreFocusRef.current) {
       triggerRef.current?.focus();
     }
     wasOpenRef.current = open;
@@ -115,31 +191,31 @@ export function MemberActionsMenu({
             <Link
               role="menuitem"
               href={`/dashboard/members/${memberId}/edit`}
-              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading"
-              onClick={() => setOpen(false)}
+              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              onClick={() => closeMenu(true)}
             >
               Edit member
             </Link>
             <Link
               role="menuitem"
               href={`/dashboard/payments/member/${memberId}`}
-              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading"
-              onClick={() => setOpen(false)}
+              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              onClick={() => closeMenu(true)}
             >
               Payments
             </Link>
             <Link
               role="menuitem"
               href={`/dashboard/notifications/member/${memberId}`}
-              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading"
-              onClick={() => setOpen(false)}
+              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              onClick={() => closeMenu(true)}
             >
               Notifications
             </Link>
             <MemberAssignCoachAction
               memberId={memberId}
               memberName={memberName}
-              onDone={() => setOpen(false)}
+              onDone={() => closeMenu(true)}
             />
           </div>,
           document.body
@@ -163,7 +239,19 @@ export function MemberActionsMenu({
         aria-controls={open ? menuId : undefined}
         onClick={(event) => {
           event.stopPropagation();
-          setOpen((current) => !current);
+          if (open) {
+            closeMenu(true);
+            return;
+          }
+          restoreFocusRef.current = true;
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            restoreFocusRef.current = true;
+            setOpen(true);
+          }
         }}
       >
         <EllipsisVerticalIcon className="h-5 w-5" aria-hidden="true" />

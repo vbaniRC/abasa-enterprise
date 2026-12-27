@@ -110,6 +110,14 @@ export function MemberAssignCoachAction({
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const active = document.activeElement;
+      const focusInsideDialog =
+        active instanceof Node && dialogRef.current.contains(active);
+
+      if (!focusInsideDialog) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
 
       if (event.shiftKey && (active === first || active === dialogRef.current)) {
         event.preventDefault();
@@ -133,6 +141,40 @@ export function MemberAssignCoachAction({
       }
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !dialogRef.current) {
+      return;
+    }
+
+    const dialog = dialogRef.current;
+
+    function restoreDialogFocus() {
+      const active = document.activeElement;
+      const focusInside =
+        active instanceof Node && dialog.contains(active);
+      const focusedControlDisabled =
+        active instanceof HTMLButtonElement ||
+        active instanceof HTMLSelectElement ||
+        active instanceof HTMLInputElement
+          ? active.disabled
+          : false;
+
+      if (focusInside && !focusedControlDisabled) {
+        return;
+      }
+
+      const nextFocus =
+        dialog.querySelector<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled])'
+        ) ?? dialog;
+      nextFocus.focus();
+    }
+
+    restoreDialogFocus();
+    const frame = window.requestAnimationFrame(restoreDialogFocus);
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, loading, linkedCoachId, message]);
 
   const dialog =
     open && typeof document !== "undefined"
