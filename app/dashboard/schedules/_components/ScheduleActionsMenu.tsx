@@ -75,7 +75,7 @@ export function ScheduleActionsMenu({
           id={menuId}
           role="menu"
           aria-label={`Actions for ${label}`}
-          className="absolute right-0 z-20 mt-2 min-w-[11rem] rounded-2xl border border-panel bg-panel p-1 shadow-panel"
+          className="absolute right-0 z-30 mt-2 min-w-[11rem] rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel"
         >
           <Link
             role="menuitem"
