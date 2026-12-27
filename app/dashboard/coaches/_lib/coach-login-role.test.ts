@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import {
+  decideMemberToCoachRoleChange,
+  isLoginRoleChangeActor,
+  nextRoleAfterCoachAccessGrant,
+  nextRoleAfterCoachAccessRevoke,
+} from "@/app/dashboard/coaches/_lib/coach-identity";
+
+const CLUB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ACTOR = "00000000-0000-4000-8000-000000000001";
+const TARGET = "00000000-0000-4000-8000-000000000003";
+
+function pass(label: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${label}`);
+}
+
+function eligibleTarget() {
+  return {
+    id: TARGET,
+    role: "member",
+    is_owner: false,
+    club_id: CLUB,
+    coach_access: true,
+  };
+}
+
+pass("OWNER and administrator actors are eligible", () => {
+  assert.equal(isLoginRoleChangeActor({ role: "coach", is_owner: true }), true);
+  assert.equal(isLoginRoleChangeActor({ role: "owner", is_owner: false }), true);
+  assert.equal(isLoginRoleChangeActor({ role: "admin", is_owner: false }), true);
+  assert.equal(isLoginRoleChangeActor({ role: "member", is_owner: false }), false);
+  assert.equal(isLoginRoleChangeActor({ role: "coach", is_owner: false }), false);
+  assert.equal(
+    isLoginRoleChangeActor({ role: "superadmin", is_owner: false }),
+    false
+  );
+});
+
+pass("eligible member login can change to coach", () => {
+  const decision = decideMemberToCoachRoleChange({
+    actorId: ACTOR,
+    actorClubId: CLUB,
+    actor: { role: "admin", is_owner: false },
+    coachClubId: CLUB,
+    coachProfileId: TARGET,
+    target: eligibleTarget(),
+  });
+  assert.equal(decision.ok, true);
+});
+
+pass("cross-club, self, and unlinked logins are rejected", () => {
+  assert.equal(
+    decideMemberToCoachRoleChange({
+      actorId: ACTOR,
+      actorClubId: CLUB,
+      actor: { role: "admin", is_owner: false },
+      coachClubId: OTHER,
+      coachProfileId: TARGET,
+      target: eligibleTarget(),
+    }).ok,
+    false
+  );
+  assert.equal(
+    decideMemberToCoachRoleChange({
+      actorId: TARGET,
+      actorClubId: CLUB,
+      actor: { role: "admin", is_owner: false },
+      coachClubId: CLUB,
+      coachProfileId: TARGET,
+      target: eligibleTarget(),
+    }).ok,
+    false
+  );
+  assert.equal(
+    decideMemberToCoachRoleChange({
+      actorId: ACTOR,
+      actorClubId: CLUB,
+      actor: { role: "owner", is_owner: true },
+      coachClubId: CLUB,
+      coachProfileId: null,
+      target: eligibleTarget(),
+    }).ok,
+    false
+  );
+});
+
+pass("protected and unexpected roles are rejected", () => {
+  for (const target of [
+    { ...eligibleTarget(), role: "owner" },
+    { ...eligibleTarget(), role: "admin" },
+    { ...eligibleTarget(), role: "superadmin" },
+    { ...eligibleTarget(), role: "coach" },
+    { ...eligibleTarget(), role: "parent" },
+    { ...eligibleTarget(), is_owner: true, role: "member" },
+    { ...eligibleTarget(), coach_access: false },
+  ]) {
+    assert.equal(
+      decideMemberToCoachRoleChange({
+        actorId: ACTOR,
+        actorClubId: CLUB,
+        actor: { role: "admin", is_owner: false },
+        coachClubId: CLUB,
+        coachProfileId: TARGET,
+        target,
+      }).ok,
+      false
+    );
+  }
+});
+
+pass("member actor cannot change login roles", () => {
+  assert.equal(
+    decideMemberToCoachRoleChange({
+      actorId: ACTOR,
+      actorClubId: CLUB,
+      actor: { role: "member", is_owner: false },
+      coachClubId: CLUB,
+      coachProfileId: TARGET,
+      target: eligibleTarget(),
+    }).ok,
+    false
+  );
+});
+
+pass("C2 grant still preserves member role and revoke still restores it", () => {
+  assert.equal(
+    nextRoleAfterCoachAccessGrant({
+      id: TARGET,
+      role: "member",
+      is_owner: false,
+      club_id: CLUB,
+    }),
+    "member"
+  );
+  assert.equal(
+    nextRoleAfterCoachAccessRevoke({
+      id: TARGET,
+      role: "coach",
+      is_owner: false,
+      club_id: CLUB,
+    }),
+    "member"
+  );
+  assert.equal(
+    nextRoleAfterCoachAccessGrant({
+      id: ACTOR,
+      role: "admin",
+      is_owner: false,
+      club_id: CLUB,
+    }),
+    "admin"
+  );
+  assert.equal(
+    nextRoleAfterCoachAccessGrant({
+      id: ACTOR,
+      role: "coach",
+      is_owner: true,
+      club_id: CLUB,
+    }),
+    "coach"
+  );
+});
+
+pass("server action uses the session RPC and never a general role writer", () => {
+  const actions = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  const start = actions.indexOf("export async function changeLoginRoleToCoach");
+  const end = actions.indexOf("export async function getCoachIdentityState");
+  const body = actions.slice(start, end);
+  assert.match(body, /requireClubManager/);
+  assert.match(body, /rejectClosedWrites/);
+  assert.match(body, /isLoginRoleChangeActor/);
+  assert.match(body, /decideMemberToCoachRoleChange/);
+  assert.match(body, /getMembersAuthClient/);
+  assert.match(body, /change_login_role_member_to_coach/);
+  assert.doesNotMatch(body, /getMembersAdminClient\(\)[\s\S]*\.update\(/);
+  assert.doesNotMatch(body, /update-role|addCoachAction|upsertMemberProfileRole/);
+  assert.doesNotMatch(body, /role:\s*["']admin["']|role:\s*input/);
+});
+
+console.log("Coach C3c login role tests complete.");

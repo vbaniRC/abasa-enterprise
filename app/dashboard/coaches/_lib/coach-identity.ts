@@ -3,7 +3,10 @@
  * Email and name matches are never treated as identity proof.
  */
 
-import { isClubManagerProfile } from "@/app/dashboard/_lib/authz-shared";
+import {
+  isClubManagerProfile,
+  isClubOwnerProfile,
+} from "@/app/dashboard/_lib/authz-shared";
 
 export type CoachIdentityProfile = {
   id: string;
@@ -275,4 +278,92 @@ export function resolveCoachPhotoSource(input: {
 
 export function unverifiedEmailMatchCreatesLink(): false {
   return false;
+}
+
+export function isLoginRoleChangeActor(profile: {
+  role: string | null | undefined;
+  is_owner: boolean | null | undefined;
+}): boolean {
+  if ((profile.role ?? "") === "superadmin") {
+    return false;
+  }
+
+  return isClubOwnerProfile(profile) || profile.role === "admin";
+}
+
+export function decideMemberToCoachRoleChange(input: {
+  actorId: string | null;
+  actorClubId: string | null;
+  actor: {
+    role: string | null;
+    is_owner: boolean | null;
+  } | null;
+  coachClubId: string | null;
+  coachProfileId: string | null;
+  target: CoachIdentityProfile | null;
+}): { ok: true } | { ok: false; message: string } {
+  if (!input.actorId || !input.actor || !input.actorClubId) {
+    return {
+      ok: false,
+      message: "You do not have permission to change this login role.",
+    };
+  }
+
+  if (!isLoginRoleChangeActor(input.actor)) {
+    return {
+      ok: false,
+      message:
+        "Only the club OWNER or an administrator can change a login role to Coach.",
+    };
+  }
+
+  if (!input.coachClubId || input.coachClubId !== input.actorClubId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (!input.coachProfileId) {
+    return { ok: false, message: "This coach contact has no linked login." };
+  }
+
+  if (input.coachProfileId === input.actorId) {
+    return { ok: false, message: "You cannot change your own login role." };
+  }
+
+  if (!input.target) {
+    return { ok: false, message: "Linked login was not found." };
+  }
+
+  if (!input.target.club_id || input.target.club_id !== input.actorClubId) {
+    return { ok: false, message: "That login is outside this club." };
+  }
+
+  if (
+    input.target.is_owner ||
+    input.target.role === "owner" ||
+    input.target.role === "admin" ||
+    input.target.role === "superadmin"
+  ) {
+    return {
+      ok: false,
+      message:
+        "OWNER, administrator, and superadmin logins cannot be changed here.",
+    };
+  }
+
+  if (input.target.role !== "member") {
+    return {
+      ok: false,
+      message: "Only a Member login role can be changed to Coach.",
+    };
+  }
+
+  if (input.target.coach_access !== true) {
+    return {
+      ok: false,
+      message:
+        "Coach access must already be enabled before changing the login role.",
+    };
+  }
+
+  return { ok: true };
 }

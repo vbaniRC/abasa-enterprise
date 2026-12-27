@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
-import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import {
+  getMembersAdminClient,
+  getMembersAuthClient,
+} from "@/app/dashboard/members/_lib/server";
 import {
   coachEmailTaken,
   isFailure,
@@ -14,11 +17,16 @@ import {
   decideCoachMutation,
   readCoachManagementWritesEnabled,
 } from "@/app/dashboard/coaches/_lib/coach-management-gate";
-import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema";
+import {
+  probeCoachSchemaLive,
+  probeLoginRoleChangeReady,
+} from "@/app/dashboard/coaches/_lib/coach-schema";
 import {
   decideCoachLoginUnlink,
   decideGrantCoachAccess,
   decideMemberCoachLink,
+  decideMemberToCoachRoleChange,
+  isLoginRoleChangeActor,
   nextRoleAfterCoachAccessGrant,
   nextRoleAfterCoachAccessRevoke,
   profileHasCoachAccess,
@@ -750,6 +758,112 @@ export async function revokeCoachAccess(input: {
   };
 }
 
+export async function changeLoginRoleToCoach(input: {
+  coachId: unknown;
+}): Promise<CoachIdentityActionResult> {
+  const access = await requireClubManager();
+  const blocked = await rejectClosedWrites();
+  if (blocked) {
+    return blocked;
+  }
+
+  const coachId = parseCoachId(input.coachId);
+  if (!access.clubId || !coachId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (!isLoginRoleChangeActor(access.profile)) {
+    return {
+      ok: false,
+      message:
+        "Only the club OWNER or an administrator can change a login role to Coach.",
+    };
+  }
+
+  const roleChangeReady = await probeLoginRoleChangeReady();
+  if (!roleChangeReady) {
+    return {
+      ok: false,
+      message: "Login role changes are being prepared and are not yet available.",
+    };
+  }
+
+  const coach = await loadClubCoach(access.clubId, coachId);
+  if (!coach) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  const loaded = coach.profile_id
+    ? await loadClubProfile(access.clubId, coach.profile_id)
+    : { status: "missing" as const };
+  if (loaded.status === "error") {
+    return { ok: false, message: "Could not verify this login." };
+  }
+
+  const decision = decideMemberToCoachRoleChange({
+    actorId: access.profile.id,
+    actorClubId: access.clubId,
+    actor: {
+      role: access.profile.role,
+      is_owner: access.profile.is_owner,
+    },
+    coachClubId: coach.club_id,
+    coachProfileId: coach.profile_id,
+    target: loaded.status === "found" ? loaded.profile : null,
+  });
+
+  if (isFailure(decision)) {
+    return decision;
+  }
+
+  // Invoke the atomic SECURITY DEFINER RPC with the user JWT so auth.uid() resolves.
+  // Cast: @supabase/ssr 0.3 rpc generics collapse Args to never with current Database typings.
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "change_login_role_member_to_coach",
+    { p_coach_id: coachId } as never
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: "This login role could not be changed. Refresh and try again.",
+    };
+  }
+
+  const payload = data as
+    | {
+        ok?: boolean;
+        message?: string;
+        role?: string;
+        coach_access?: boolean;
+      }
+    | null;
+
+  if (
+    !payload?.ok ||
+    payload.role !== "coach" ||
+    payload.coach_access !== true
+  ) {
+    return {
+      ok: false,
+      message:
+        payload?.message ??
+        "This login role could not be changed. Refresh and try again.",
+    };
+  }
+
+  revalidatePath("/dashboard/coaches");
+  revalidatePath(`/dashboard/coaches/${coachId}`);
+  revalidatePath("/dashboard/club/members");
+  return {
+    ok: true,
+    message:
+      "Login role changed to Coach. The member record, coach contact, login, coach access, and training history were kept.",
+    coachId,
+  };
+}
+
 export async function getCoachIdentityState(coachIdInput: unknown): Promise<
   | {
       ok: true;
@@ -765,6 +879,7 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
       contactActive: boolean;
       photoPath: string | null;
       memberPhotoPath: string | null;
+      canChangeLoginRoleToCoach: boolean;
     }
   | { ok: false; message: string }
 > {
@@ -842,6 +957,29 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
     }
   }
 
+  const roleChangeReady = await probeLoginRoleChangeReady();
+  const roleChangeDecision = decideMemberToCoachRoleChange({
+    actorId: access.profile.id,
+    actorClubId: access.clubId,
+    actor: {
+      role: access.profile.role,
+      is_owner: access.profile.is_owner,
+    },
+    coachClubId: coach.club_id,
+    coachProfileId: coach.profile_id,
+    target:
+      coach.profile_id && linkedLoginRole
+        ? {
+            id: coach.profile_id,
+            role: linkedLoginRole,
+            is_owner: linkedLoginIsOwner,
+            club_id: access.clubId,
+            coach_access: coachAccess,
+            full_name: linkedLoginName,
+          }
+        : null,
+  });
+
   return {
     ok: true,
     identityReady: schema.identityReady,
@@ -861,5 +999,7 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
         ? coach.photo_path
         : null,
     memberPhotoPath,
+    canChangeLoginRoleToCoach:
+      schema.identityReady && roleChangeReady && roleChangeDecision.ok,
   };
 }

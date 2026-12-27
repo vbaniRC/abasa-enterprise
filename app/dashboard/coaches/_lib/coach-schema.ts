@@ -9,6 +9,7 @@ import {
 export type { CoachSchemaInterpretation };
 
 export const COACH_DIRECTORY_RLS_CATALOG_RPC = "coach_directory_rls_catalog";
+export const LOGIN_ROLE_CHANGE_RPC = "change_login_role_member_to_coach";
 
 /**
  * Fresh column, grant, and policy-catalog probe. Never cached.
@@ -76,6 +77,40 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
     anonStatus,
     policyCatalog,
   });
+}
+
+export async function probeLoginRoleChangeReady(): Promise<boolean> {
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!baseUrl || !serviceKey) {
+    return false;
+  }
+
+  try {
+    const openApi = await fetch(`${baseUrl}/rest/v1/`, {
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        Accept: "application/openapi+json",
+      },
+      cache: "no-store",
+    });
+
+    if (!openApi.ok) {
+      return false;
+    }
+
+    const body = (await openApi.json().catch(() => null)) as
+      | {
+          paths?: Record<string, unknown>;
+        }
+      | null;
+
+    return Boolean(body?.paths?.[`/rpc/${LOGIN_ROLE_CHANGE_RPC}`]);
+  } catch {
+    return false;
+  }
 }
 
 async function readPolicyCatalog(
