@@ -505,19 +505,28 @@ export async function unlinkCoachLogin(input: {
 
 async function loadClubProfile(
   clubId: string,
-  profileId: string
+  profileId: string,
+  includeCoachAccess = true
 ): Promise<
   | { status: "found"; profile: CoachIdentityProfile }
   | { status: "missing" }
   | { status: "error" }
 > {
   const admin = getMembersAdminClient();
-  const { data, error } = await admin
-    .from("profiles")
-    .select("id, role, is_owner, club_id, coach_access")
-    .eq("id", profileId)
-    .eq("club_id", clubId)
-    .maybeSingle();
+  const query = includeCoachAccess
+    ? admin
+        .from("profiles")
+        .select("id, role, is_owner, club_id, coach_access")
+        .eq("id", profileId)
+        .eq("club_id", clubId)
+        .maybeSingle()
+    : admin
+        .from("profiles")
+        .select("id, role, is_owner, club_id")
+        .eq("id", profileId)
+        .eq("club_id", clubId)
+        .maybeSingle();
+  const { data, error } = await query;
 
   if (error) {
     return { status: "error" };
@@ -811,7 +820,11 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
 
   let coachAccess = false;
   if (coach.profile_id) {
-    const loaded = await loadClubProfile(access.clubId, coach.profile_id);
+    const loaded = await loadClubProfile(
+      access.clubId,
+      coach.profile_id,
+      schema.identityReady
+    );
     if (loaded.status === "error") {
       return { ok: false, message: "Could not load coach identity." };
     }

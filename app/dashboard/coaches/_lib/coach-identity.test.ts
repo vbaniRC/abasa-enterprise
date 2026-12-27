@@ -227,6 +227,20 @@ pass("login unlink fails closed when the profile read fails", () => {
   assert.match(source, /if \(error\) \{\s*return \{ status: "error" \};/);
 });
 
+pass("identity panel still loads before the C2 migration", () => {
+  const source = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  const stateAt = source.indexOf("export async function getCoachIdentityState");
+  const body = source.slice(stateAt);
+  assert.match(body, /schema\.identityReady/);
+  assert.match(body, /loadClubProfile\(\s*access\.clubId,\s*coach\.profile_id,\s*schema\.identityReady\s*\)/);
+  assert.match(source, /includeCoachAccess = true/);
+  assert.match(source, /\.select\("id, role, is_owner, club_id"\)/);
+  assert.match(source, /\.select\("id, role, is_owner, club_id, coach_access"\)/);
+});
+
 pass("legacy coach login writers enable coach_access", () => {
   const createCoach = readFileSync(
     resolve("app/api/users/create-coach/route.ts"),
