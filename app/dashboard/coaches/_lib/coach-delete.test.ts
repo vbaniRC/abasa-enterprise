@@ -183,6 +183,7 @@ pass("linked login can be unlinked without deleting the profile", () => {
   assert.match(actions, /export async function unlinkCoachLogin/);
   assert.match(actions, /profile_id: null/);
   assert.match(actions, /Auth account, profile, coach contact, and training history were kept/);
+  assert.match(actions, /Could not verify coach access for this login/);
   assert.doesNotMatch(actions, /from\("profiles"\)[\s\S]{0,40}\.delete\(/);
   assert.match(panel, /Unlink login/);
 });

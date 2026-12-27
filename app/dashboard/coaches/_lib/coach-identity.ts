@@ -142,6 +142,27 @@ export function decideGrantCoachAccess(input: {
   };
 }
 
+export function decideCoachLoginUnlink(input: {
+  profileLoad: "found" | "missing" | "error";
+  profileHasCoachAccess: boolean;
+}): { ok: true } | { ok: false; message: string } {
+  if (input.profileLoad === "error") {
+    return {
+      ok: false,
+      message: "Could not verify coach access for this login.",
+    };
+  }
+
+  if (input.profileLoad === "found" && input.profileHasCoachAccess) {
+    return {
+      ok: false,
+      message: "Remove coach access before unlinking this login.",
+    };
+  }
+
+  return { ok: true };
+}
+
 export function nextRoleAfterCoachAccessGrant(profile: CoachIdentityProfile): string {
   if (
     isClubManagerProfile({

@@ -8,6 +8,7 @@ import {
   navKeysForAccess,
 } from "@/app/dashboard/_lib/authz-shared";
 import {
+  decideCoachLoginUnlink,
   decideGrantCoachAccess,
   decideMemberCoachLink,
   nextRoleAfterCoachAccessGrant,
@@ -177,6 +178,53 @@ pass("grant links the contact before enabling coach access", () => {
   assert.ok(body.indexOf('.update({ profile_id: profileId })') < body.indexOf("coach_access: true"));
   assert.match(body, /alreadyLinked/);
   assert.match(body, /if \(!alreadyLinked\)/);
+});
+
+pass("login unlink fails closed when the profile read fails", () => {
+  const failedRead = decideCoachLoginUnlink({
+    profileLoad: "error",
+    profileHasCoachAccess: false,
+  });
+  assert.equal(failedRead.ok, false);
+  if (!failedRead.ok) {
+    assert.equal(
+      failedRead.message,
+      "Could not verify coach access for this login."
+    );
+  }
+
+  const stillEnabled = decideCoachLoginUnlink({
+    profileLoad: "found",
+    profileHasCoachAccess: true,
+  });
+  assert.equal(stillEnabled.ok, false);
+
+  const accessRemoved = decideCoachLoginUnlink({
+    profileLoad: "found",
+    profileHasCoachAccess: false,
+  });
+  assert.equal(accessRemoved.ok, true);
+
+  const missingLogin = decideCoachLoginUnlink({
+    profileLoad: "missing",
+    profileHasCoachAccess: false,
+  });
+  assert.equal(missingLogin.ok, true);
+
+  const source = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  const unlinkAt = source.indexOf("export async function unlinkCoachLogin");
+  const loadAt = source.indexOf("async function loadClubProfile");
+  const body = source.slice(unlinkAt, loadAt);
+  assert.match(body, /decideCoachLoginUnlink/);
+  assert.match(body, /loaded\.status/);
+  assert.doesNotMatch(
+    body,
+    /if \(target && profileHasCoachAccess\(target\)\)/
+  );
+  assert.match(source, /if \(error\) \{\s*return \{ status: "error" \};/);
 });
 
 pass("legacy coach login writers enable coach_access", () => {

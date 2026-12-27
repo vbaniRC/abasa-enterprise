@@ -16,6 +16,7 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-management-gate";
 import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema";
 import {
+  decideCoachLoginUnlink,
   decideGrantCoachAccess,
   decideMemberCoachLink,
   nextRoleAfterCoachAccessGrant,
@@ -468,12 +469,14 @@ export async function unlinkCoachLogin(input: {
     };
   }
 
-  const target = await loadClubProfile(access.clubId, coach.profile_id);
-  if (target && profileHasCoachAccess(target)) {
-    return {
-      ok: false,
-      message: "Remove coach access before unlinking this login.",
-    };
+  const loaded = await loadClubProfile(access.clubId, coach.profile_id);
+  const decision = decideCoachLoginUnlink({
+    profileLoad: loaded.status,
+    profileHasCoachAccess:
+      loaded.status === "found" ? profileHasCoachAccess(loaded.profile) : false,
+  });
+  if (isFailure(decision)) {
+    return decision;
   }
 
   const admin = getMembersAdminClient();
@@ -500,7 +503,14 @@ export async function unlinkCoachLogin(input: {
   };
 }
 
-async function loadClubProfile(clubId: string, profileId: string) {
+async function loadClubProfile(
+  clubId: string,
+  profileId: string
+): Promise<
+  | { status: "found"; profile: CoachIdentityProfile }
+  | { status: "missing" }
+  | { status: "error" }
+> {
   const admin = getMembersAdminClient();
   const { data, error } = await admin
     .from("profiles")
@@ -509,11 +519,15 @@ async function loadClubProfile(clubId: string, profileId: string) {
     .eq("club_id", clubId)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
+  if (error) {
+    return { status: "error" };
   }
 
-  return data as CoachIdentityProfile;
+  if (!data) {
+    return { status: "missing" };
+  }
+
+  return { status: "found", profile: data as CoachIdentityProfile };
 }
 
 export async function listCoachAccessCandidates(coachIdInput: unknown): Promise<
@@ -580,7 +594,12 @@ export async function grantCoachAccess(input: {
   }
 
   const coach = await loadClubCoach(access.clubId, coachId);
-  const target = await loadClubProfile(access.clubId, profileId);
+  const loaded = await loadClubProfile(access.clubId, profileId);
+  if (loaded.status === "error") {
+    return { ok: false, message: "Could not verify this login." };
+  }
+
+  const target = loaded.status === "found" ? loaded.profile : null;
   const admin = getMembersAdminClient();
   const { data: linkedElsewhere } = await admin
     .from("coaches")
@@ -688,7 +707,12 @@ export async function revokeCoachAccess(input: {
     };
   }
 
-  const target = await loadClubProfile(access.clubId, coach.profile_id);
+  const loaded = await loadClubProfile(access.clubId, coach.profile_id);
+  if (loaded.status === "error") {
+    return { ok: false, message: "Could not verify coach access for this login." };
+  }
+
+  const target = loaded.status === "found" ? loaded.profile : null;
   if (!target) {
     return { ok: false, message: "Linked login was not found in this club." };
   }
@@ -787,8 +811,12 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
 
   let coachAccess = false;
   if (coach.profile_id) {
-    const profile = await loadClubProfile(access.clubId, coach.profile_id);
-    coachAccess = profile ? profileHasCoachAccess(profile) : false;
+    const loaded = await loadClubProfile(access.clubId, coach.profile_id);
+    if (loaded.status === "error") {
+      return { ok: false, message: "Could not load coach identity." };
+    }
+    coachAccess =
+      loaded.status === "found" ? profileHasCoachAccess(loaded.profile) : false;
   }
 
   return {
