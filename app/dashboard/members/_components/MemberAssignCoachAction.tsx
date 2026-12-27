@@ -166,7 +166,7 @@ export function MemberAssignCoachAction({
 
       const nextFocus =
         dialog.querySelector<HTMLElement>(
-          'a[href], button:not([disabled]), select:not([disabled])'
+          'button:not([disabled]), a[href], select:not([disabled])'
         ) ?? dialog;
       nextFocus.focus();
     }
@@ -231,6 +231,7 @@ export function MemberAssignCoachAction({
                     <select
                       className={`${ui.input} mt-2 max-w-full`}
                       value={existingCoachId}
+                      disabled={loading}
                       onChange={(event) => setExistingCoachId(event.target.value)}
                     >
                       <option value="">Create a new coach contact</option>

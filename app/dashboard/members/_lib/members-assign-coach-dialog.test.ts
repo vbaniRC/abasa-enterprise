@@ -55,6 +55,11 @@ test("Assign as Coach dialog is an opaque portaled modal", () => {
   assert.match(menu, /restoreFocusRef/);
   assert.match(dialog, /focusInsideDialog/);
   assert.match(dialog, /linkedCoachId, message/);
+  assert.match(dialog, /disabled=\{loading\}/);
+  assert.match(
+    dialog,
+    /button:not\(\[disabled\]\), a\[href\], select:not\(\[disabled\]\)/
+  );
 });
 
 test("Assign as Coach keeps the existing link and confirm actions", () => {
