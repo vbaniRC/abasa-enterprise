@@ -1,0 +1,195 @@
+/**
+ * Explicit Member / Coach contact / login identity helpers.
+ * Email and name matches are never treated as identity proof.
+ */
+
+import { isClubManagerProfile } from "@/app/dashboard/_lib/authz-shared";
+
+export type CoachIdentityProfile = {
+  id: string;
+  role: string | null;
+  is_owner: boolean | null;
+  club_id: string | null;
+  coach_access?: boolean | null;
+};
+
+export function profileHasCoachAccess(profile: {
+  role: string | null | undefined;
+  coach_access?: boolean | null;
+}): boolean {
+  return profile.role === "coach" || Boolean(profile.coach_access);
+}
+
+export function coachAccessLabel(enabled: boolean): "Enabled" | "Not enabled" {
+  return enabled ? "Enabled" : "Not enabled";
+}
+
+export function linkedYesNo(linked: boolean): "Yes" | "No" {
+  return linked ? "Yes" : "No";
+}
+
+export function decideMemberCoachLink(input: {
+  managerClubId: string | null;
+  memberClubId: string | null;
+  coachClubId?: string | null;
+  existingCoachIdForMember: string | null;
+  requestedCoachId?: string | null;
+  coachAlreadyLinkedMemberId?: number | null;
+  memberId: number;
+}):
+  | { ok: true; action: "existing"; coachId: string }
+  | { ok: true; action: "create" }
+  | { ok: true; action: "link"; coachId: string }
+  | { ok: false; message: string } {
+  if (!input.managerClubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  if (!input.memberClubId || input.memberClubId !== input.managerClubId) {
+    return { ok: false, message: "Member not found." };
+  }
+
+  if (input.existingCoachIdForMember) {
+    if (
+      input.requestedCoachId &&
+      input.requestedCoachId !== input.existingCoachIdForMember
+    ) {
+      return {
+        ok: false,
+        message: "This member is already linked to a coach contact.",
+      };
+    }
+
+    return {
+      ok: true,
+      action: "existing",
+      coachId: input.existingCoachIdForMember,
+    };
+  }
+
+  if (!input.requestedCoachId) {
+    return { ok: true, action: "create" };
+  }
+
+  if (!input.coachClubId || input.coachClubId !== input.managerClubId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (
+    input.coachAlreadyLinkedMemberId != null &&
+    input.coachAlreadyLinkedMemberId !== input.memberId
+  ) {
+    return {
+      ok: false,
+      message: "This coach contact is already linked to another member.",
+    };
+  }
+
+  return { ok: true, action: "link", coachId: input.requestedCoachId };
+}
+
+export function decideGrantCoachAccess(input: {
+  managerClubId: string | null;
+  coachClubId: string | null;
+  coachProfileId: string | null;
+  target: CoachIdentityProfile | null;
+  profileAlreadyLinkedCoachId: string | null;
+  coachId: string;
+}): { ok: true; preserveRole: boolean } | { ok: false; message: string } {
+  if (!input.managerClubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  if (!input.coachClubId || input.coachClubId !== input.managerClubId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (!input.target) {
+    return { ok: false, message: "Verified login was not found." };
+  }
+
+  if (!input.target.club_id || input.target.club_id !== input.managerClubId) {
+    return { ok: false, message: "That login is outside this club." };
+  }
+
+  if (input.coachProfileId && input.coachProfileId !== input.target.id) {
+    return {
+      ok: false,
+      message: "This coach contact is already linked to another login.",
+    };
+  }
+
+  if (
+    input.profileAlreadyLinkedCoachId &&
+    input.profileAlreadyLinkedCoachId !== input.coachId
+  ) {
+    return {
+      ok: false,
+      message: "That login is already linked to another coach contact.",
+    };
+  }
+
+  return {
+    ok: true,
+    preserveRole: isClubManagerProfile({
+      role: input.target.role,
+      is_owner: input.target.is_owner,
+    }),
+  };
+}
+
+export function nextRoleAfterCoachAccessGrant(profile: CoachIdentityProfile): string {
+  if (
+    isClubManagerProfile({
+      role: profile.role,
+      is_owner: profile.is_owner,
+    })
+  ) {
+    return profile.role ?? "admin";
+  }
+
+  if (profile.role === "coach") {
+    return "coach";
+  }
+
+  return profile.role ?? "member";
+}
+
+export function nextRoleAfterCoachAccessRevoke(profile: CoachIdentityProfile): string {
+  if (
+    isClubManagerProfile({
+      role: profile.role,
+      is_owner: profile.is_owner,
+    })
+  ) {
+    return profile.role ?? "admin";
+  }
+
+  if (profile.role === "coach") {
+    return "member";
+  }
+
+  return profile.role ?? "member";
+}
+
+export function resolveCoachPhotoSource(input: {
+  coachPhotoPath: string | null | undefined;
+  memberPhotoPath: string | null | undefined;
+}): {
+  path: string | null;
+  source: "coach" | "member" | "none";
+} {
+  if (input.coachPhotoPath) {
+    return { path: input.coachPhotoPath, source: "coach" };
+  }
+
+  if (input.memberPhotoPath) {
+    return { path: input.memberPhotoPath, source: "member" };
+  }
+
+  return { path: null, source: "none" };
+}
+
+export function unverifiedEmailMatchCreatesLink(): false {
+  return false;
+}

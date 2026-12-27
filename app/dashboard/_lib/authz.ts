@@ -30,6 +30,7 @@ export type DashboardProfile = {
   club_id: string | null;
   full_name: string | null;
   email: string | null;
+  coach_access: boolean;
 };
 
 export type DashboardAccess = {
@@ -38,20 +39,46 @@ export type DashboardAccess = {
   clubId: string | null;
   canManageClub: boolean;
   role: string | null;
+  coachAccess: boolean;
 };
 
 export const getDashboardAccess = cache(async (): Promise<DashboardAccess> => {
   const user = await requireMembersUser();
   const supabase = getMembersAdminClient();
-  const { data: profile, error } = await supabase
+  const withCoachAccess = await supabase
     .from("profiles")
-    .select("id, role, is_owner, club_id, full_name, email")
+    .select("id, role, is_owner, club_id, full_name, email, coach_access")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (error) {
+  const fallback =
+    withCoachAccess.error &&
+    /coach_access/i.test(withCoachAccess.error.message)
+      ? await supabase
+          .from("profiles")
+          .select("id, role, is_owner, club_id, full_name, email")
+          .eq("id", user.id)
+          .maybeSingle()
+      : withCoachAccess;
+
+  if (fallback.error) {
     throw new Error("Unable to verify dashboard permissions.");
   }
+
+  const profile = fallback.data as
+    | {
+        id: string;
+        role: string;
+        is_owner: boolean | null;
+        club_id: string | null;
+        full_name: string | null;
+        email: string | null;
+        coach_access?: boolean | null;
+      }
+    | null;
+  const coachAccess = Boolean(
+    profile && (profile.coach_access || profile.role === "coach")
+  );
 
   const normalized = profile
     ? {
@@ -61,6 +88,7 @@ export const getDashboardAccess = cache(async (): Promise<DashboardAccess> => {
         club_id: profile.club_id ?? null,
         full_name: profile.full_name ?? null,
         email: profile.email ?? null,
+        coach_access: coachAccess,
       }
     : null;
 
@@ -70,6 +98,7 @@ export const getDashboardAccess = cache(async (): Promise<DashboardAccess> => {
     clubId: normalized?.club_id ?? null,
     canManageClub: normalized ? isClubManagerProfile(normalized) : false,
     role: normalized?.role ?? null,
+    coachAccess: Boolean(normalized?.coach_access),
   };
 });
 

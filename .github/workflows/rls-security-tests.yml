@@ -31,6 +31,12 @@ name: RLS security tests
       - "app/dashboard/parents/_lib/parent-management-actions.ts"
       - "app/dashboard/parents/_components/ParentImportWizard.tsx"
       - "app/dashboard/coaches/**"
+      - "app/dashboard/members/_components/MemberActionsMenu.tsx"
+      - "app/dashboard/members/_components/MemberAssignCoachAction.tsx"
+      - "app/dashboard/_lib/authz.ts"
+      - "app/dashboard/_lib/authz-shared.ts"
+      - "app/dashboard/_lib/coach-gate.ts"
+      - "supabase/ci/coaches_staff_c2/**"
       - "docs/security/coach-auth-paths-assessment.md"
       - "scripts/ci-rls-security-run.sh"
       - "scripts/rls-grant-club-hardening-isolated-check.mjs"
@@ -117,6 +123,10 @@ jobs:
           npx --yes tsx --test app/dashboard/coaches/_lib/coach-directory.test.ts
           npx --yes tsx --test app/dashboard/coaches/_lib/coaches-export.test.ts
           npx --yes tsx --test app/dashboard/coaches/_lib/coaches-actions-menu.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-identity.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-c2-ui.contract.test.ts
+          npx --yes tsx app/dashboard/_lib/authz.test.ts
+          npx --yes tsx app/dashboard/_lib/coach-identity-contract.test.ts
 
       - name: Quarantine repo migrations for controlled baseline
         run: |

@@ -54,12 +54,10 @@ export async function getSessionCoachAssignments(
     return null;
   }
 
-  const [{ data: assignments, error: assignError }, { data: coaches, error: coachError }] =
-    await Promise.all([
-      supabase
-        .from("training_session_coaches")
-        .select(
-          `
+  const assignmentsQuery = supabase
+    .from("training_session_coaches")
+    .select(
+      `
           id,
           profile_id,
           assigned_at,
@@ -69,17 +67,33 @@ export async function getSessionCoachAssignments(
             email
           )
         `
-        )
-        .eq("session_id", parsed.data)
-        .eq("club_id", clubId)
-        .order("assigned_at", { ascending: false }),
-      supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .eq("club_id", clubId)
-        .eq("role", "coach")
-        .order("full_name", { ascending: true }),
-    ]);
+    )
+    .eq("session_id", parsed.data)
+    .eq("club_id", clubId)
+    .order("assigned_at", { ascending: false });
+
+  const coachAccessQuery = await supabase
+    .from("profiles")
+    .select("id, full_name, email")
+    .eq("club_id", clubId)
+    .or("role.eq.coach,coach_access.eq.true")
+    .order("full_name", { ascending: true });
+
+  const coachesQuery =
+    coachAccessQuery.error && /coach_access/i.test(coachAccessQuery.error.message)
+      ? await supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .eq("club_id", clubId)
+          .eq("role", "coach")
+          .order("full_name", { ascending: true })
+      : coachAccessQuery;
+
+  const [{ data: assignments, error: assignError }] = await Promise.all([
+    assignmentsQuery,
+  ]);
+  const coaches = coachesQuery.data;
+  const coachError = coachesQuery.error;
 
   if (assignError || coachError) {
     throw new Error("Unable to load session coach assignments.");

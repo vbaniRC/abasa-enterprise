@@ -269,6 +269,10 @@ pass("cross-club coach access rejected", () => {
         phone: null,
         active: true,
         linkedLogin: false,
+        linkedMember: false,
+        coachAccess: false,
+        photoUrl: null,
+        photoSource: "none",
         programIds: [],
         groupIds: [],
         programsLabel: "No linked login",
@@ -283,6 +287,10 @@ pass("cross-club coach access rejected", () => {
         phone: null,
         active: true,
         linkedLogin: false,
+        linkedMember: false,
+        coachAccess: false,
+        photoUrl: null,
+        photoSource: "none",
         programIds: [],
         groupIds: [],
         programsLabel: "No linked login",
@@ -367,7 +375,9 @@ pass("no auth user, profile, invitation, or email is created", () => {
     resolve("app/dashboard/coaches/_lib/coach-management-actions.ts"),
     "utf8"
   );
-  assert.doesNotMatch(actions, /auth\.admin|createUser|inviteUser|from\("profiles"\)|nodemailer|create-coach/);
+  assert.doesNotMatch(actions, /auth\.admin|createUser|inviteUser|nodemailer|create-coach/);
+  assert.match(actions, /from\("profiles"\)/);
+  assert.match(actions, /coach_access/);
   const row = coachInsertRow({
     clubId: CLUB,
     firstName: "Ana",
@@ -385,7 +395,7 @@ pass("existing coach session workflow stays exclusive", () => {
     resolve("app/dashboard/training-sessions/_lib/actions.ts"),
     "utf8"
   );
-  assert.match(gate, /access\.canManageClub/);
+  assert.match(gate, /hasCoachCapability/);
   assert.match(sessions, /assign_training_session_coach/);
   assert.doesNotMatch(
     readFileSync(resolve("app/dashboard/coaches/_lib/coach-management-actions.ts"), "utf8"),
@@ -399,9 +409,14 @@ pass("owner plus coach permissions stay unchanged", () => {
     "utf8"
   );
   assert.match(shared, /is_owner/);
+  assert.match(shared, /hasCoachCapability/);
   assert.match(
     readFileSync(resolve("app/dashboard/_lib/coach-gate.ts"), "utf8"),
-    /role !== "coach"/
+    /hasCoachCapability/
+  );
+  assert.doesNotMatch(
+    readFileSync(resolve("app/dashboard/_lib/coach-gate.ts"), "utf8"),
+    /access\.canManageClub/
   );
 });
 

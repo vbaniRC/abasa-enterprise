@@ -47,9 +47,19 @@ import {
   readCoachManagementWritesEnabled,
 } from "@/app/dashboard/coaches/_lib/coach-management-gate";
 import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema";
+import {
+  profileHasCoachAccess,
+  resolveCoachPhotoSource,
+} from "@/app/dashboard/coaches/_lib/coach-identity";
+import {
+  createMemberPhotoSignedUrls,
+} from "@/app/dashboard/members/_lib/photos";
+import { getMembersAuthClient } from "@/app/dashboard/members/_lib/server";
 
 const DIRECTORY_COLUMNS =
   "id, club_id, first_name, last_name, email, phone, active, profile_id";
+const DIRECTORY_COLUMNS_C2 =
+  "id, club_id, first_name, last_name, email, phone, active, profile_id, member_id, photo_path";
 const PAGE_SIZE = 200;
 
 async function loadPagedRows<T>(
@@ -100,6 +110,8 @@ type CoachRow = {
   phone: string | null;
   active: boolean;
   profile_id: string | null;
+  member_id?: number | null;
+  photo_path?: string | null;
 };
 
 function emptyDirectoryRow(
@@ -122,6 +134,10 @@ function emptyDirectoryRow(
     phone: row.phone,
     active: row.active,
     linkedLogin,
+    linkedMember: Boolean(row.member_id),
+    coachAccess: false,
+    photoUrl: null,
+    photoSource: "none",
     programIds: assignment?.programIds ?? [],
     groupIds: assignment?.groupIds ?? [],
     programsLabel:
@@ -210,18 +226,23 @@ async function loadClubGroups(
   }));
 }
 
-async function loadAllClubCoaches(clubId: string): Promise<CoachRow[] | null> {
+async function loadAllClubCoaches(
+  clubId: string,
+  identityReady: boolean
+): Promise<CoachRow[] | null> {
   const admin = getMembersAdminClient();
-  const rows = await loadPagedRows<CoachRow>((from, to) =>
-    admin
-      .from("coaches")
-      .select(DIRECTORY_COLUMNS)
+  const rows = await loadPagedRows<CoachRow>((from, to) => {
+    const query = admin.from("coaches");
+    const selected = identityReady
+      ? query.select(DIRECTORY_COLUMNS_C2)
+      : query.select(DIRECTORY_COLUMNS);
+    return selected
       .eq("club_id", clubId)
       .order("last_name", { ascending: true })
       .order("first_name", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, to)
-  );
+      .range(from, to);
+  });
 
   if (!rows) {
     return null;
@@ -333,9 +354,10 @@ async function loadDirectoryRows(clubId: string): Promise<
     }
   | null
 > {
+  const schema = await probeCoachSchemaLive();
   const [rows, programs, groups, scheduleAssignments, sessionAssignments] =
     await Promise.all([
-      loadAllClubCoaches(clubId),
+      loadAllClubCoaches(clubId, schema.identityReady),
       loadClubPrograms(clubId),
       loadClubGroups(clubId),
       loadScheduleAssignments(clubId),
@@ -360,13 +382,96 @@ async function loadDirectoryRows(clubId: string): Promise<
     sessionAssignments,
   });
 
+  const coaches = coachesVisibleToClub(
+    rows.map((row) => emptyDirectoryRow(row, assignments.get(row.id))),
+    clubId
+  );
+
+  if (!schema.identityReady) {
+    return { programs, groups, coaches };
+  }
+
+  const admin = getMembersAdminClient();
+  const profileIds = rows
+    .map((row) => row.profile_id)
+    .filter((id): id is string => Boolean(id));
+  const memberIds = rows
+    .map((row) => row.member_id)
+    .filter((id): id is number => typeof id === "number");
+
+  const [{ data: profiles }, { data: members }] = await Promise.all([
+    profileIds.length
+      ? admin
+          .from("profiles")
+          .select("id, role, coach_access, club_id")
+          .eq("club_id", clubId)
+          .in("id", profileIds)
+      : Promise.resolve({ data: [] }),
+    memberIds.length
+      ? admin
+          .from("members")
+          .select("id, photo_path, club_id")
+          .eq("club_id", clubId)
+          .in("id", memberIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const profileById = new Map(
+    ((profiles ?? []) as Array<{
+      id: string;
+      role: string | null;
+      coach_access: boolean | null;
+      club_id: string | null;
+    }>)
+      .filter((profile) => profile.club_id === clubId)
+      .map((profile) => [profile.id, profile])
+  );
+  const memberPhotoById = new Map(
+    ((members ?? []) as Array<{
+      id: number;
+      photo_path: string | null;
+      club_id: string;
+    }>)
+      .filter((member) => member.club_id === clubId)
+      .map((member) => [member.id, member.photo_path])
+  );
+
+  const resolved = coaches.map((coach) => {
+    const row = rows.find((item) => item.id === coach.id);
+    const profile = row?.profile_id ? profileById.get(row.profile_id) : null;
+    const photo = resolveCoachPhotoSource({
+      coachPhotoPath: row?.photo_path,
+      memberPhotoPath:
+        typeof row?.member_id === "number"
+          ? memberPhotoById.get(row.member_id)
+          : null,
+    });
+    return {
+      ...coach,
+      linkedMember: Boolean(row?.member_id),
+      coachAccess: profile ? profileHasCoachAccess(profile) : false,
+      photoSource: photo.source,
+      photoPath: photo.path,
+    };
+  });
+
+  let urlByPath = new Map<string, string>();
+  try {
+    urlByPath = await createMemberPhotoSignedUrls(
+      getMembersAuthClient(),
+      resolved.map((coach) => coach.photoPath)
+    );
+  } catch {
+    urlByPath = new Map();
+  }
+
   return {
     programs,
     groups,
-    coaches: coachesVisibleToClub(
-      rows.map((row) => emptyDirectoryRow(row, assignments.get(row.id))),
-      clubId
-    ),
+    coaches: resolved.map(({ photoPath, ...coach }) => ({
+      ...coach,
+      photoUrl: photoPath ? urlByPath.get(photoPath) ?? null : null,
+    })),
   };
 }
 

@@ -55,6 +55,26 @@ pass("coach nav includes my training sessions", () => {
   assert.deepEqual(keys, ["my-training-sessions", "access", "logout"]);
 });
 
+pass("owner plus coach keeps manager nav and adds my training sessions", () => {
+  const keys = navKeysForAccess({
+    canManageClub: true,
+    role: "owner",
+    coachAccess: true,
+  });
+  assert.ok(keys.includes("dashboard"));
+  assert.ok(keys.includes("coaches"));
+  assert.ok(keys.includes("my-training-sessions"));
+});
+
+pass("owner without coach access does not get my training sessions", () => {
+  const keys = navKeysForAccess({
+    canManageClub: true,
+    role: "owner",
+    coachAccess: false,
+  });
+  assert.ok(!keys.includes("my-training-sessions"));
+});
+
 pass("parent/member nav excludes manager modules", () => {
   for (const role of ["parent", "member"]) {
     const keys = navKeysForAccess({ canManageClub: false, role });

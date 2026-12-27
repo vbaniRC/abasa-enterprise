@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { EllipsisVerticalIcon } from "@heroicons/react/24/outline";
 
+import { MemberAssignCoachAction } from "@/app/dashboard/members/_components/MemberAssignCoachAction";
+
 type MemberActionsMenuProps = {
   memberId: number;
   memberName: string;
@@ -96,6 +98,11 @@ export function MemberActionsMenu({
           >
             Notifications
           </Link>
+          <MemberAssignCoachAction
+            memberId={memberId}
+            memberName={memberName}
+            onDone={() => setOpen(false)}
+          />
         </div>
       ) : null}
     </div>

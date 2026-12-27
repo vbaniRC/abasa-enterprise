@@ -22,13 +22,13 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!baseUrl || !serviceKey || !anonKey) {
-    return { columnsReady: false, rlsVerified: false };
+    return { columnsReady: false, rlsVerified: false, identityReady: false };
   }
 
   try {
     getMembersAdminClient();
   } catch {
-    return { columnsReady: false, rlsVerified: false };
+    return { columnsReady: false, rlsVerified: false, identityReady: false };
   }
 
   const headers = {

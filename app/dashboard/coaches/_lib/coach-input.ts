@@ -41,6 +41,10 @@ export type CoachDirectoryRow = {
   phone: string | null;
   active: boolean;
   linkedLogin: boolean;
+  linkedMember: boolean;
+  coachAccess: boolean;
+  photoUrl: string | null;
+  photoSource: "coach" | "member" | "none";
   programIds: string[];
   groupIds: string[];
   programsLabel: string;
@@ -363,6 +367,7 @@ function coachesTable(spec: unknown): CoachOpenApiTable | null {
 export type CoachSchemaInterpretation = {
   columnsReady: boolean;
   rlsVerified: boolean;
+  identityReady: boolean;
 };
 
 /**
@@ -411,8 +416,31 @@ export function interpretCoachSchema(input: {
     !/using\s*\(\s*true\s*\)/i.test(catalog) &&
     !/(^|\s)true(\s|$)/i.test(catalog);
 
+  const profiles =
+    input.openApi && typeof input.openApi === "object"
+      ? ((input.openApi as {
+          definitions?: Record<string, { properties?: Record<string, unknown> }>;
+          components?: {
+            schemas?: Record<string, { properties?: Record<string, unknown> }>;
+          };
+        }).definitions ??
+          (input.openApi as {
+            components?: {
+              schemas?: Record<string, { properties?: Record<string, unknown> }>;
+            };
+          }).components?.schemas)?.profiles
+      : null;
+  const identityReady =
+    columnsReady &&
+    has("member_id") &&
+    has("photo_path") &&
+    !required.includes("member_id") &&
+    !required.includes("photo_path") &&
+    Boolean(profiles?.properties?.coach_access);
+
   return {
     columnsReady,
     rlsVerified: columnsReady && anonDenied && managerPolicies,
+    identityReady,
   };
 }
