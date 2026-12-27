@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  CoachOverlayMenu,
+  coachMenuItemClassName,
+} from "@/app/dashboard/coaches/_components/CoachOverlayMenu";
 import {
   deleteCoachContact,
   getCoachDeletePreview,
@@ -32,6 +37,9 @@ export function CoachRowActions({
   const router = useRouter();
   const titleId = useId();
   const deleteTitleId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const statusDialogRef = useRef<HTMLDivElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -41,6 +49,59 @@ export function CoachRowActions({
   const [busy, setBusy] = useState(false);
   const nextActive = !active;
   const actionLabel = active ? "Deactivate" : "Activate";
+  const dialogWasOpenRef = useRef(false);
+  const [actionsVisible, setActionsVisible] = useState(true);
+
+  useEffect(() => {
+    if (open) {
+      dialogWasOpenRef.current = true;
+      statusDialogRef.current?.focus();
+      return;
+    }
+    if (deleteOpen) {
+      dialogWasOpenRef.current = true;
+      deleteDialogRef.current?.focus();
+      return;
+    }
+    if (dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      const triggers = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          `[data-coach-actions="${coachId}"] button[aria-haspopup="menu"]`
+        )
+      );
+      triggers.find((trigger) => trigger.getClientRects().length > 0)?.focus();
+    }
+  }, [open, deleteOpen, coachId]);
+
+  useEffect(() => {
+    function updateVisibility() {
+      const root = rootRef.current;
+      setActionsVisible(Boolean(root && root.getClientRects().length > 0));
+    }
+
+    updateVisibility();
+    window.addEventListener("resize", updateVisibility);
+    return () => window.removeEventListener("resize", updateVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!open && !deleteOpen) {
+      return;
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || busy) {
+        return;
+      }
+      event.preventDefault();
+      setOpen(false);
+      setDeleteOpen(false);
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, deleteOpen, busy]);
 
   async function confirmStatus() {
     if (!canWrite || busy) {
@@ -114,16 +175,30 @@ export function CoachRowActions({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-3">
+    <div
+      ref={rootRef}
+      data-coach-actions={coachId}
+      className="flex flex-col items-start gap-2"
+    >
+      <CoachOverlayMenu
+        label={`Actions for ${coachName}`}
+        buttonClassName={ui.btnSecondary}
+        buttonContent="Actions"
+      >
         {showView ? (
-          <Link href={`/dashboard/coaches/${coachId}`} className={ui.link}>
+          <Link
+            role="menuitem"
+            href={`/dashboard/coaches/${coachId}`}
+            className={coachMenuItemClassName}
+          >
             View / Edit
           </Link>
         ) : null}
         <button
           type="button"
-          className={ui.link}
+          role="menuitem"
+          data-opens-dialog=""
+          className={coachMenuItemClassName}
           onClick={() => {
             setMessage(canWrite ? null : COACH_MANAGEMENT_PREPARED_MESSAGE);
             setOpen(true);
@@ -134,29 +209,48 @@ export function CoachRowActions({
         {canDelete ? (
           <button
             type="button"
-            className="font-medium text-danger transition hover:text-danger"
-            onClick={() => void openDelete()}
+            role="menuitem"
+            data-opens-dialog=""
+            className={`${coachMenuItemClassName} text-danger hover:text-danger`}
+            onClick={() => {
+              void openDelete();
+            }}
           >
             Delete Coach
           </button>
         ) : null}
-      </div>
-      {message && !open ? (
-        <p className="text-sm text-content-muted">{message}</p>
+      </CoachOverlayMenu>
+      {message && !open && !deleteOpen ? (
+        actionsVisible ? (
+          <p className="text-sm text-content-muted">{message}</p>
+        ) : typeof document !== "undefined" ? (
+          createPortal(
+            <p
+              role="status"
+              className="fixed bottom-4 left-1/2 z-30 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-panel bg-surface-overlay px-4 py-3 text-sm text-content shadow-panel"
+            >
+              {message}
+            </p>,
+            document.body
+          )
+        ) : null
       ) : null}
-      {open ? (
+      {open && typeof document !== "undefined"
+        ? createPortal(
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
           onClick={() => {
             if (!busy) setOpen(false);
           }}
         >
           <div
+            ref={statusDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel"
+            tabIndex={-1}
+            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel outline-none"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id={titleId} className="text-xl font-semibold text-heading">
@@ -191,21 +285,25 @@ export function CoachRowActions({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
-      {deleteOpen ? (
+      {deleteOpen && typeof document !== "undefined"
+        ? createPortal(
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
           onClick={() => {
             if (!busy) setDeleteOpen(false);
           }}
         >
           <div
+            ref={deleteDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={deleteTitleId}
-            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel"
+            tabIndex={-1}
+            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel outline-none"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id={deleteTitleId} className="text-xl font-semibold text-heading">
@@ -247,7 +345,8 @@ export function CoachRowActions({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
     </div>
   );

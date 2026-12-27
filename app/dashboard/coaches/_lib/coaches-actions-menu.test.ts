@@ -22,9 +22,24 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.ok(excel > print);
   assert.match(actions, />\s*Actions\s*</);
   assert.match(actions, /href="\/dashboard\/coaches\/new"/);
-  assert.match(actions, /aria-haspopup="menu"/);
-  assert.match(actions, /ArrowDown/);
-  assert.match(actions, /Escape/);
+  assert.match(actions, /CoachOverlayMenu/);
+
+  const overlay = readFileSync(
+    "app/dashboard/coaches/_components/CoachOverlayMenu.tsx",
+    "utf8"
+  );
+  assert.match(overlay, /aria-haspopup="menu"/);
+  assert.match(overlay, /createPortal/);
+  assert.match(overlay, /document\.body/);
+  assert.match(overlay, /bg-surface-overlay/);
+  assert.match(overlay, /z-40/);
+  assert.match(overlay, /ArrowDown/);
+  assert.match(overlay, /Escape/);
+  assert.match(overlay, /disabled/);
+  assert.match(overlay, /data-opens-dialog/);
+  assert.match(overlay, /triggerIsVisible/);
+  assert.match(overlay, /visibleDialogOpen/);
+  assert.doesNotMatch(overlay, /bg-panel p-1/);
 });
 
 test("row actions confirm activate and deactivate without deleting", () => {
@@ -35,12 +50,27 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /View \/ Edit/);
   assert.match(row, /Activate/);
   assert.match(row, /Deactivate/);
+  assert.match(row, /CoachOverlayMenu/);
+  assert.match(row, /bg-surface-overlay/);
   assert.match(row, /Cancel/);
   assert.match(row, /Confirm/);
   assert.match(row, /coachName/);
   assert.match(row, /Delete Coach/);
   assert.match(row, /Permanently Delete/);
   assert.match(row, /canDelete/);
+  assert.match(row, /data-opens-dialog/);
+  assert.match(row, /statusDialogRef\.current\?\.focus/);
+  assert.match(row, /deleteDialogRef\.current\?\.focus/);
+  assert.match(row, /event\.key !== "Escape"/);
+  assert.match(row, /createPortal/);
+  assert.match(row, /document\.body/);
+  assert.match(row, /data-coach-actions/);
+  assert.match(row, /actionsVisible/);
+  assert.match(row, /role="status"/);
+  assert.match(row, /message && !open && !deleteOpen/);
+  assert.match(row, /fixed bottom-4 left-1\/2 z-30/);
+  assert.match(row, /fixed inset-0 z-50/);
+  assert.doesNotMatch(row, /fixed bottom-4 left-1\/2 z-50/);
 });
 
 test("reset filters clears the controlled search field", () => {
@@ -50,6 +80,7 @@ test("reset filters clears the controlled search field", () => {
   );
   assert.match(filters, /value=\{search\}/);
   assert.match(filters, /setSearch\(filters\.search\)/);
+  assert.match(filters, /filters\.search !== seenSearch/);
   assert.doesNotMatch(filters, /defaultValue=\{filters\.search\}/);
   assert.match(filters, /Reset filters/);
 });

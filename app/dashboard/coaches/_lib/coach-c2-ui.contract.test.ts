@@ -45,14 +45,19 @@ pass("coach profile shows photo and identity controls", () => {
 
 pass("directory keeps C1 controls and adds C2 indicators", () => {
   const page = source("app/dashboard/coaches/page.tsx");
+  const list = source("app/dashboard/coaches/_components/CoachesDirectoryList.tsx");
   assert.match(page, /CoachesDirectoryActions/);
   assert.match(page, /CoachesDirectoryFilters/);
-  assert.match(page, /CoachRowActions/);
-  assert.match(page, /Linked Member/);
-  assert.match(page, /Linked login/);
-  assert.match(page, /Coach access/);
-  assert.match(page, /MemberAvatar/);
+  assert.match(page, /CoachesDirectoryList/);
   assert.match(page, /canDelete=\{directory.canDelete\}/);
+  assert.match(list, /CoachRowActions/);
+  assert.match(list, /Linked Member/);
+  assert.match(list, /Linked login/);
+  assert.match(list, /Coach access/);
+  assert.match(list, /MemberAvatar/);
+  assert.match(list, /memberLinkLabel/);
+  assert.match(list, /loginLinkLabel/);
+  assert.match(list, /coachActivityLabel/);
 });
 
 pass("OWNER delete coach uses a distinct confirmation dialog", () => {

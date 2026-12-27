@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  coachActivityLabel,
+  loginLinkLabel,
+  memberLinkLabel,
+} from "./coach-identity";
+import {
   coachAssignmentLabels,
   coachMatchesSearch,
   coachesDirectoryHref,
@@ -44,14 +49,46 @@ test("search matches first, last, full name, email, and Croatian characters", ()
   const coach = {
     firstName: "Šime",
     lastName: "Đurić",
-    email: "sime.djuric@example-club.hr",
+    email: "sime.djuric@example.test",
   };
   assert.equal(coachMatchesSearch(coach, "sime"), true);
   assert.equal(coachMatchesSearch(coach, "Đurić"), true);
   assert.equal(coachMatchesSearch(coach, "djuric"), true);
   assert.equal(coachMatchesSearch(coach, "Šime Đurić"), true);
+  assert.equal(coachMatchesSearch(coach, "Đurić Šime"), true);
   assert.equal(coachMatchesSearch(coach, "SIME.DJURIC"), true);
+  assert.equal(coachMatchesSearch(coach, "Š"), true);
+  assert.equal(coachMatchesSearch(coach, "č"), true);
   assert.equal(coachMatchesSearch(coach, "Horvat"), false);
+  assert.equal(
+    coachMatchesSearch(
+      { firstName: "Ana", lastName: "Horvat", email: "ana@example.test" },
+      "č"
+    ),
+    false
+  );
+
+  const robert = {
+    firstName: "Robert",
+    lastName: "Crevatini",
+    email: "robert@example-club.hr",
+  };
+  assert.equal(coachMatchesSearch(robert, "Robert"), true);
+  assert.equal(coachMatchesSearch(robert, "Crevatini"), true);
+  assert.equal(coachMatchesSearch(robert, "Robert Crevatini"), true);
+  assert.equal(coachMatchesSearch(robert, "crev"), true);
+  assert.equal(coachMatchesSearch({ ...robert, lastName: "Čorić" }, "Č"), true);
+  assert.equal(coachMatchesSearch({ ...robert, lastName: "Šarić" }, "Š"), true);
+  assert.equal(coachMatchesSearch({ ...robert, lastName: "Župan" }, "Ž"), true);
+  assert.equal(coachMatchesSearch(robert, "Ž"), false);
+  assert.equal(coachMatchesSearch(robert, "Š"), false);
+  assert.equal(
+    coachMatchesSearch(
+      { firstName: "Šime", lastName: "Babić", email: "sime@example.test" },
+      "Š"
+    ),
+    true
+  );
 });
 
 test("status, program, and group filters combine", () => {
@@ -175,6 +212,15 @@ test("invalid program and group filters are dropped", () => {
     }),
     `/dashboard/coaches?q=Ana&status=active&program=${PROGRAM}&group=${GROUP}`
   );
+});
+
+test("directory identity labels use explicit link and active values", () => {
+  assert.equal(memberLinkLabel(true), "Member linked");
+  assert.equal(memberLinkLabel(false), "Not linked");
+  assert.equal(loginLinkLabel(true), "Login linked");
+  assert.equal(loginLinkLabel(false), "No login linked");
+  assert.equal(coachActivityLabel(true), "Active");
+  assert.equal(coachActivityLabel(false), "Inactive");
 });
 
 test("empty filter results stay empty", () => {

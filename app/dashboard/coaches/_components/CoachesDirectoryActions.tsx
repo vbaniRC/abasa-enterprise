@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import {
+  CoachOverlayMenu,
+  coachMenuItemClassName,
+} from "@/app/dashboard/coaches/_components/CoachOverlayMenu";
 import { CoachesPrintDialog } from "@/app/dashboard/coaches/_components/CoachesPrintDialog";
 import { exportCoachesWorkbook } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import type { CoachDirectoryFilters } from "@/app/dashboard/coaches/_lib/coach-directory";
@@ -12,9 +16,6 @@ import {
   serializeCoachesPrintColumns,
   type CoachesPrintColumnId,
 } from "@/app/dashboard/coaches/_lib/coaches-print-columns";
-
-const menuItemClassName =
-  "block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading";
 
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -37,58 +38,25 @@ export function CoachesDirectoryActions({
 }: {
   filters: CoachDirectoryFilters;
 }) {
-  const [open, setOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
+  const dialogWasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+    if (printOpen || excelOpen) {
+      dialogWasOpenRef.current = true;
+      return;
     }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-        buttonRef.current?.focus();
-        return;
-      }
-
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-        return;
-      }
-
-      const items = Array.from(
-        rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
-      );
-      if (items.length === 0) return;
-      event.preventDefault();
-      const currentIndex = items.findIndex((item) => item === document.activeElement);
-      const delta = event.key === "ArrowDown" ? 1 : -1;
-      const nextIndex =
-        currentIndex < 0
-          ? event.key === "ArrowDown"
-            ? 0
-            : items.length - 1
-          : (currentIndex + delta + items.length) % items.length;
-      items[nextIndex]?.focus();
+    if (dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      rootRef.current
+        ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+        ?.focus();
     }
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
+  }, [printOpen, excelOpen]);
 
   async function exportExcel(columns: CoachesPrintColumnId[]) {
     setBusy(true);
@@ -110,9 +78,7 @@ export function CoachesDirectoryActions({
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      setOpen(false);
     } catch {
-      setOpen(false);
       setError("Coaches could not be exported.");
     } finally {
       setBusy(false);
@@ -121,69 +87,44 @@ export function CoachesDirectoryActions({
 
   return (
     <div ref={rootRef} className="inline-flex flex-col items-end">
-      <div className="relative inline-flex">
-        <button
-          ref={buttonRef}
-          type="button"
-          className={ui.btnSecondary}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          onClick={() => setOpen((current) => !current)}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
-              if (!open) {
-                event.preventDefault();
-                setOpen(true);
-              }
-            }
-          }}
+      <CoachOverlayMenu
+        label="Coaches actions"
+        buttonClassName={ui.btnSecondary}
+        buttonContent={
+          <>
+            Actions
+            <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
+          </>
+        }
+        menuClassName="w-[min(18rem,calc(100vw-2rem))]"
+      >
+        <Link
+          role="menuitem"
+          href="/dashboard/coaches/new"
+          className={coachMenuItemClassName}
         >
-          Actions
-          <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
+          + Add Coach
+        </Link>
+        <button
+          type="button"
+          role="menuitem"
+          data-opens-dialog=""
+          className={coachMenuItemClassName}
+          onClick={() => setPrintOpen(true)}
+        >
+          Print / PDF
         </button>
-
-        {open ? (
-          <div
-            id={menuId}
-            role="menu"
-            aria-label="Coaches actions"
-            className="absolute right-0 top-full z-30 mt-2 w-[min(18rem,calc(100vw-5rem))] rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel"
-          >
-            <Link
-              role="menuitem"
-              href="/dashboard/coaches/new"
-              className={menuItemClassName}
-              onClick={() => setOpen(false)}
-            >
-              + Add Coach
-            </Link>
-            <button
-              type="button"
-              role="menuitem"
-              className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading"
-              onClick={() => {
-                setOpen(false);
-                setPrintOpen(true);
-              }}
-            >
-              Print / PDF
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={busy}
-              className="block w-full rounded-xl px-3 py-2 text-left text-sm text-content transition hover:bg-panel-inset hover:text-heading disabled:opacity-60"
-              onClick={() => {
-                setOpen(false);
-                setExcelOpen(true);
-              }}
-            >
-              {busy ? "Exporting…" : "Export to Excel"}
-            </button>
-          </div>
-        ) : null}
-      </div>
+        <button
+          type="button"
+          role="menuitem"
+          data-opens-dialog=""
+          disabled={busy}
+          className={`${coachMenuItemClassName} disabled:opacity-60`}
+          onClick={() => setExcelOpen(true)}
+        >
+          {busy ? "Exporting…" : "Export to Excel"}
+        </button>
+      </CoachOverlayMenu>
 
       {error ? (
         <p className="mt-2 text-sm text-danger" role="alert">

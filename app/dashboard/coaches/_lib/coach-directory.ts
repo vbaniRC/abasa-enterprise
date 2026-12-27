@@ -98,14 +98,26 @@ export function coachMatchesSearch(
     return true;
   }
 
-  const haystacks = [
+  const nameHaystacks = [
     coach.firstName,
     coach.lastName,
     coachFullName(coach),
-    coach.email,
   ].map(foldCoachSearch);
+  const tokens = term.split(/\s+/).filter(Boolean);
+  const nameMatch = tokens.every((token) =>
+    nameHaystacks.some((value) => value.includes(token))
+  );
 
-  return haystacks.some((value) => value.includes(term));
+  if (nameMatch) {
+    return true;
+  }
+
+  // Single-letter queries stay on names so Č / Š / Ž do not match every email.
+  if (term.length < 2) {
+    return false;
+  }
+
+  return foldCoachSearch(coach.email).includes(term);
 }
 
 export function coachAssignmentLabels(input: {

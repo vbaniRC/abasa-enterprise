@@ -32,6 +32,20 @@ export function linkedYesNo(linked: boolean): "Yes" | "No" {
   return linked ? "Yes" : "No";
 }
 
+export function memberLinkLabel(linked: boolean): "Member linked" | "Not linked" {
+  return linked ? "Member linked" : "Not linked";
+}
+
+export function loginLinkLabel(
+  linked: boolean
+): "Login linked" | "No login linked" {
+  return linked ? "Login linked" : "No login linked";
+}
+
+export function coachActivityLabel(active: boolean): "Active" | "Inactive" {
+  return active ? "Active" : "Inactive";
+}
+
 export function decideMemberCoachLink(input: {
   managerClubId: string | null;
   memberClubId: string | null;

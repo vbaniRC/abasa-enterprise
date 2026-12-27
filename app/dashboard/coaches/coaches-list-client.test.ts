@@ -45,9 +45,14 @@ pass("directory select omits payroll columns", () => {
   assert.doesNotMatch(actions, /cijena_po_satu/);
   assert.doesNotMatch(listPage, /\boib\b/);
   assert.doesNotMatch(listPage, /\biban\b/);
-  assert.match(listPage, /Programs/);
-  assert.match(listPage, /Groups/);
+  const list = readFileSync(
+    resolve("app/dashboard/coaches/_components/CoachesDirectoryList.tsx"),
+    "utf8"
+  );
+  assert.match(list, /Programs/);
+  assert.match(list, /groupsLabel/);
   assert.match(listPage, /Reset filters|CoachesDirectoryFilters/);
+  assert.match(listPage, /No matching coaches/);
 });
 
 pass("query errors are not shown as an empty directory", () => {
