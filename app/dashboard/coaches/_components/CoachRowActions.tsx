@@ -50,6 +50,7 @@ export function CoachRowActions({
   const nextActive = !active;
   const actionLabel = active ? "Deactivate" : "Activate";
   const dialogWasOpenRef = useRef(false);
+  const [actionsVisible, setActionsVisible] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -72,6 +73,17 @@ export function CoachRowActions({
       triggers.find((trigger) => trigger.getClientRects().length > 0)?.focus();
     }
   }, [open, deleteOpen, coachId]);
+
+  useEffect(() => {
+    function updateVisibility() {
+      const root = rootRef.current;
+      setActionsVisible(Boolean(root && root.getClientRects().length > 0));
+    }
+
+    updateVisibility();
+    window.addEventListener("resize", updateVisibility);
+    return () => window.removeEventListener("resize", updateVisibility);
+  }, []);
 
   useEffect(() => {
     if (!open && !deleteOpen) {
@@ -209,7 +221,19 @@ export function CoachRowActions({
         ) : null}
       </CoachOverlayMenu>
       {message && !open ? (
-        <p className="text-sm text-content-muted">{message}</p>
+        actionsVisible ? (
+          <p className="text-sm text-content-muted">{message}</p>
+        ) : typeof document !== "undefined" ? (
+          createPortal(
+            <p
+              role="status"
+              className="fixed bottom-4 left-1/2 z-50 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-panel bg-surface-overlay px-4 py-3 text-sm text-content shadow-panel"
+            >
+              {message}
+            </p>,
+            document.body
+          )
+        ) : null
       ) : null}
       {open && typeof document !== "undefined"
         ? createPortal(
