@@ -688,6 +688,32 @@ as $$
   );
 $$;
 
+create or replace function private.enforce_coach_role_sets_access()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.role = 'coach'
+     and (
+       tg_op = 'INSERT'
+       or old.role is distinct from 'coach'
+     ) then
+    new.coach_access := true;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_profiles_coach_role_sets_access on public.profiles;
+create trigger trg_profiles_coach_role_sets_access
+before insert or update of role
+on public.profiles
+for each row
+execute function private.enforce_coach_role_sets_access();
+
 create or replace function private.current_profile_has_coach_access()
 returns boolean
 language sql

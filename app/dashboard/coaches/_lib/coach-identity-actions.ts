@@ -610,6 +610,8 @@ export async function grantCoachAccess(input: {
     return { ok: false, message: "Verified login was not found." };
   }
 
+  const alreadyLinked = coach?.profile_id === profileId;
+
   const { data: linked, error: linkError } = await admin
     .from("coaches")
     .update({ profile_id: profileId })
@@ -634,12 +636,14 @@ export async function grantCoachAccess(input: {
     .eq("club_id", access.clubId);
 
   if (profileError) {
-    await admin
-      .from("coaches")
-      .update({ profile_id: null })
-      .eq("id", coachId)
-      .eq("club_id", access.clubId)
-      .eq("profile_id", profileId);
+    if (!alreadyLinked) {
+      await admin
+        .from("coaches")
+        .update({ profile_id: null })
+        .eq("id", coachId)
+        .eq("club_id", access.clubId)
+        .eq("profile_id", profileId);
+    }
     return {
       ok: false,
       message: "Could not enable coach access.",

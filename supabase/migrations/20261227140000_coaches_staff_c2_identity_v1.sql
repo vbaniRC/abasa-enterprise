@@ -8,12 +8,13 @@
 -- Rollback considerations:
 --   1. Drop trigger trg_coaches_member_same_club and function private.enforce_coach_member_same_club.
 --   2. Drop unique index idx_coaches_club_member_unique.
---   3. Drop columns coaches.member_id, coaches.photo_path, profiles.coach_access.
---   4. Restore previous has_active_session_coach_assignment, assign_training_session_coach,
+--   3. Drop trigger trg_profiles_coach_role_sets_access and function private.enforce_coach_role_sets_access.
+--   4. Drop columns coaches.member_id, coaches.photo_path, profiles.coach_access.
+--   5. Restore previous has_active_session_coach_assignment, assign_training_session_coach,
 --      and link_hr_coach_profile bodies from schema history.
---   5. Restore member_photos_insert_club_scoped to the member-only INSERT check.
---   6. Restore coaches_delete_managers_same_club to manager-scoped DELETE.
---   7. Restore previous coach foreign-key ON DELETE actions.
+--   6. Restore member_photos_insert_club_scoped to the member-only INSERT check.
+--   7. Restore coaches_delete_managers_same_club to manager-scoped DELETE.
+--   8. Restore previous coach foreign-key ON DELETE actions.
 --   Existing rows and storage objects are left intact by rollback of the new columns.
 
 begin;
@@ -25,6 +26,34 @@ update public.profiles
 set coach_access = true
 where role = 'coach'
   and coach_access is distinct from true;
+
+create or replace function private.enforce_coach_role_sets_access()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.role = 'coach'
+     and (
+       tg_op = 'INSERT'
+       or old.role is distinct from 'coach'
+     ) then
+    new.coach_access := true;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_profiles_coach_role_sets_access on public.profiles;
+create trigger trg_profiles_coach_role_sets_access
+before insert or update of role
+on public.profiles
+for each row
+execute function private.enforce_coach_role_sets_access();
+
+revoke all on function private.enforce_coach_role_sets_access() from public;
 
 alter table public.coaches
   add column if not exists member_id bigint references public.members(id) on delete set null;

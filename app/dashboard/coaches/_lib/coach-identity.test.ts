@@ -175,6 +175,19 @@ pass("grant links the contact before enabling coach access", () => {
   const revokeAt = source.indexOf("export async function revokeCoachAccess");
   const body = source.slice(grantAt, revokeAt);
   assert.ok(body.indexOf('.update({ profile_id: profileId })') < body.indexOf("coach_access: true"));
+  assert.match(body, /alreadyLinked/);
+  assert.match(body, /if \(!alreadyLinked\)/);
+});
+
+pass("legacy coach login writers enable coach_access", () => {
+  const createCoach = readFileSync(
+    resolve("app/api/users/create-coach/route.ts"),
+    "utf8"
+  );
+  const createUser = readFileSync(resolve("app/api/users/create/route.ts"), "utf8");
+  assert.match(createCoach, /coach_access: true/);
+  assert.match(createUser, /role === "coach"/);
+  assert.match(createUser, /coach_access: true/);
 });
 
 pass("OWNER with coach role loses coach capability after revoke", () => {
@@ -317,6 +330,7 @@ pass("C2 migration stays non-destructive and explicit", () => {
   assert.match(migration, /current_profile_is_owner/);
   assert.match(migration, /coaches_locations', 'notifications'/);
   assert.match(migration, /ON DELETE CASCADE/);
+  assert.match(migration, /trg_profiles_coach_role_sets_access/);
 });
 
 pass("member remains a member after coach assignment", () => {
