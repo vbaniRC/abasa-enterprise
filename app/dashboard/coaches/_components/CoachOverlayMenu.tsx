@@ -29,6 +29,12 @@ function triggerIsVisible(trigger: HTMLButtonElement | null) {
   return Boolean(trigger && trigger.getClientRects().length > 0);
 }
 
+function visibleDialogOpen() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[role="dialog"]')
+  ).some((dialog) => dialog.getClientRects().length > 0);
+}
+
 function targetCanReceiveFocus(target: EventTarget | null) {
   if (!(target instanceof Element)) {
     return false;
@@ -114,7 +120,7 @@ export function CoachOverlayMenu({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (document.querySelector('[role="dialog"]')) {
+      if (visibleDialogOpen()) {
         return;
       }
 
@@ -233,7 +239,7 @@ export function CoachOverlayMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => {
-          if (document.querySelector('[role="dialog"]')) {
+          if (visibleDialogOpen()) {
             return;
           }
           setOpen((current) => !current);
@@ -244,7 +250,7 @@ export function CoachOverlayMenu({
             event.key === "Enter" ||
             event.key === " "
           ) {
-            if (!open && !document.querySelector('[role="dialog"]')) {
+            if (!open && !visibleDialogOpen()) {
               event.preventDefault();
               setOpen(true);
             }

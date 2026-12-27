@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
@@ -63,11 +64,14 @@ export function CoachRowActions({
     }
     if (dialogWasOpenRef.current) {
       dialogWasOpenRef.current = false;
-      rootRef.current
-        ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
-        ?.focus();
+      const triggers = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          `[data-coach-actions="${coachId}"] button[aria-haspopup="menu"]`
+        )
+      );
+      triggers.find((trigger) => trigger.getClientRects().length > 0)?.focus();
     }
-  }, [open, deleteOpen]);
+  }, [open, deleteOpen, coachId]);
 
   useEffect(() => {
     if (!open && !deleteOpen) {
@@ -159,7 +163,11 @@ export function CoachRowActions({
   }
 
   return (
-    <div ref={rootRef} className="flex flex-col items-start gap-2">
+    <div
+      ref={rootRef}
+      data-coach-actions={coachId}
+      className="flex flex-col items-start gap-2"
+    >
       <CoachOverlayMenu
         label={`Actions for ${coachName}`}
         buttonClassName={ui.btnSecondary}
@@ -203,7 +211,8 @@ export function CoachRowActions({
       {message && !open ? (
         <p className="text-sm text-content-muted">{message}</p>
       ) : null}
-      {open ? (
+      {open && typeof document !== "undefined"
+        ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
@@ -252,9 +261,11 @@ export function CoachRowActions({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
-      {deleteOpen ? (
+      {deleteOpen && typeof document !== "undefined"
+        ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
@@ -310,7 +321,8 @@ export function CoachRowActions({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
     </div>
   );

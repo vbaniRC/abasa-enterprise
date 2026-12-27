@@ -38,6 +38,7 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.match(overlay, /disabled/);
   assert.match(overlay, /data-opens-dialog/);
   assert.match(overlay, /triggerIsVisible/);
+  assert.match(overlay, /visibleDialogOpen/);
   assert.doesNotMatch(overlay, /bg-panel p-1/);
 });
 
@@ -61,6 +62,9 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /statusDialogRef\.current\?\.focus/);
   assert.match(row, /deleteDialogRef\.current\?\.focus/);
   assert.match(row, /event\.key !== "Escape"/);
+  assert.match(row, /createPortal/);
+  assert.match(row, /document\.body/);
+  assert.match(row, /data-coach-actions/);
 });
 
 test("reset filters clears the controlled search field", () => {
