@@ -57,12 +57,20 @@
   );
 }
 
-.track {
+.track,
+.trackStatic {
   display: flex;
   width: max-content;
+}
+
+.track {
   animation-name: pulse-marquee;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+}
+
+.trackStatic {
+  animation: none;
 }
 
 .ticker:hover .track,
@@ -119,7 +127,8 @@
     opacity: 0;
   }
 
-  .track {
+  .track,
+  .trackStatic {
     width: 100%;
     animation: none !important;
     transform: none !important;

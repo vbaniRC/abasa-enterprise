@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 
@@ -49,6 +49,9 @@ export function AbasaPulse({
   const panelId = useId();
   const restoreFocusRef = useRef(false);
   const focusCloseOnExpandRef = useRef(false);
+  const viewportRef = useRef<HTMLSpanElement>(null);
+  const copyRef = useRef<HTMLSpanElement>(null);
+  const [tickerOverflows, setTickerOverflows] = useState(false);
 
   function updateCollapsed(next: boolean) {
     setCollapsed(next);
@@ -102,6 +105,36 @@ export function AbasaPulse({
     ? `${pulseTickerDurationSeconds(tickerText)}s`
     : undefined;
 
+  useLayoutEffect(() => {
+    if (!collapsed || !tickerText) {
+      setTickerOverflows(false);
+      return;
+    }
+
+    const viewport = viewportRef.current;
+    const copy = copyRef.current;
+    if (!viewport || !copy) {
+      return;
+    }
+
+    function measure() {
+      const nextViewport = viewportRef.current;
+      const nextCopy = copyRef.current;
+      if (!nextViewport || !nextCopy) {
+        return;
+      }
+      // Scroll only when one copy is wider than the visible track.
+      // A shorter copy would otherwise leave a blank gap before the loop repeats.
+      setTickerOverflows(nextCopy.scrollWidth > nextViewport.clientWidth + 1);
+    }
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(copy);
+    return () => observer.disconnect();
+  }, [collapsed, tickerText]);
+
   function collapseAndRestoreFocus() {
     restoreFocusRef.current = true;
     updateCollapsed(true);
@@ -130,13 +163,21 @@ export function AbasaPulse({
             {tickerText ?? "ABASA Pulse"}
           </span>
           {tickerText ? (
-            <span className={styles.viewport} aria-hidden="true">
+            <span ref={viewportRef} className={styles.viewport} aria-hidden="true">
               <span
-                className={styles.track}
-                style={{ animationDuration: tickerDuration }}
+                className={tickerOverflows ? styles.track : styles.trackStatic}
+                style={
+                  tickerOverflows
+                    ? { animationDuration: tickerDuration }
+                    : undefined
+                }
               >
-                <span className={styles.copy}>{tickerText}</span>
-                <span className={styles.copy}>{tickerText}</span>
+                <span ref={copyRef} className={styles.copy}>
+                  {tickerText}
+                </span>
+                {tickerOverflows ? (
+                  <span className={styles.copy}>{tickerText}</span>
+                ) : null}
               </span>
             </span>
           ) : (
@@ -215,10 +256,10 @@ export function AbasaPulse({
                       key={notification.id}
                       className="rounded-xl border border-white/10 bg-[#11151C] px-3 py-2"
                     >
-                      <p className="text-sm font-medium text-[#F3F4F6]">
+                      <p className="break-words text-sm font-medium text-[#F3F4F6]">
                         {notification.title}
                       </p>
-                      <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                      <p className="mt-0.5 break-words text-xs text-[#9CA3AF]">
                         {notification.message}
                       </p>
                     </li>
