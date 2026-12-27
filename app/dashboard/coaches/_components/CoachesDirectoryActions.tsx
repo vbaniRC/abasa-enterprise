@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -42,6 +42,21 @@ export function CoachesDirectoryActions({
   const [excelOpen, setExcelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dialogWasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (printOpen || excelOpen) {
+      dialogWasOpenRef.current = true;
+      return;
+    }
+    if (dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      rootRef.current
+        ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+        ?.focus();
+    }
+  }, [printOpen, excelOpen]);
 
   async function exportExcel(columns: CoachesPrintColumnId[]) {
     setBusy(true);
@@ -71,7 +86,7 @@ export function CoachesDirectoryActions({
   }
 
   return (
-    <div className="inline-flex flex-col items-end">
+    <div ref={rootRef} className="inline-flex flex-col items-end">
       <CoachOverlayMenu
         label="Coaches actions"
         buttonClassName={ui.btnSecondary}
@@ -93,6 +108,7 @@ export function CoachesDirectoryActions({
         <button
           type="button"
           role="menuitem"
+          data-opens-dialog=""
           className={coachMenuItemClassName}
           onClick={() => setPrintOpen(true)}
         >
@@ -101,6 +117,7 @@ export function CoachesDirectoryActions({
         <button
           type="button"
           role="menuitem"
+          data-opens-dialog=""
           disabled={busy}
           className={`${coachMenuItemClassName} disabled:opacity-60`}
           onClick={() => setExcelOpen(true)}

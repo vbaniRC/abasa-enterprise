@@ -35,6 +35,9 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.match(overlay, /z-40/);
   assert.match(overlay, /ArrowDown/);
   assert.match(overlay, /Escape/);
+  assert.match(overlay, /disabled/);
+  assert.match(overlay, /data-opens-dialog/);
+  assert.match(overlay, /triggerIsVisible/);
   assert.doesNotMatch(overlay, /bg-panel p-1/);
 });
 
@@ -54,6 +57,10 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /Delete Coach/);
   assert.match(row, /Permanently Delete/);
   assert.match(row, /canDelete/);
+  assert.match(row, /data-opens-dialog/);
+  assert.match(row, /statusDialogRef\.current\?\.focus/);
+  assert.match(row, /deleteDialogRef\.current\?\.focus/);
+  assert.match(row, /event\.key !== "Escape"/);
 });
 
 test("reset filters clears the controlled search field", () => {

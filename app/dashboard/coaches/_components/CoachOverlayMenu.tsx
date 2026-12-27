@@ -18,7 +18,15 @@ type MenuPosition = {
 function menuItems(menu: HTMLDivElement | null) {
   return Array.from(
     menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+  ).filter(
+    (item) =>
+      !item.hasAttribute("disabled") &&
+      item.getAttribute("aria-disabled") !== "true"
   );
+}
+
+function triggerIsVisible(trigger: HTMLButtonElement | null) {
+  return Boolean(trigger && trigger.getClientRects().length > 0);
 }
 
 function targetCanReceiveFocus(target: EventTarget | null) {
@@ -69,6 +77,11 @@ export function CoachOverlayMenu({
       const trigger = triggerRef.current;
       const menu = menuRef.current;
       if (!trigger) {
+        return;
+      }
+
+      if (!triggerIsVisible(trigger)) {
+        closeMenu(false);
         return;
       }
 
@@ -194,11 +207,12 @@ export function CoachOverlayMenu({
             onClick={(event) => {
               event.stopPropagation();
               const target = event.target;
-              if (
-                target instanceof Element &&
-                target.closest('[role="menuitem"]')
-              ) {
-                closeMenu(true);
+              const item =
+                target instanceof Element
+                  ? target.closest('[role="menuitem"]')
+                  : null;
+              if (item) {
+                closeMenu(!item.hasAttribute("data-opens-dialog"));
               }
             }}
             onMouseDown={(event) => event.stopPropagation()}
@@ -218,14 +232,19 @@ export function CoachOverlayMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (document.querySelector('[role="dialog"]')) {
+            return;
+          }
+          setOpen((current) => !current);
+        }}
         onKeyDown={(event) => {
           if (
             event.key === "ArrowDown" ||
             event.key === "Enter" ||
             event.key === " "
           ) {
-            if (!open) {
+            if (!open && !document.querySelector('[role="dialog"]')) {
               event.preventDefault();
               setOpen(true);
             }

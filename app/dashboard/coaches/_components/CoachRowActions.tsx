@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
@@ -36,6 +36,9 @@ export function CoachRowActions({
   const router = useRouter();
   const titleId = useId();
   const deleteTitleId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const statusDialogRef = useRef<HTMLDivElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,6 +48,44 @@ export function CoachRowActions({
   const [busy, setBusy] = useState(false);
   const nextActive = !active;
   const actionLabel = active ? "Deactivate" : "Activate";
+  const dialogWasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      dialogWasOpenRef.current = true;
+      statusDialogRef.current?.focus();
+      return;
+    }
+    if (deleteOpen) {
+      dialogWasOpenRef.current = true;
+      deleteDialogRef.current?.focus();
+      return;
+    }
+    if (dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false;
+      rootRef.current
+        ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+        ?.focus();
+    }
+  }, [open, deleteOpen]);
+
+  useEffect(() => {
+    if (!open && !deleteOpen) {
+      return;
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || busy) {
+        return;
+      }
+      event.preventDefault();
+      setOpen(false);
+      setDeleteOpen(false);
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, deleteOpen, busy]);
 
   async function confirmStatus() {
     if (!canWrite || busy) {
@@ -118,7 +159,7 @@ export function CoachRowActions({
   }
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div ref={rootRef} className="flex flex-col items-start gap-2">
       <CoachOverlayMenu
         label={`Actions for ${coachName}`}
         buttonClassName={ui.btnSecondary}
@@ -136,6 +177,7 @@ export function CoachRowActions({
         <button
           type="button"
           role="menuitem"
+          data-opens-dialog=""
           className={coachMenuItemClassName}
           onClick={() => {
             setMessage(canWrite ? null : COACH_MANAGEMENT_PREPARED_MESSAGE);
@@ -148,6 +190,7 @@ export function CoachRowActions({
           <button
             type="button"
             role="menuitem"
+            data-opens-dialog=""
             className={`${coachMenuItemClassName} text-danger hover:text-danger`}
             onClick={() => {
               void openDelete();
@@ -169,10 +212,12 @@ export function CoachRowActions({
           }}
         >
           <div
+            ref={statusDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel"
+            tabIndex={-1}
+            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel outline-none"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id={titleId} className="text-xl font-semibold text-heading">
@@ -218,10 +263,12 @@ export function CoachRowActions({
           }}
         >
           <div
+            ref={deleteDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={deleteTitleId}
-            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel"
+            tabIndex={-1}
+            className="w-full max-w-lg rounded-2xl border border-panel bg-surface-overlay p-6 shadow-panel outline-none"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id={deleteTitleId} className="text-xl font-semibold text-heading">
