@@ -6,6 +6,10 @@ import { useId, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
+  CoachOverlayMenu,
+  coachMenuItemClassName,
+} from "@/app/dashboard/coaches/_components/CoachOverlayMenu";
+import {
   deleteCoachContact,
   getCoachDeletePreview,
 } from "@/app/dashboard/coaches/_lib/coach-delete-actions";
@@ -114,16 +118,25 @@ export function CoachRowActions({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-3">
+    <div className="flex flex-col items-start gap-2">
+      <CoachOverlayMenu
+        label={`Actions for ${coachName}`}
+        buttonClassName={ui.btnSecondary}
+        buttonContent="Actions"
+      >
         {showView ? (
-          <Link href={`/dashboard/coaches/${coachId}`} className={ui.link}>
+          <Link
+            role="menuitem"
+            href={`/dashboard/coaches/${coachId}`}
+            className={coachMenuItemClassName}
+          >
             View / Edit
           </Link>
         ) : null}
         <button
           type="button"
-          className={ui.link}
+          role="menuitem"
+          className={coachMenuItemClassName}
           onClick={() => {
             setMessage(canWrite ? null : COACH_MANAGEMENT_PREPARED_MESSAGE);
             setOpen(true);
@@ -134,19 +147,22 @@ export function CoachRowActions({
         {canDelete ? (
           <button
             type="button"
-            className="font-medium text-danger transition hover:text-danger"
-            onClick={() => void openDelete()}
+            role="menuitem"
+            className={`${coachMenuItemClassName} text-danger hover:text-danger`}
+            onClick={() => {
+              void openDelete();
+            }}
           >
             Delete Coach
           </button>
         ) : null}
-      </div>
+      </CoachOverlayMenu>
       {message && !open ? (
         <p className="text-sm text-content-muted">{message}</p>
       ) : null}
       {open ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
           onClick={() => {
             if (!busy) setOpen(false);
@@ -195,7 +211,7 @@ export function CoachRowActions({
       ) : null}
       {deleteOpen ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="presentation"
           onClick={() => {
             if (!busy) setDeleteOpen(false);

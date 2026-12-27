@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -13,7 +13,7 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-directory";
 
 const STATUS_OPTIONS: Array<{ label: string; value: CoachStatusFilter }> = [
-  { label: "All", value: "all" },
+  { label: "All coaches", value: "all" },
   { label: "Active", value: "active" },
   { label: "Inactive", value: "inactive" },
 ];
@@ -29,13 +29,15 @@ export function CoachesDirectoryFilters({
 }) {
   const router = useRouter();
   const [search, setSearch] = useState(filters.search);
+  const [seenSearch, setSeenSearch] = useState(filters.search);
   const visibleGroups = filters.program
     ? groups.filter((group) => group.programId === filters.program)
     : groups;
 
-  useEffect(() => {
+  if (filters.search !== seenSearch) {
+    setSeenSearch(filters.search);
     setSearch(filters.search);
-  }, [filters.search]);
+  }
 
   function go(next: CoachDirectoryFilters) {
     router.push(coachesDirectoryHref(next));
@@ -56,7 +58,7 @@ export function CoachesDirectoryFilters({
       >
         <div>
           <label className={ui.label} htmlFor="coach-directory-search">
-            Search by name or email
+            Search by name
           </label>
           <input
             id="coach-directory-search"
@@ -65,6 +67,7 @@ export function CoachesDirectoryFilters({
             onChange={(event) => setSearch(event.target.value)}
             className={ui.input}
             autoComplete="off"
+            placeholder="First name, last name, or full name"
           />
         </div>
         <button type="submit" className={ui.btnSecondary}>

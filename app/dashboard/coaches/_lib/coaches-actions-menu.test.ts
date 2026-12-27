@@ -22,9 +22,20 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.ok(excel > print);
   assert.match(actions, />\s*Actions\s*</);
   assert.match(actions, /href="\/dashboard\/coaches\/new"/);
-  assert.match(actions, /aria-haspopup="menu"/);
-  assert.match(actions, /ArrowDown/);
-  assert.match(actions, /Escape/);
+  assert.match(actions, /CoachOverlayMenu/);
+
+  const overlay = readFileSync(
+    "app/dashboard/coaches/_components/CoachOverlayMenu.tsx",
+    "utf8"
+  );
+  assert.match(overlay, /aria-haspopup="menu"/);
+  assert.match(overlay, /createPortal/);
+  assert.match(overlay, /document\.body/);
+  assert.match(overlay, /bg-surface-overlay/);
+  assert.match(overlay, /z-40/);
+  assert.match(overlay, /ArrowDown/);
+  assert.match(overlay, /Escape/);
+  assert.doesNotMatch(overlay, /bg-panel p-1/);
 });
 
 test("row actions confirm activate and deactivate without deleting", () => {
@@ -35,6 +46,8 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /View \/ Edit/);
   assert.match(row, /Activate/);
   assert.match(row, /Deactivate/);
+  assert.match(row, /CoachOverlayMenu/);
+  assert.match(row, /bg-surface-overlay/);
   assert.match(row, /Cancel/);
   assert.match(row, /Confirm/);
   assert.match(row, /coachName/);
@@ -50,6 +63,7 @@ test("reset filters clears the controlled search field", () => {
   );
   assert.match(filters, /value=\{search\}/);
   assert.match(filters, /setSearch\(filters\.search\)/);
+  assert.match(filters, /filters\.search !== seenSearch/);
   assert.doesNotMatch(filters, /defaultValue=\{filters\.search\}/);
   assert.match(filters, /Reset filters/);
 });

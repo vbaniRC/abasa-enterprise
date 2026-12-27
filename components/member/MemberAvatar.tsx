@@ -14,6 +14,12 @@ const sizeClasses = {
   lg: "h-24 w-24 text-2xl",
 };
 
+const sizePixels = {
+  sm: 40,
+  md: 64,
+  lg: 96,
+};
+
 function initials(firstName: string, lastName: string) {
   const first = firstName.trim().charAt(0);
   const last = lastName.trim().charAt(0);
@@ -35,6 +41,8 @@ export function MemberAvatar({
       <img
         src={photoUrl}
         alt={`Photo of ${label}`}
+        width={sizePixels[size]}
+        height={sizePixels[size]}
         className={`shrink-0 rounded-2xl object-cover ${sizeClasses[size]} ${className}`}
       />
     );
