@@ -35,7 +35,21 @@ create table if not exists public.coaches (
   active boolean not null default true,
   profile_id uuid references public.profiles(id),
   member_id bigint references public.members(id) on delete set null,
-  photo_path text
+  photo_path text,
+  oib text,
+  iban text,
+  cijena_po_satu numeric
+);
+
+create table if not exists public.schedule (
+  id uuid primary key default gen_random_uuid(),
+  club_id uuid not null references public.club(id),
+  coach_id uuid references public.coaches(id) on delete restrict
+);
+
+create table if not exists public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  coach_id uuid not null references public.coaches(id) on delete restrict
 );
 
 create unique index if not exists idx_coaches_club_member_unique

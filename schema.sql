@@ -285,7 +285,7 @@ create table if not exists public.members_groups (
 );
 
 create table if not exists public.coaches_locations (
-  coach_id uuid not null references public.coaches(id) on delete cascade,
+  coach_id uuid not null references public.coaches(id) on delete restrict,
   location_id uuid not null references public.locations(id) on delete cascade,
   created_at timestamp with time zone default now(),
   primary key (coach_id, location_id)
@@ -303,8 +303,8 @@ create table if not exists public.schedule (
   club_id uuid not null references public.club(id) on delete restrict,
   -- RESTRICT: Group hard-delete must not cascade-destroy Schedules / future history.
   group_id uuid not null references public.groups(id) on delete restrict,
-  -- SET NULL: optional legacy coach; Schedule survives Coach removal.
-  coach_id uuid references public.coaches(id) on delete set null,
+  -- RESTRICT: Coach hard-delete must not silently clear Schedule history.
+  coach_id uuid references public.coaches(id) on delete restrict,
   -- RESTRICT: Location hard-delete must not cascade-destroy Schedules / future history.
   location_id uuid not null references public.locations(id) on delete restrict,
   weekday integer not null,
@@ -320,7 +320,7 @@ create table if not exists public.schedule (
 create table if not exists public.schedule_acceptance (
   id uuid primary key default gen_random_uuid(),
   schedule_id uuid not null references public.schedule(id) on delete cascade,
-  coach_id uuid not null references public.coaches(id) on delete cascade,
+  coach_id uuid not null references public.coaches(id) on delete restrict,
   status text not null default 'pending',
   reason text,
   responded_at timestamp with time zone,
@@ -393,7 +393,7 @@ create table if not exists public.attendance (
   id uuid primary key default gen_random_uuid(),
   schedule_id uuid not null references public.schedule(id) on delete cascade,
   member_id bigint not null references public.members(id) on delete cascade,
-  coach_id uuid not null references public.coaches(id) on delete cascade,
+  coach_id uuid not null references public.coaches(id) on delete restrict,
   date date not null default current_date,
   status text not null,
   created_at timestamp with time zone default now()
@@ -419,7 +419,7 @@ create table if not exists public.notifications (
   title text not null,
   message text not null,
   created_at timestamp with time zone not null default now(),
-  coach_id uuid references public.coaches(id) on delete cascade
+  coach_id uuid references public.coaches(id) on delete restrict
 );
 
 create table if not exists public.competitions (
@@ -940,7 +940,10 @@ to authenticated
 using (
   club_id is not null
   and club_id = (select private.current_profile_club_id())
-  and (select private.can_manage_club())
+  and (
+    (select private.current_profile_is_owner())
+    or (select private.current_profile_role()) = 'owner'
+  )
 );
 
 -- Require Coach.club_id = Location.club_id = current manager Club (all non-null).

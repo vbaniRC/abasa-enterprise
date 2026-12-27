@@ -12,6 +12,8 @@
 --   4. Restore previous has_active_session_coach_assignment, assign_training_session_coach,
 --      and link_hr_coach_profile bodies from schema history.
 --   5. Restore member_photos_insert_club_scoped to the member-only INSERT check.
+--   6. Restore coaches_delete_managers_same_club to manager-scoped DELETE.
+--   7. Restore previous coach foreign-key ON DELETE actions.
 --   Existing rows and storage objects are left intact by rollback of the new columns.
 
 begin;
@@ -355,5 +357,59 @@ comment on column public.coaches.member_id is
   'Explicit same-club Member link. Never inferred from email or name.';
 comment on column public.coaches.photo_path is
   'Optional coach-specific photo in the existing member-photos bucket. Does not replace members.photo_path.';
+
+drop policy if exists "coaches_delete_managers_same_club" on public.coaches;
+create policy "coaches_delete_managers_same_club"
+on public.coaches
+for delete
+to authenticated
+using (
+  club_id is not null
+  and club_id = (select private.current_profile_club_id())
+  and (
+    (select private.current_profile_is_owner())
+    or (select private.current_profile_role()) = 'owner'
+  )
+);
+
+do $$
+declare
+  r record;
+  v_def text;
+begin
+  for r in
+    select
+      n.nspname as schema_name,
+      c.relname as table_name,
+      con.conname as constraint_name,
+      pg_get_constraintdef(con.oid) as constraint_def
+    from pg_constraint as con
+    join pg_class as c on c.oid = con.conrelid
+    join pg_namespace as n on n.oid = c.relnamespace
+    where con.contype = 'f'
+      and con.confrelid = 'public.coaches'::regclass
+      and con.confdeltype in ('c', 'n')
+  loop
+    v_def := regexp_replace(
+      r.constraint_def,
+      'ON DELETE (CASCADE|SET NULL)',
+      'ON DELETE RESTRICT'
+    );
+    execute format(
+      'alter table %I.%I drop constraint %I',
+      r.schema_name,
+      r.table_name,
+      r.constraint_name
+    );
+    execute format(
+      'alter table %I.%I add constraint %I %s',
+      r.schema_name,
+      r.table_name,
+      r.constraint_name,
+      v_def
+    );
+  end loop;
+end
+$$;
 
 commit;

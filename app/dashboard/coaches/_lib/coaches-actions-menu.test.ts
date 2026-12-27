@@ -38,7 +38,9 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /Cancel/);
   assert.match(row, /Confirm/);
   assert.match(row, /coachName/);
-  assert.doesNotMatch(row, /deleteCoach|hard delete/i);
+  assert.match(row, /Delete Coach/);
+  assert.match(row, /Permanently Delete/);
+  assert.match(row, /canDelete/);
 });
 
 test("reset filters clears the controlled search field", () => {

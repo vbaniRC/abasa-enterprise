@@ -71,6 +71,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
                 coachName={`${result.coach.firstName} ${result.coach.lastName}`.trim()}
                 active={result.coach.active}
                 canWrite={result.canWrite}
+                canDelete={result.canDelete}
                 showView={false}
               />
             </div>

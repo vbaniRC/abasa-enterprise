@@ -125,6 +125,7 @@ jobs:
           npx --yes tsx --test app/dashboard/coaches/_lib/coaches-actions-menu.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-identity.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-c2-ui.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-delete.test.ts
           npx --yes tsx app/dashboard/_lib/authz.test.ts
           npx --yes tsx app/dashboard/_lib/coach-identity-contract.test.ts
 

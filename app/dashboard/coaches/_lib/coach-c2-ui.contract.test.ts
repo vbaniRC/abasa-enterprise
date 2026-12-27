@@ -51,6 +51,15 @@ pass("directory keeps C1 controls and adds C2 indicators", () => {
   assert.match(page, /Linked login/);
   assert.match(page, /Coach access/);
   assert.match(page, /MemberAvatar/);
+  assert.match(page, /canDelete=\{directory.canDelete\}/);
+});
+
+pass("OWNER delete coach uses a distinct confirmation dialog", () => {
+  const row = source("app/dashboard/coaches/_components/CoachRowActions.tsx");
+  assert.match(row, /Delete Coach/);
+  assert.match(row, /Permanently Delete/);
+  assert.match(row, /btnDanger/);
+  assert.match(row, /cannot be undone/);
 });
 
 console.log("Coach C2 UI contract tests complete.");

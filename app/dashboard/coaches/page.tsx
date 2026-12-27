@@ -131,6 +131,7 @@ export default async function CoachesPage({ searchParams }: PageProps) {
                           coachName={`${coach.firstName} ${coach.lastName}`.trim()}
                           active={coach.active}
                           canWrite={directory.canWrite}
+                          canDelete={directory.canDelete}
                         />
                       </td>
                     </tr>

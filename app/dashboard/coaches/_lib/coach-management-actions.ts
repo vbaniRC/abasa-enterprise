@@ -47,6 +47,7 @@ import {
   readCoachManagementWritesEnabled,
 } from "@/app/dashboard/coaches/_lib/coach-management-gate";
 import { probeCoachSchemaLive } from "@/app/dashboard/coaches/_lib/coach-schema";
+import { canOwnerDeleteCoach } from "@/app/dashboard/coaches/_lib/coach-delete";
 import {
   profileHasCoachAccess,
   resolveCoachPhotoSource,
@@ -95,6 +96,7 @@ export type CoachActionResult =
 export type CoachDirectoryPayload = {
   coaches: CoachDirectoryRow[];
   canWrite: boolean;
+  canDelete: boolean;
   filters: CoachDirectoryFilters;
   programs: CoachFilterOption[];
   groups: CoachGroupFilterOption[];
@@ -496,6 +498,7 @@ export async function listCoachDirectory(rawFilters: {
     readCoachManagementWritesEnabled() &&
     schema.columnsReady &&
     schema.rlsVerified;
+  const canDelete = canWrite && canOwnerDeleteCoach(access.profile);
 
   if (!schema.columnsReady) {
     return {
@@ -536,6 +539,7 @@ export async function listCoachDirectory(rawFilters: {
   return {
     ok: true,
     canWrite,
+    canDelete,
     coaches,
     filters,
     programs: loaded.programs,
@@ -564,7 +568,7 @@ export async function listCoachContacts(search: unknown): Promise<
 export async function getCoachContact(
   coachId: string
 ): Promise<
-  | { ok: true; coach: CoachDirectoryRow; canWrite: boolean }
+  | { ok: true; coach: CoachDirectoryRow; canWrite: boolean; canDelete: boolean }
   | { ok: false; message: string; canWrite: false }
 > {
   const access = await requireClubManager();
@@ -579,6 +583,7 @@ export async function getCoachContact(
     readCoachManagementWritesEnabled() &&
     schema.columnsReady &&
     schema.rlsVerified;
+  const canDelete = canWrite && canOwnerDeleteCoach(access.profile);
 
   if (!schema.columnsReady) {
     return {
@@ -600,7 +605,7 @@ export async function getCoachContact(
     return { ok: false, message: "Coach not found.", canWrite: false };
   }
 
-  return { ok: true, coach, canWrite };
+  return { ok: true, coach, canWrite, canDelete };
 }
 
 async function rejectClosedWrites(): Promise<CoachActionResult | null> {
