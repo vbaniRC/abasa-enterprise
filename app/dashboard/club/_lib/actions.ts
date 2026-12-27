@@ -262,16 +262,52 @@ export async function removeCoachAction(formData: FormData) {
     );
   }
 
-  const { data: target } = await supabase
+  const withAccess = await supabase
     .from("profiles")
-    .select("id, role, is_owner, club_id")
+    .select("id, role, is_owner, club_id, coach_access")
     .eq("id", parsed.data)
     .eq("club_id", club.id)
     .maybeSingle();
 
+  const fallback =
+    withAccess.error && /coach_access/i.test(withAccess.error.message)
+      ? await supabase
+          .from("profiles")
+          .select("id, role, is_owner, club_id")
+          .eq("id", parsed.data)
+          .eq("club_id", club.id)
+          .maybeSingle()
+      : withAccess;
+
+  const target = fallback.data as
+    | {
+        id: string;
+        role: string | null;
+        is_owner: boolean | null;
+        club_id: string | null;
+        coach_access?: boolean | null;
+      }
+    | null;
+
+  if (!target || target.club_id !== club.id) {
+    redirect(statePath("/dashboard/club/roles", "error", "Coach not found."));
+  }
+
+  const hasCoachAccess =
+    target.role === "coach" || Boolean(target.coach_access);
+  if (!hasCoachAccess) {
+    redirect(
+      statePath(
+        "/dashboard/club/roles",
+        "error",
+        "That login does not have coach access."
+      )
+    );
+  }
+
   const preserveManagerRole = Boolean(
-    target?.is_owner ||
-      ["owner", "admin", "superadmin"].includes(target?.role ?? "")
+    target.is_owner ||
+      ["owner", "admin", "superadmin"].includes(target.role ?? "")
   );
 
   let { error } = await supabase
@@ -282,14 +318,16 @@ export async function removeCoachAction(formData: FormData) {
         : { coach_access: false, role: "member" }
     )
     .eq("id", parsed.data)
-    .eq("club_id", club.id);
+    .eq("club_id", club.id)
+    .or("role.eq.coach,coach_access.eq.true");
 
   if (error && /coach_access/i.test(error.message) && !preserveManagerRole) {
     const retry = await supabase
       .from("profiles")
       .update({ role: "member" })
       .eq("id", parsed.data)
-      .eq("club_id", club.id);
+      .eq("club_id", club.id)
+      .eq("role", "coach");
     error = retry.error;
   }
 

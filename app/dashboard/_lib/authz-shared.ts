@@ -30,7 +30,11 @@ export function hasCoachCapability(access: {
   role: string | null | undefined;
   coachAccess?: boolean | null;
 }): boolean {
-  return access.role === "coach" || Boolean(access.coachAccess);
+  if (typeof access.coachAccess === "boolean") {
+    return access.coachAccess;
+  }
+
+  return access.role === "coach";
 }
 
 export function isClubManagerProfile(profile: {

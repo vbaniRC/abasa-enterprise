@@ -17,7 +17,11 @@ export function profileHasCoachAccess(profile: {
   role: string | null | undefined;
   coach_access?: boolean | null;
 }): boolean {
-  return profile.role === "coach" || Boolean(profile.coach_access);
+  if (typeof profile.coach_access === "boolean") {
+    return profile.coach_access;
+  }
+
+  return profile.role === "coach";
 }
 
 export function coachAccessLabel(enabled: boolean): "Enabled" | "Not enabled" {
@@ -156,13 +160,17 @@ export function nextRoleAfterCoachAccessGrant(profile: CoachIdentityProfile): st
 }
 
 export function nextRoleAfterCoachAccessRevoke(profile: CoachIdentityProfile): string {
+  if (profile.is_owner || profile.role === "owner") {
+    return profile.role === "coach" ? "owner" : profile.role ?? "owner";
+  }
+
   if (
     isClubManagerProfile({
       role: profile.role,
       is_owner: profile.is_owner,
     })
   ) {
-    return profile.role ?? "admin";
+    return profile.role === "coach" ? "admin" : profile.role ?? "admin";
   }
 
   if (profile.role === "coach") {

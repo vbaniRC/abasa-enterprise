@@ -235,6 +235,14 @@ export async function assignMemberAsCoach(input: {
   const existing = member
     ? await loadCoachByMember(access.clubId, memberId)
     : null;
+  if (
+    input.existingCoachId != null &&
+    input.existingCoachId !== "" &&
+    !parseCoachId(input.existingCoachId)
+  ) {
+    return { ok: false, message: "Coach not found." };
+  }
+
   const requestedCoachId =
     typeof input.existingCoachId === "string" && input.existingCoachId
       ? parseCoachId(input.existingCoachId)
@@ -543,6 +551,19 @@ export async function grantCoachAccess(input: {
     return { ok: false, message: "Verified login was not found." };
   }
 
+  const { data: linked, error: linkError } = await admin
+    .from("coaches")
+    .update({ profile_id: profileId })
+    .eq("id", coachId)
+    .eq("club_id", access.clubId)
+    .or(`profile_id.is.null,profile_id.eq.${profileId}`)
+    .select("id, club_id, profile_id")
+    .maybeSingle();
+
+  if (linkError || !linked || linked.profile_id !== profileId) {
+    return { ok: false, message: "Could not link this coach contact to the verified login." };
+  }
+
   const nextRole = nextRoleAfterCoachAccessGrant(target);
   const { error: profileError } = await admin
     .from("profiles")
@@ -554,17 +575,16 @@ export async function grantCoachAccess(input: {
     .eq("club_id", access.clubId);
 
   if (profileError) {
-    return { ok: false, message: "Could not enable coach access." };
-  }
-
-  const { error: linkError } = await admin
-    .from("coaches")
-    .update({ profile_id: profileId })
-    .eq("id", coachId)
-    .eq("club_id", access.clubId);
-
-  if (linkError) {
-    return { ok: false, message: "Coach access was enabled, but the contact could not be linked." };
+    await admin
+      .from("coaches")
+      .update({ profile_id: null })
+      .eq("id", coachId)
+      .eq("club_id", access.clubId)
+      .eq("profile_id", profileId);
+    return {
+      ok: false,
+      message: "Could not enable coach access.",
+    };
   }
 
   revalidatePath("/dashboard/coaches");

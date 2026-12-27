@@ -179,7 +179,7 @@ export async function getClubCoaches(
     .from("profiles")
     .select(PROFILE_SELECT)
     .eq("club_id", clubId)
-    .or("role.eq.coach,coach_access.eq.true")
+    .eq("coach_access", true)
     .order("created_at", { ascending: false });
 
   const fallback =

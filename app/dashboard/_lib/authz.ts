@@ -77,7 +77,10 @@ export const getDashboardAccess = cache(async (): Promise<DashboardAccess> => {
       }
     | null;
   const coachAccess = Boolean(
-    profile && (profile.coach_access || profile.role === "coach")
+    profile &&
+      (typeof profile.coach_access === "boolean"
+        ? profile.coach_access
+        : profile.role === "coach")
   );
 
   const normalized = profile

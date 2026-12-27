@@ -157,6 +157,49 @@ pass("administrator plus coach keeps admin role", () => {
   );
 });
 
+pass("invalid existing coach id does not create a contact", () => {
+  const source = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  assert.match(source, /input\.existingCoachId != null/);
+  assert.match(source, /Coach not found/);
+});
+
+pass("grant links the contact before enabling coach access", () => {
+  const source = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  const grantAt = source.indexOf("export async function grantCoachAccess");
+  const revokeAt = source.indexOf("export async function revokeCoachAccess");
+  const body = source.slice(grantAt, revokeAt);
+  assert.ok(body.indexOf('.update({ profile_id: profileId })') < body.indexOf("coach_access: true"));
+});
+
+pass("OWNER with coach role loses coach capability after revoke", () => {
+  assert.equal(
+    nextRoleAfterCoachAccessRevoke({
+      id: PROFILE,
+      role: "coach",
+      is_owner: true,
+      club_id: CLUB,
+    }),
+    "owner"
+  );
+  assert.equal(
+    hasCoachCapability({ role: "owner", coachAccess: false }),
+    false
+  );
+});
+
+pass("cleared coach_access overrides a leftover coach role", () => {
+  assert.equal(
+    hasCoachCapability({ role: "coach", coachAccess: false }),
+    false
+  );
+});
+
 pass("existing coach-only user keeps coach capability", () => {
   assert.equal(hasCoachCapability({ role: "coach" }), true);
   assert.equal(

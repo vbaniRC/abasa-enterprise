@@ -88,7 +88,7 @@ set search_path = ''
 as $$
   select coalesce(
     (
-      select p.role = 'coach' or coalesce(p.coach_access, false)
+      select coalesce(p.coach_access, false)
       from public.profiles as p
       where p.id = auth.uid()
     ),
@@ -218,12 +218,11 @@ begin
   if v_target_role is null then
     return jsonb_build_object('ok', false, 'code', 'profile_not_found', 'message', 'Coach profile not found.');
   end if;
-  if (v_target_role is distinct from 'coach' and v_target_coach_access is not true)
+  if v_target_coach_access is not true
      or v_target_club_id is distinct from v_session_club_id then
     return jsonb_build_object('ok', false, 'code', 'invalid_coach', 'message', 'Target must be a coach profile in the same club.');
   end if;
   if p_profile_id = v_uid
-     and v_target_role is distinct from 'coach'
      and v_target_coach_access is not true then
     return jsonb_build_object('ok', false, 'code', 'self_assignment', 'message', 'Managers cannot self-assign as session coaches.');
   end if;
@@ -290,7 +289,7 @@ begin
   if v_target_role is null then
     return jsonb_build_object('ok', false, 'code', 'profile_not_found', 'message', 'Profile not found.');
   end if;
-  if (v_target_role is distinct from 'coach' and v_target_coach_access is not true)
+  if v_target_coach_access is not true
      or v_target_club_id is distinct from v_club_id then
     return jsonb_build_object('ok', false, 'code', 'invalid_coach', 'message', 'Target must be a coach profile in the same club.');
   end if;

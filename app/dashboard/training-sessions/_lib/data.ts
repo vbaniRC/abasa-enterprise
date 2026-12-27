@@ -76,7 +76,7 @@ export async function getSessionCoachAssignments(
     .from("profiles")
     .select("id, full_name, email")
     .eq("club_id", clubId)
-    .or("role.eq.coach,coach_access.eq.true")
+    .eq("coach_access", true)
     .order("full_name", { ascending: true });
 
   const coachesQuery =
