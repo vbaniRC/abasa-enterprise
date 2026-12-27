@@ -68,6 +68,13 @@ async function rejectClosedWrites(): Promise<CoachDeleteActionResult | null> {
     return { ok: false, message: coachMutationMessage(decision.block) };
   }
 
+  if (!schema.identityReady) {
+    return {
+      ok: false,
+      message: "Coach identity linking is being prepared and is not yet available.",
+    };
+  }
+
   return null;
 }
 
@@ -89,31 +96,16 @@ async function countRows(
   return count ?? 0;
 }
 
-async function loadCoachForDelete(
-  clubId: string,
-  coachId: string,
-  identityReady: boolean
-) {
+async function loadCoachForDelete(clubId: string, coachId: string) {
   const admin = getMembersAdminClient();
-  const query = identityReady
-    ? admin
-        .from("coaches")
-        .select(
-          "id, club_id, first_name, last_name, profile_id, member_id, photo_path, oib, iban, cijena_po_satu"
-        )
-        .eq("id", coachId)
-        .eq("club_id", clubId)
-        .maybeSingle()
-    : admin
-        .from("coaches")
-        .select(
-          "id, club_id, first_name, last_name, profile_id, oib, iban, cijena_po_satu"
-        )
-        .eq("id", coachId)
-        .eq("club_id", clubId)
-        .maybeSingle();
-
-  const { data, error } = await query;
+  const { data, error } = await admin
+    .from("coaches")
+    .select(
+      "id, club_id, first_name, last_name, profile_id, member_id, photo_path, oib, iban, cijena_po_satu"
+    )
+    .eq("id", coachId)
+    .eq("club_id", clubId)
+    .maybeSingle();
   if (error) {
     return { error: true as const, coach: null };
   }
@@ -188,11 +180,14 @@ export async function getCoachDeletePreview(
   }
 
   const schema = await probeCoachSchemaLive();
-  const loaded = await loadCoachForDelete(
-    access.clubId,
-    coachId,
-    schema.identityReady
-  );
+  if (!schema.identityReady) {
+    return {
+      ok: false,
+      message: "Coach identity linking is being prepared and is not yet available.",
+    };
+  }
+
+  const loaded = await loadCoachForDelete(access.clubId, coachId);
 
   if (loaded.error) {
     return { ok: false, message: "Could not inspect this coach." };
@@ -252,12 +247,7 @@ export async function deleteCoachContact(input: {
     return { ok: false, message: "Coach not found." };
   }
 
-  const schema = await probeCoachSchemaLive();
-  const loaded = await loadCoachForDelete(
-    access.clubId,
-    coachId,
-    schema.identityReady
-  );
+  const loaded = await loadCoachForDelete(access.clubId, coachId);
 
   if (loaded.error) {
     return { ok: false, message: "Could not delete this coach." };
@@ -293,9 +283,7 @@ export async function deleteCoachContact(input: {
 
   const admin = getMembersAdminClient();
   const photoPath =
-    schema.identityReady && typeof loaded.coach?.photo_path === "string"
-      ? loaded.coach.photo_path
-      : null;
+    typeof loaded.coach?.photo_path === "string" ? loaded.coach.photo_path : null;
 
   const { data, error } = await admin
     .from("coaches")

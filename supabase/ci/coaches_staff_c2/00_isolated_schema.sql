@@ -28,7 +28,7 @@ create table if not exists public.profiles (
 
 create table if not exists public.coaches (
   id uuid primary key default gen_random_uuid(),
-  club_id uuid not null references public.club(id),
+  club_id uuid not null references public.club(id) on delete cascade,
   first_name text not null,
   last_name text not null,
   email text not null,
@@ -50,6 +50,17 @@ create table if not exists public.schedule (
 create table if not exists public.attendance (
   id uuid primary key default gen_random_uuid(),
   coach_id uuid not null references public.coaches(id) on delete restrict
+);
+
+create table if not exists public.coaches_locations (
+  coach_id uuid not null references public.coaches(id) on delete cascade,
+  location_id uuid not null,
+  primary key (coach_id, location_id)
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  coach_id uuid references public.coaches(id) on delete cascade
 );
 
 create unique index if not exists idx_coaches_club_member_unique

@@ -40,7 +40,7 @@ export function coachDeleteBlockers(
 
   if (dependencies.linkedLogin) {
     blockers.push(
-      "This coach is linked to a login. Remove coach access and unlink the login first. The Auth account and profile stay in place."
+      "This coach is linked to a login. Unlink the login first. The Auth account and profile stay in place."
     );
   }
 

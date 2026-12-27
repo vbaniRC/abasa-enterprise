@@ -315,6 +315,8 @@ pass("C2 migration stays non-destructive and explicit", () => {
   assert.doesNotMatch(migration, /create bucket/i);
   assert.match(migration, /ON DELETE RESTRICT/);
   assert.match(migration, /current_profile_is_owner/);
+  assert.match(migration, /coaches_locations', 'notifications'/);
+  assert.match(migration, /ON DELETE CASCADE/);
 });
 
 pass("member remains a member after coach assignment", () => {

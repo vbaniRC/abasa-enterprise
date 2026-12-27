@@ -388,11 +388,55 @@ begin
     where con.contype = 'f'
       and con.confrelid = 'public.coaches'::regclass
       and con.confdeltype in ('c', 'n')
+      and c.relname not in ('coaches_locations', 'notifications')
   loop
     v_def := regexp_replace(
       r.constraint_def,
       'ON DELETE (CASCADE|SET NULL)',
       'ON DELETE RESTRICT'
+    );
+    execute format(
+      'alter table %I.%I drop constraint %I',
+      r.schema_name,
+      r.table_name,
+      r.constraint_name
+    );
+    execute format(
+      'alter table %I.%I add constraint %I %s',
+      r.schema_name,
+      r.table_name,
+      r.constraint_name,
+      v_def
+    );
+  end loop;
+end
+$$;
+
+-- Location links and coach notifications stay club-cascade safe.
+-- Delete Coach still blocks while those rows exist.
+do $$
+declare
+  r record;
+  v_def text;
+begin
+  for r in
+    select
+      n.nspname as schema_name,
+      c.relname as table_name,
+      con.conname as constraint_name,
+      pg_get_constraintdef(con.oid) as constraint_def
+    from pg_constraint as con
+    join pg_class as c on c.oid = con.conrelid
+    join pg_namespace as n on n.oid = c.relnamespace
+    where con.contype = 'f'
+      and con.confrelid = 'public.coaches'::regclass
+      and c.relname in ('coaches_locations', 'notifications')
+      and con.confdeltype = 'r'
+  loop
+    v_def := regexp_replace(
+      r.constraint_def,
+      'ON DELETE RESTRICT',
+      'ON DELETE CASCADE'
     );
     execute format(
       'alter table %I.%I drop constraint %I',

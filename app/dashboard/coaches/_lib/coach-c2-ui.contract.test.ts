@@ -40,6 +40,7 @@ pass("coach profile shows photo and identity controls", () => {
   assert.match(identity, /Coach access/);
   assert.match(identity, /Remove Coach Role/);
   assert.match(identity, /Unlink member/);
+  assert.match(identity, /Unlink login/);
 });
 
 pass("directory keeps C1 controls and adds C2 indicators", () => {

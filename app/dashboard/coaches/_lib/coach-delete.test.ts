@@ -167,6 +167,24 @@ pass("database failures do not delete related records", () => {
   assert.doesNotMatch(actions, /from\("training_sessions"\)[\s\S]{0,40}\.delete\(/);
   assert.doesNotMatch(actions, /from\("attendance"\)[\s\S]{0,40}\.delete\(/);
   assert.match(actions, /Related records were left unchanged/);
+  assert.match(actions, /identityReady/);
+  assert.match(actions, /member_id, photo_path/);
+});
+
+pass("linked login can be unlinked without deleting the profile", () => {
+  const actions = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-identity-actions.ts"),
+    "utf8"
+  );
+  const panel = readFileSync(
+    resolve("app/dashboard/coaches/_components/CoachIdentityPanel.tsx"),
+    "utf8"
+  );
+  assert.match(actions, /export async function unlinkCoachLogin/);
+  assert.match(actions, /profile_id: null/);
+  assert.match(actions, /Auth account, profile, coach contact, and training history were kept/);
+  assert.doesNotMatch(actions, /from\("profiles"\)[\s\S]{0,40}\.delete\(/);
+  assert.match(panel, /Unlink login/);
 });
 
 console.log("Coach delete tests complete.");

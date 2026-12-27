@@ -285,7 +285,7 @@ create table if not exists public.members_groups (
 );
 
 create table if not exists public.coaches_locations (
-  coach_id uuid not null references public.coaches(id) on delete restrict,
+  coach_id uuid not null references public.coaches(id) on delete cascade,
   location_id uuid not null references public.locations(id) on delete cascade,
   created_at timestamp with time zone default now(),
   primary key (coach_id, location_id)
@@ -419,7 +419,7 @@ create table if not exists public.notifications (
   title text not null,
   message text not null,
   created_at timestamp with time zone not null default now(),
-  coach_id uuid references public.coaches(id) on delete restrict
+  coach_id uuid references public.coaches(id) on delete cascade
 );
 
 create table if not exists public.competitions (

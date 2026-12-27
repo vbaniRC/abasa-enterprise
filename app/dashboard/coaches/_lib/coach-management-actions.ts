@@ -498,7 +498,8 @@ export async function listCoachDirectory(rawFilters: {
     readCoachManagementWritesEnabled() &&
     schema.columnsReady &&
     schema.rlsVerified;
-  const canDelete = canWrite && canOwnerDeleteCoach(access.profile);
+  const canDelete =
+    canWrite && schema.identityReady && canOwnerDeleteCoach(access.profile);
 
   if (!schema.columnsReady) {
     return {
@@ -583,7 +584,8 @@ export async function getCoachContact(
     readCoachManagementWritesEnabled() &&
     schema.columnsReady &&
     schema.rlsVerified;
-  const canDelete = canWrite && canOwnerDeleteCoach(access.profile);
+  const canDelete =
+    canWrite && schema.identityReady && canOwnerDeleteCoach(access.profile);
 
   if (!schema.columnsReady) {
     return {

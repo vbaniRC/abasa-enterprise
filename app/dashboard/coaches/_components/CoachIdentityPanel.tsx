@@ -9,6 +9,7 @@ import {
   grantCoachAccess,
   listCoachAccessCandidates,
   revokeCoachAccess,
+  unlinkCoachLogin,
   unlinkCoachMember,
 } from "@/app/dashboard/coaches/_lib/coach-identity-actions";
 import {
@@ -32,9 +33,9 @@ export function CoachIdentityPanel({
   >([]);
   const [profileId, setProfileId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<"grant" | "revoke" | "unlink" | null>(
-    null
-  );
+  const [confirm, setConfirm] = useState<
+    "grant" | "revoke" | "unlink" | "unlink-login" | null
+  >(null);
 
   useEffect(() => {
     void getCoachIdentityState(coachId).then(setState);
@@ -140,6 +141,15 @@ export function CoachIdentityPanel({
                 Unlink member
               </button>
             ) : null}
+            {state.linkedLogin ? (
+              <button
+                type="button"
+                className={ui.btnSecondary}
+                onClick={() => setConfirm("unlink-login")}
+              >
+                Unlink login
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -151,7 +161,9 @@ export function CoachIdentityPanel({
               ? "Enable coach access for the selected verified login. Existing OWNER or administrator permissions stay in place. This does not create a new login."
               : confirm === "revoke"
                 ? "Revoke coach login access only. The coach contact, member record, OWNER or administrator permissions, and training history stay in place. Active assignments remain recorded, but this login will no longer open My Training Sessions."
-                : "Unlink the member from this coach contact. The member record and coach contact are kept. Login access is unchanged."}
+                : confirm === "unlink-login"
+                  ? "Unlink this login from the coach contact. Coach access must already be removed. The Auth account, profile, and training history stay in place."
+                  : "Unlink the member from this coach contact. The member record and coach contact are kept. Login access is unchanged."}
           </p>
           <div className="mt-3 flex gap-3">
             <button
@@ -169,7 +181,9 @@ export function CoachIdentityPanel({
                   ? grantCoachAccess({ coachId, profileId })
                   : confirm === "revoke"
                     ? revokeCoachAccess({ coachId })
-                    : unlinkCoachMember({ coachId })
+                    : confirm === "unlink-login"
+                      ? unlinkCoachLogin({ coachId })
+                      : unlinkCoachMember({ coachId })
                 ).then((result) => refresh(result.message))
               }
             >

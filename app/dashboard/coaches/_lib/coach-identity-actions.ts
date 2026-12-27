@@ -441,6 +441,65 @@ export async function unlinkCoachMember(input: {
   };
 }
 
+export async function unlinkCoachLogin(input: {
+  coachId: unknown;
+}): Promise<CoachIdentityActionResult> {
+  const access = await requireClubManager();
+  const blocked = await rejectClosedWrites();
+  if (blocked) {
+    return blocked;
+  }
+
+  const coachId = parseCoachId(input.coachId);
+  if (!access.clubId || !coachId) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  const coach = await loadClubCoach(access.clubId, coachId);
+  if (!coach) {
+    return { ok: false, message: "Coach not found." };
+  }
+
+  if (!coach.profile_id) {
+    return {
+      ok: true,
+      message: "This coach contact is not linked to a login.",
+      coachId,
+    };
+  }
+
+  const target = await loadClubProfile(access.clubId, coach.profile_id);
+  if (target && profileHasCoachAccess(target)) {
+    return {
+      ok: false,
+      message: "Remove coach access before unlinking this login.",
+    };
+  }
+
+  const admin = getMembersAdminClient();
+  const { data, error } = await admin
+    .from("coaches")
+    .update({ profile_id: null })
+    .eq("id", coachId)
+    .eq("club_id", access.clubId)
+    .eq("profile_id", coach.profile_id)
+    .select("id, club_id, profile_id")
+    .maybeSingle();
+
+  if (error || !data || data.profile_id != null) {
+    return { ok: false, message: "Could not unlink this login." };
+  }
+
+  revalidatePath("/dashboard/coaches");
+  revalidatePath(`/dashboard/coaches/${coachId}`);
+  return {
+    ok: true,
+    message:
+      "Login unlinked. The Auth account, profile, coach contact, and training history were kept.",
+    coachId,
+  };
+}
+
 async function loadClubProfile(clubId: string, profileId: string) {
   const admin = getMembersAdminClient();
   const { data, error } = await admin
