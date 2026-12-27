@@ -11,6 +11,7 @@ export type CoachIdentityProfile = {
   is_owner: boolean | null;
   club_id: string | null;
   coach_access?: boolean | null;
+  full_name?: string | null;
 };
 
 export function profileHasCoachAccess(profile: {
@@ -44,6 +45,45 @@ export function loginLinkLabel(
 
 export function coachActivityLabel(active: boolean): "Active" | "Inactive" {
   return active ? "Active" : "Inactive";
+}
+
+export function coachAccessStatusLabel(
+  enabled: boolean
+): "Coach access enabled" | "Coach access disabled" {
+  return enabled ? "Coach access enabled" : "Coach access disabled";
+}
+
+export function loginProfileRoleLabel(profile: {
+  role: string | null | undefined;
+  is_owner?: boolean | null;
+}): string {
+  if (profile.is_owner || profile.role === "owner") {
+    return "Owner";
+  }
+
+  if (
+    isClubManagerProfile({
+      role: profile.role ?? null,
+      is_owner: profile.is_owner ?? null,
+    })
+  ) {
+    return "Administrator";
+  }
+
+  if (profile.role === "coach") {
+    return "Coach";
+  }
+
+  if (profile.role === "member") {
+    return "Member";
+  }
+
+  return profile.role?.trim() || "Login";
+}
+
+export function linkedLoginDisplayName(fullName: string | null | undefined): string {
+  const name = fullName?.trim() ?? "";
+  return name || "Linked login";
 }
 
 export function decideMemberCoachLink(input: {

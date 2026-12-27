@@ -29,15 +29,21 @@ pass("coach profile shows photo and identity controls", () => {
   const identity = source(
     "app/dashboard/coaches/_components/CoachIdentityPanel.tsx"
   );
+  const cards = source(
+    "app/dashboard/coaches/_components/CoachIdentityCards.tsx"
+  );
+  const header = source(
+    "app/dashboard/coaches/_components/CoachProfileHeader.tsx"
+  );
   assert.match(page, /CoachPhotoUpload/);
   assert.match(page, /CoachIdentityPanel/);
   assert.match(photo, /Upload coach photo|Replace coach photo/);
   assert.match(photo, /Save photo/);
   assert.match(photo, /Remove coach photo/);
-  assert.match(photo, /Showing the linked member photo/);
-  assert.match(identity, /Linked Member/);
-  assert.match(identity, /Linked login/);
-  assert.match(identity, /Coach access/);
+  assert.match(header, /Showing the linked member photo/);
+  assert.match(cards, /Linked Member/);
+  assert.match(cards, /Linked login profile/);
+  assert.match(cards, /Coach access/);
   assert.match(identity, /Remove Coach Role/);
   assert.match(identity, /Unlink member/);
   assert.match(identity, /Unlink login/);

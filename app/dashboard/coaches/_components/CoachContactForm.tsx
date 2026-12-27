@@ -82,7 +82,7 @@ export function CoachContactForm({ mode, canWrite, coach }: Props) {
         : "text-danger";
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form onSubmit={onSubmit} className="grid min-w-0 gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={ui.label} htmlFor="coach-first-name">

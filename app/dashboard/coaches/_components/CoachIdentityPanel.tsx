@@ -5,6 +5,10 @@ import { useEffect, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
+  CoachLoginIdentityCard,
+  CoachMemberIdentityCard,
+} from "@/app/dashboard/coaches/_components/CoachIdentityCards";
+import {
   getCoachIdentityState,
   grantCoachAccess,
   listCoachAccessCandidates,
@@ -12,10 +16,6 @@ import {
   unlinkCoachLogin,
   unlinkCoachMember,
 } from "@/app/dashboard/coaches/_lib/coach-identity-actions";
-import {
-  coachAccessLabel,
-  linkedYesNo,
-} from "@/app/dashboard/coaches/_lib/coach-identity";
 
 export function CoachIdentityPanel({
   coachId,
@@ -61,98 +61,83 @@ export function CoachIdentityPanel({
     router.refresh();
   }
 
-  return (
-    <div className="space-y-4">
-      <dl className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <dt className="text-xs uppercase tracking-[0.2em] text-content-faint">
-            Coach contact
-          </dt>
-          <dd className="mt-1 font-semibold text-heading">
-            {state.contactActive ? "Active" : "Inactive"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs uppercase tracking-[0.2em] text-content-faint">
-            Linked Member
-          </dt>
-          <dd className="mt-1 font-semibold text-heading">
-            {linkedYesNo(state.linkedMember)}
-            {state.linkedMemberName ? ` · ${state.linkedMemberName}` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs uppercase tracking-[0.2em] text-content-faint">
-            Linked login
-          </dt>
-          <dd className="mt-1 font-semibold text-heading">
-            {linkedYesNo(state.linkedLogin)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs uppercase tracking-[0.2em] text-content-faint">
-            Coach access
-          </dt>
-          <dd className="mt-1 font-semibold text-heading">
-            {coachAccessLabel(state.coachAccess)}
-          </dd>
-        </div>
-      </dl>
+  const memberActions =
+    canWrite && state.identityReady && state.linkedMember ? (
+      <button
+        type="button"
+        className={ui.btnSecondary}
+        onClick={() => setConfirm("unlink")}
+      >
+        Unlink member
+      </button>
+    ) : null;
 
-      {canWrite && state.identityReady ? (
-        <div className="space-y-3">
-          <label className="block text-sm text-content">
-            Grant coach access to a verified club login
-            <select
-              className={`${ui.input} mt-2`}
-              value={profileId}
-              onChange={(event) => setProfileId(event.target.value)}
-            >
-              <option value="">Select a login</option>
-              {candidates.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              className={ui.btnPrimary}
-              disabled={!profileId}
-              onClick={() => setConfirm("grant")}
-            >
-              Enable coach access
-            </button>
+  const loginActions =
+    canWrite && state.identityReady ? (
+      <div className="space-y-3">
+        <label className="block text-sm text-content">
+          Grant coach access to a verified club login
+          <select
+            className={`${ui.input} mt-2`}
+            value={profileId}
+            onChange={(event) => setProfileId(event.target.value)}
+          >
+            <option value="">Select a login</option>
+            {candidates.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            className={ui.btnPrimary}
+            disabled={!profileId}
+            onClick={() => setConfirm("grant")}
+          >
+            Enable coach access
+          </button>
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={() => setConfirm("revoke")}
+          >
+            Remove Coach Role
+          </button>
+          {state.linkedLogin ? (
             <button
               type="button"
               className={ui.btnSecondary}
-              onClick={() => setConfirm("revoke")}
+              onClick={() => setConfirm("unlink-login")}
             >
-              Remove Coach Role
+              Unlink login
             </button>
-            {state.linkedMember ? (
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                onClick={() => setConfirm("unlink")}
-              >
-                Unlink member
-              </button>
-            ) : null}
-            {state.linkedLogin ? (
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                onClick={() => setConfirm("unlink-login")}
-              >
-                Unlink login
-              </button>
-            ) : null}
-          </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
+    ) : null;
+
+  return (
+    <div className="space-y-6">
+      <CoachMemberIdentityCard
+        linked={state.linkedMember}
+        memberId={state.linkedMemberId}
+        memberName={state.linkedMemberName}
+      >
+        {memberActions}
+      </CoachMemberIdentityCard>
+
+      <CoachLoginIdentityCard
+        linked={state.linkedLogin}
+        loginName={state.linkedLoginName}
+        loginRole={state.linkedLoginRole}
+        loginIsOwner={state.linkedLoginIsOwner}
+        coachAccess={state.coachAccess}
+      >
+        {loginActions}
+      </CoachLoginIdentityCard>
 
       {confirm ? (
         <div className="rounded-2xl border border-panel bg-panel-inset p-4">
@@ -165,7 +150,7 @@ export function CoachIdentityPanel({
                   ? "Unlink this login from the coach contact. Coach access must already be removed. The Auth account, profile, and training history stay in place."
                   : "Unlink the member from this coach contact. The member record and coach contact are kept. Login access is unchanged."}
           </p>
-          <div className="mt-3 flex gap-3">
+          <div className="mt-3 flex flex-wrap gap-3">
             <button
               type="button"
               className={ui.btnSecondary}
@@ -193,7 +178,11 @@ export function CoachIdentityPanel({
         </div>
       ) : null}
 
-      {message ? <p className="text-sm text-content-muted">{message}</p> : null}
+      {message ? (
+        <p className="text-sm text-content-muted" role="status">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }
