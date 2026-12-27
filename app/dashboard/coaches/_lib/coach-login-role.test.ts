@@ -185,4 +185,18 @@ pass("server action uses the session RPC and never a general role writer", () =>
   assert.doesNotMatch(body, /role:\s*["']admin["']|role:\s*input/);
 });
 
+pass("readiness probe uses the signed-in RPC, not service role", () => {
+  const schema = readFileSync(
+    resolve("app/dashboard/coaches/_lib/coach-schema.ts"),
+    "utf8"
+  );
+  const start = schema.indexOf("export async function probeLoginRoleChangeReady");
+  const body = schema.slice(start);
+  assert.match(body, /getMembersAuthClient/);
+  assert.match(body, /auth\.getUser/);
+  assert.match(body, /LOGIN_ROLE_CHANGE_RPC/);
+  assert.match(body, /00000000-0000-4000-8000-000000000000/);
+  assert.doesNotMatch(body, /SUPABASE_SERVICE_ROLE_KEY/);
+});
+
 console.log("Coach C3c login role tests complete.");

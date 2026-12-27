@@ -1,6 +1,10 @@
 import "server-only";
 
-import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import {
+  getMembersAdminClient,
+  getMembersAuthClient,
+} from "@/app/dashboard/members/_lib/server";
+
 import {
   interpretCoachSchema,
   type CoachSchemaInterpretation,
@@ -80,34 +84,28 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
 }
 
 export async function probeLoginRoleChangeReady(): Promise<boolean> {
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!baseUrl || !serviceKey) {
-    return false;
-  }
-
   try {
-    const openApi = await fetch(`${baseUrl}/rest/v1/`, {
-      headers: {
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
-        Accept: "application/openapi+json",
-      },
-      cache: "no-store",
-    });
-
-    if (!openApi.ok) {
+    // The C3c RPC is executable only by authenticated. Probe with the session
+    // client and a nil coach id so a missing function fails closed and no
+    // login role can change during the readiness check.
+    const supabase = getMembersAuthClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
       return false;
     }
 
-    const body = (await openApi.json().catch(() => null)) as
-      | {
-          paths?: Record<string, unknown>;
-        }
-      | null;
+    const { data, error } = await supabase.rpc(
+      LOGIN_ROLE_CHANGE_RPC,
+      { p_coach_id: "00000000-0000-4000-8000-000000000000" } as never
+    );
 
-    return Boolean(body?.paths?.[`/rpc/${LOGIN_ROLE_CHANGE_RPC}`]);
+    if (error) {
+      return false;
+    }
+
+    return Boolean(data);
   } catch {
     return false;
   }
