@@ -1,0 +1,138 @@
+.anchor {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 30;
+}
+
+.ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(160px, calc(100vw - 32px));
+  height: 42px;
+  padding: 0 10px 0 10px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 14px;
+  background: #080a0f;
+  color: #f3f4f6;
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.28);
+  text-align: left;
+}
+
+.ticker:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+.dot {
+  position: relative;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #38bdf8;
+}
+
+.dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1px solid rgb(56 189 248 / 0.45);
+  animation: pulse-dot 2.4s ease-out infinite;
+}
+
+.viewport {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 8px,
+    #000 calc(100% - 8px),
+    transparent
+  );
+}
+
+.track {
+  display: flex;
+  width: max-content;
+  animation-name: pulse-marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.ticker:hover .track,
+.ticker:focus-visible .track,
+.ticker:focus-within .track {
+  animation-play-state: paused;
+}
+
+.copy {
+  flex: 0 0 auto;
+  padding-right: 28px;
+  color: #e5e7eb;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.idle {
+  overflow: hidden;
+  color: #9ca3af;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@keyframes pulse-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes pulse-dot {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .track {
+    width: 100%;
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .copy {
+    max-width: 100%;
+    padding-right: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .copy + .copy {
+    display: none;
+  }
+}

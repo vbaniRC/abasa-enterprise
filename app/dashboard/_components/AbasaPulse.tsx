@@ -1,13 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { XMarkIcon } from "@heroicons/react/24/outline";
+
+import {
+  pulseTickerDurationSeconds,
+  pulseTickerText,
+} from "@/app/dashboard/_lib/abasa-pulse-ticker";
+
+import styles from "./AbasaPulse.module.css";
+
+export type AbasaPulseNotification = {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: string;
+};
 
 export type AbasaPulseProps = {
   firstName: string | null;
   activeMembers: number | null;
   todaysSessions: number | null;
+  notifications: AbasaPulseNotification[];
   userId: string;
   initiallyCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
@@ -22,12 +37,18 @@ export function AbasaPulse({
   firstName,
   activeMembers,
   todaysSessions,
+  notifications,
   userId,
-  initiallyCollapsed = false,
+  initiallyCollapsed = true,
   onCollapsedChange,
   className,
 }: AbasaPulseProps) {
   const [collapsed, setCollapsed] = useState(Boolean(initiallyCollapsed));
+  const openButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const restoreFocusRef = useRef(false);
+  const focusCloseOnExpandRef = useRef(false);
 
   function updateCollapsed(next: boolean) {
     setCollapsed(next);
@@ -40,7 +61,16 @@ export function AbasaPulse({
 
   useEffect(() => {
     if (collapsed) {
+      if (restoreFocusRef.current) {
+        restoreFocusRef.current = false;
+        openButtonRef.current?.focus();
+      }
       return;
+    }
+
+    if (focusCloseOnExpandRef.current) {
+      focusCloseOnExpandRef.current = false;
+      closeButtonRef.current?.focus();
     }
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -54,6 +84,7 @@ export function AbasaPulse({
         return;
       }
 
+      restoreFocusRef.current = true;
       updateCollapsed(true);
     }
 
@@ -66,45 +97,68 @@ export function AbasaPulse({
       ? `Hello, ${firstName.trim()}!`
       : "Hello!";
 
+  const tickerText = pulseTickerText(notifications);
+  const tickerDuration = tickerText
+    ? `${pulseTickerDurationSeconds(tickerText)}s`
+    : undefined;
+
+  function collapseAndRestoreFocus() {
+    restoreFocusRef.current = true;
+    updateCollapsed(true);
+  }
+
   return (
     <div
-      className={[
-        // z-30 stays below mobile sidebar scrim, drawer, and Club Information modal.
-        "fixed bottom-4 right-4 z-30 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={[styles.anchor, className].filter(Boolean).join(" ")}
       data-userid={userId}
     >
       {collapsed ? (
         <button
+          ref={openButtonRef}
           type="button"
           aria-label="Open ABASA Pulse"
-          onClick={() => updateCollapsed(false)}
-          className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-[#090B0D] text-lg font-bold text-[#F3F4F6] shadow-xl shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]/50"
+          aria-expanded="false"
+          aria-controls={panelId}
+          onClick={() => {
+            focusCloseOnExpandRef.current = true;
+            updateCollapsed(false);
+          }}
+          className={styles.ticker}
         >
-          <span className="relative">
-            A
-            <span
-              className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-[#4ADE80]"
-              aria-hidden="true"
-            />
+          <span className={styles.dot} aria-hidden="true" />
+          <span className="sr-only">
+            {tickerText ?? "ABASA Pulse"}
           </span>
+          {tickerText ? (
+            <span className={styles.viewport} aria-hidden="true">
+              <span
+                className={styles.track}
+                style={{ animationDuration: tickerDuration }}
+              >
+                <span className={styles.copy}>{tickerText}</span>
+                <span className={styles.copy}>{tickerText}</span>
+              </span>
+            </span>
+          ) : (
+            <span className={styles.idle} aria-hidden="true">
+              ABASA Pulse
+            </span>
+          )}
         </button>
       ) : (
         <section
+          id={panelId}
           aria-label="ABASA Pulse"
-          className="w-[min(100vw-2rem,20rem)] overflow-hidden rounded-3xl border border-white/10 bg-[#090B0D] shadow-xl shadow-black/40"
+          className="max-h-[min(32rem,calc(100dvh-2rem))] w-[min(20rem,calc(100vw-7rem))] overflow-y-auto rounded-2xl border border-white/10 bg-[#080A0F] shadow-lg shadow-black/30"
         >
-          <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#090B0D] px-4 py-3">
+          <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#080A0F] px-4 py-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#4ADE80]"
+                  className="h-2 w-2 shrink-0 rounded-full bg-[#38BDF8]"
                   aria-hidden="true"
                 />
-                <h2 className="text-base font-semibold text-[#F3F4F6]">
+                <h2 className="text-sm font-semibold text-[#F3F4F6]">
                   ABASA Pulse
                 </h2>
               </div>
@@ -113,20 +167,24 @@ export function AbasaPulse({
               </p>
             </div>
             <button
+              ref={closeButtonRef}
               type="button"
               aria-label="Collapse ABASA Pulse"
-              onClick={() => updateCollapsed(true)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-[#9CA3AF] motion-safe:transition-colors motion-safe:duration-200 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]/50"
+              aria-expanded="true"
+              aria-controls={panelId}
+              onClick={collapseAndRestoreFocus}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-[#9CA3AF] motion-safe:transition-colors motion-safe:duration-200 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7DD3FC]/60"
             >
               <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+              <span className="sr-only">Close</span>
             </button>
           </div>
 
-          <div className="space-y-4 bg-[#090B0D] px-4 py-4">
+          <div className="space-y-4 bg-[#080A0F] px-4 py-4">
             <p className="text-sm font-medium text-[#F3F4F6]">{greeting}</p>
 
             <dl className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-white/10 bg-[#171B1D] p-3">
+              <div className="rounded-2xl border border-white/10 bg-[#11151C] p-3">
                 <dt className="text-xs font-medium text-[#6B7280]">
                   Today&apos;s Sessions
                 </dt>
@@ -134,7 +192,7 @@ export function AbasaPulse({
                   {formatMetric(todaysSessions)}
                 </dd>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-[#171B1D] p-3">
+              <div className="rounded-2xl border border-white/10 bg-[#11151C] p-3">
                 <dt className="text-xs font-medium text-[#6B7280]">
                   Active Members
                 </dt>
@@ -143,6 +201,37 @@ export function AbasaPulse({
                 </dd>
               </div>
             </dl>
+
+            <div>
+              <p className="text-xs font-medium text-[#9CA3AF]">Notifications</p>
+              {notifications.length === 0 ? (
+                <p className="mt-2 text-sm text-[#9CA3AF]">
+                  No notifications found.
+                </p>
+              ) : (
+                <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+                  {notifications.map((notification) => (
+                    <li
+                      key={notification.id}
+                      className="rounded-xl border border-white/10 bg-[#11151C] px-3 py-2"
+                    >
+                      <p className="text-sm font-medium text-[#F3F4F6]">
+                        {notification.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                        {notification.message}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Link
+                href="/dashboard/notifications"
+                className="mt-2 inline-flex text-xs font-medium text-[#7DD3FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7DD3FC]/60"
+              >
+                View notifications
+              </Link>
+            </div>
 
             <Link
               href="/dashboard"

@@ -10,12 +10,15 @@ import {
   writeCollapsedPreference,
 } from "@/app/dashboard/_lib/abasa-pulse-persistence";
 
-import AbasaPulse from "./AbasaPulse";
+import AbasaPulse, {
+  type AbasaPulseNotification,
+} from "./AbasaPulse";
 
 export type AbasaPulseHostProps = {
   firstName: string | null;
   activeMembers: number | null;
   todaysSessions: number | null;
+  notifications: AbasaPulseNotification[];
   userId: string;
   className?: string;
 };
@@ -32,6 +35,7 @@ export function AbasaPulseHost({
   firstName,
   activeMembers,
   todaysSessions,
+  notifications,
   userId,
   className,
 }: AbasaPulseHostProps) {
@@ -54,6 +58,7 @@ export function AbasaPulseHost({
       firstName={firstName}
       activeMembers={activeMembers}
       todaysSessions={todaysSessions}
+      notifications={notifications}
       userId={userId}
       className={className}
       initiallyCollapsed={collapsedPref}
