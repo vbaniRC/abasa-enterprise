@@ -15,6 +15,8 @@ import {
   nextRoleAfterCoachAccessRevoke,
   resolveCoachPhotoSource,
   unverifiedEmailMatchCreatesLink,
+  coachAccessStatusLabel,
+  loginProfileRoleLabel,
 } from "@/app/dashboard/coaches/_lib/coach-identity";
 import {
   buildCoachPhotoObjectPath,
@@ -237,8 +239,11 @@ pass("identity panel still loads before the C2 migration", () => {
   assert.match(body, /schema\.identityReady/);
   assert.match(body, /loadClubProfile\(\s*access\.clubId,\s*coach\.profile_id,\s*schema\.identityReady\s*\)/);
   assert.match(source, /includeCoachAccess = true/);
-  assert.match(source, /\.select\("id, role, is_owner, club_id"\)/);
-  assert.match(source, /\.select\("id, role, is_owner, club_id, coach_access"\)/);
+  assert.match(source, /\.select\("id, role, is_owner, club_id, full_name"\)/);
+  assert.match(
+    source,
+    /\.select\("id, role, is_owner, club_id, coach_access, full_name"\)/
+  );
 });
 
 pass("legacy coach login writers enable coach_access", () => {
@@ -412,6 +417,17 @@ pass("identity writes do not change training assignments", () => {
   );
   assert.doesNotMatch(source, /training_session_coaches/);
   assert.doesNotMatch(source, /assign_training_session_coach/);
+});
+
+pass("profile identity labels keep OWNER and administrator coach roles distinct", () => {
+  assert.equal(coachAccessStatusLabel(true), "Coach access enabled");
+  assert.equal(coachAccessStatusLabel(false), "Coach access disabled");
+  assert.equal(loginProfileRoleLabel({ role: "owner", is_owner: true }), "Owner");
+  assert.equal(
+    loginProfileRoleLabel({ role: "admin", is_owner: false }),
+    "Administrator"
+  );
+  assert.equal(unverifiedEmailMatchCreatesLink(), false);
 });
 
 pass("OWNER plus coach training gate uses coach capability", () => {

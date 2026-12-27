@@ -1,12 +1,13 @@
-import Link from "next/link";
-
-import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { CoachContactForm } from "@/app/dashboard/coaches/_components/CoachContactForm";
 import { CoachIdentityPanel } from "@/app/dashboard/coaches/_components/CoachIdentityPanel";
 import { CoachPhotoUpload } from "@/app/dashboard/coaches/_components/CoachPhotoUpload";
+import { CoachProfileHeader } from "@/app/dashboard/coaches/_components/CoachProfileHeader";
 import { CoachRowActions } from "@/app/dashboard/coaches/_components/CoachRowActions";
+import { CoachTrainingAssignments } from "@/app/dashboard/coaches/_components/CoachTrainingAssignments";
 import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { getCoachPhotoDisplay } from "@/app/dashboard/coaches/_lib/coach-photo-actions";
+import { getCoachProfileAssignments } from "@/app/dashboard/coaches/_lib/coach-profile-assignment-actions";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
 export const dynamic = "force-dynamic";
@@ -21,29 +22,34 @@ export default async function CoachDetailPage({ params }: PageProps) {
   const photo = isFailure(result)
     ? { photoUrl: null, photoSource: "none" as const, canManagePhotos: false }
     : await getCoachPhotoDisplay(params.id);
+  const assignments = isFailure(result)
+    ? { ok: false as const, message: "Could not load training assignments." }
+    : await getCoachProfileAssignments(params.id);
 
   return (
     <ModuleShell
       eyebrow="Coaches"
-      title={
-        isFailure(result)
-          ? "Coach"
-          : `${result.coach.firstName} ${result.coach.lastName}`
-      }
-      description="Edit the contact details for this club. Login access is separate."
+      title="Coach profile"
+      description="Member, coach, and login identities stay separate and explicitly linked."
+      backHref="/dashboard/coaches"
+      backLabel="Back to coaches"
     >
-      <div className="mb-4">
-        <Link href="/dashboard/coaches" className={ui.btnSecondary}>
-          Back to coaches
-        </Link>
-      </div>
       {isFailure(result) ? (
         <ModuleCard title="Coach">
           <p className="text-danger">{result.message}</p>
         </ModuleCard>
       ) : (
-        <div className="space-y-6">
-          <ModuleCard title="Coach profile">
+        <div className="min-w-0 space-y-6">
+          <CoachProfileHeader
+            firstName={result.coach.firstName}
+            lastName={result.coach.lastName}
+            photoUrl={photo.photoUrl}
+            photoSource={photo.photoSource}
+            active={result.coach.active}
+            linkedMember={result.coach.linkedMember}
+            linkedLogin={result.coach.linkedLogin}
+          />
+          <ModuleCard title="Coach photograph">
             <CoachPhotoUpload
               coachId={result.coach.id}
               firstName={result.coach.firstName}
@@ -51,30 +57,41 @@ export default async function CoachDetailPage({ params }: PageProps) {
               initialPhotoUrl={photo.photoUrl}
               photoSource={photo.photoSource}
               canManagePhotos={photo.canManagePhotos && result.canWrite}
+              compact
             />
+            {photo.canManagePhotos && result.canWrite ? null : (
+              <p className="text-sm text-content-muted">
+                Photograph changes stay unavailable until coach photo management
+                is enabled for this club.
+              </p>
+            )}
           </ModuleCard>
-          <ModuleCard title="Identity">
-            <CoachIdentityPanel coachId={result.coach.id} canWrite={result.canWrite} />
-          </ModuleCard>
-          <ModuleCard title="Edit coach">
-            <p className="mb-4 text-sm text-content-muted">
-              Programs: {result.coach.programsLabel}. Groups: {result.coach.groupsLabel}.
-            </p>
+          <ModuleCard title="Personal Information">
             <CoachContactForm
               mode="edit"
               canWrite={result.canWrite}
               coach={result.coach}
             />
-            <div className="mt-6">
-              <CoachRowActions
-                coachId={result.coach.id}
-                coachName={`${result.coach.firstName} ${result.coach.lastName}`.trim()}
-                active={result.coach.active}
-                canWrite={result.canWrite}
-                canDelete={result.canDelete}
-                showView={false}
-              />
-            </div>
+          </ModuleCard>
+          <CoachIdentityPanel
+            coachId={result.coach.id}
+            canWrite={result.canWrite}
+          />
+          <CoachTrainingAssignments
+            coachId={result.coach.id}
+            programsLabel={result.coach.programsLabel}
+            groupsLabel={result.coach.groupsLabel}
+            result={assignments}
+          />
+          <ModuleCard title="Administrative actions">
+            <CoachRowActions
+              coachId={result.coach.id}
+              coachName={`${result.coach.firstName} ${result.coach.lastName}`.trim()}
+              active={result.coach.active}
+              canWrite={result.canWrite}
+              canDelete={result.canDelete}
+              showView={false}
+            />
           </ModuleCard>
         </div>
       )}

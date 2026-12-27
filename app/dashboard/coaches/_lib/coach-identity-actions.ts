@@ -516,13 +516,13 @@ async function loadClubProfile(
   const query = includeCoachAccess
     ? admin
         .from("profiles")
-        .select("id, role, is_owner, club_id, coach_access")
+        .select("id, role, is_owner, club_id, coach_access, full_name")
         .eq("id", profileId)
         .eq("club_id", clubId)
         .maybeSingle()
     : admin
         .from("profiles")
-        .select("id, role, is_owner, club_id")
+        .select("id, role, is_owner, club_id, full_name")
         .eq("id", profileId)
         .eq("club_id", clubId)
         .maybeSingle();
@@ -758,6 +758,9 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
       linkedMemberId: number | null;
       linkedMemberName: string | null;
       linkedLogin: boolean;
+      linkedLoginName: string | null;
+      linkedLoginRole: string | null;
+      linkedLoginIsOwner: boolean;
       coachAccess: boolean;
       contactActive: boolean;
       photoPath: string | null;
@@ -819,6 +822,9 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
   }
 
   let coachAccess = false;
+  let linkedLoginName: string | null = null;
+  let linkedLoginRole: string | null = null;
+  let linkedLoginIsOwner = false;
   if (coach.profile_id) {
     const loaded = await loadClubProfile(
       access.clubId,
@@ -828,8 +834,12 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
     if (loaded.status === "error") {
       return { ok: false, message: "Could not load coach identity." };
     }
-    coachAccess =
-      loaded.status === "found" ? profileHasCoachAccess(loaded.profile) : false;
+    if (loaded.status === "found") {
+      coachAccess = profileHasCoachAccess(loaded.profile);
+      linkedLoginName = loaded.profile.full_name?.trim() || null;
+      linkedLoginRole = loaded.profile.role;
+      linkedLoginIsOwner = Boolean(loaded.profile.is_owner);
+    }
   }
 
   return {
@@ -839,6 +849,9 @@ export async function getCoachIdentityState(coachIdInput: unknown): Promise<
     linkedMemberId: memberId,
     linkedMemberName,
     linkedLogin: Boolean(coach.profile_id),
+    linkedLoginName,
+    linkedLoginRole,
+    linkedLoginIsOwner,
     coachAccess,
     contactActive: Boolean(coach.active),
     photoPath:

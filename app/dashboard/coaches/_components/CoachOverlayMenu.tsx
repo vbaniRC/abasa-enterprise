@@ -100,8 +100,12 @@ export function CoachOverlayMenu({
       const top = fitsBelow
         ? below
         : Math.max(8, rect.top - gap - menuHeight);
+      const preferredLeft =
+        rect.left + menuWidth <= window.innerWidth - 8
+          ? rect.left
+          : rect.right - menuWidth;
       const left = Math.min(
-        Math.max(8, rect.right - menuWidth),
+        Math.max(8, preferredLeft),
         window.innerWidth - menuWidth - 8
       );
 
@@ -205,7 +209,7 @@ export function CoachOverlayMenu({
             id={menuId}
             role="menu"
             aria-label={label}
-            className={`fixed z-40 rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel ${menuClassName ?? "min-w-[11rem]"}`}
+            className={`fixed z-40 rounded-2xl border border-panel bg-surface-overlay p-1 shadow-panel ${menuClassName ?? "w-48"}`}
             style={{
               top: position?.top ?? -9999,
               left: position?.left ?? -9999,

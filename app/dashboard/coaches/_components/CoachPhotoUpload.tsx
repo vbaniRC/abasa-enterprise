@@ -24,6 +24,7 @@ export function CoachPhotoUpload({
   initialPhotoUrl = null,
   photoSource,
   canManagePhotos,
+  compact = false,
 }: {
   coachId: string;
   firstName: string;
@@ -31,6 +32,7 @@ export function CoachPhotoUpload({
   initialPhotoUrl?: string | null;
   photoSource: "coach" | "member" | "none";
   canManagePhotos: boolean;
+  compact?: boolean;
 }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
@@ -127,23 +129,25 @@ export function CoachPhotoUpload({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[12rem_1fr]">
-      <div className="rounded-3xl border border-panel bg-panel-inset p-5">
-        <MemberAvatar
-          firstName={firstName}
-          lastName={lastName}
-          photoUrl={displayUrl}
-          size="lg"
-          className="mx-auto"
-        />
-        <p className="mt-4 text-center text-sm text-content-subtle">
-          {photoSource === "member"
-            ? "Showing the linked member photo"
-            : photoUrl || previewUrl
-              ? "Current coach photo"
-              : "No photo yet"}
-        </p>
-      </div>
+    <div className={compact ? "space-y-4" : "grid gap-6 lg:grid-cols-[12rem_1fr]"}>
+      {compact ? null : (
+        <div className="rounded-3xl border border-panel bg-panel-inset p-5">
+          <MemberAvatar
+            firstName={firstName}
+            lastName={lastName}
+            photoUrl={displayUrl}
+            size="lg"
+            className="mx-auto"
+          />
+          <p className="mt-4 text-center text-sm text-content-subtle">
+            {photoSource === "member"
+              ? "Showing the linked member photo"
+              : photoUrl || previewUrl
+                ? "Current coach photo"
+                : "No photo yet"}
+          </p>
+        </div>
+      )}
       {canManagePhotos ? (
         <form onSubmit={handleSubmit} className="space-y-4">
           <label

@@ -33,6 +33,7 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.match(overlay, /document\.body/);
   assert.match(overlay, /bg-surface-overlay/);
   assert.match(overlay, /z-40/);
+  assert.match(overlay, /w-48/);
   assert.match(overlay, /ArrowDown/);
   assert.match(overlay, /Escape/);
   assert.match(overlay, /disabled/);
