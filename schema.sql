@@ -2249,6 +2249,31 @@ begin
     );
   end if;
 
+  -- Lock order matches attendance saves: Profile then HR Coach.
+  select
+    p.id,
+    p.role,
+    p.club_id,
+    coalesce(p.is_owner, false),
+    coalesce(p.coach_access, false)
+  into
+    v_target_id,
+    v_target_role,
+    v_target_club_id,
+    v_target_is_owner,
+    v_target_coach_access
+  from public.profiles as p
+  where p.id = p_profile_id
+  for update;
+
+  if v_target_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'profile_not_found',
+      'message', 'Linked login was not found.'
+    );
+  end if;
+
   select c.club_id, c.profile_id
   into v_coach_club_id, v_coach_profile_id
   from public.coaches as c
@@ -2292,30 +2317,6 @@ begin
       'ok', false,
       'code', 'self_change',
       'message', 'You cannot change your own login role.'
-    );
-  end if;
-
-  select
-    p.id,
-    p.role,
-    p.club_id,
-    coalesce(p.is_owner, false),
-    coalesce(p.coach_access, false)
-  into
-    v_target_id,
-    v_target_role,
-    v_target_club_id,
-    v_target_is_owner,
-    v_target_coach_access
-  from public.profiles as p
-  where p.id = v_coach_profile_id
-  for update;
-
-  if v_target_id is null then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'profile_not_found',
-      'message', 'Linked login was not found.'
     );
   end if;
 

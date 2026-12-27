@@ -187,6 +187,28 @@ pass("server action uses the session RPC and never a general role writer", () =>
   assert.doesNotMatch(body, /role:\s*["']admin["']|role:\s*input/);
 });
 
+pass("role-change RPC locks the linked profile before the coach", () => {
+  const migration = readFileSync(
+    resolve("supabase/migrations/20261228010000_coaches_staff_c3c_login_role_v1.sql"),
+    "utf8"
+  );
+  const schema = readFileSync(resolve("schema.sql"), "utf8");
+  for (const source of [migration, schema]) {
+    const start = source.indexOf(
+      "create or replace function public.change_login_role_member_to_coach"
+    );
+    const body = source.slice(start, source.indexOf("$$;", start));
+    const profileLock = body.search(
+      /from public\.profiles as p[\s\S]*?where p\.id = p_profile_id[\s\S]*?for update;/
+    );
+    const coachLock = body.search(
+      /from public\.coaches as c[\s\S]*?where c\.id = p_coach_id[\s\S]*?for update;/
+    );
+    assert.ok(profileLock > 0, "target profile lock present");
+    assert.ok(coachLock > profileLock, "coach lock after profile");
+  }
+});
+
 pass("readiness probe uses the signed-in RPC, not service role", () => {
   const schema = readFileSync(
     resolve("app/dashboard/coaches/_lib/coach-schema.ts"),
