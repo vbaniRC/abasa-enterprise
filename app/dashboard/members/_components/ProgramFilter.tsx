@@ -1,9 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
+import { useMembersDirectoryNavigation } from "@/app/dashboard/members/_components/members-directory-navigation";
 import {
   parseMembersGroupFilter,
   serializeMembersGroupFilter,
@@ -30,7 +29,7 @@ export function ProgramFilter({
   status,
   group,
 }: ProgramFilterProps) {
-  const router = useRouter();
+  const { navigate } = useMembersDirectoryNavigation();
 
   return (
     <label className={ui.label}>
@@ -52,7 +51,7 @@ export function ProgramFilter({
               : selectedIds
           );
 
-          router.push(
+          navigate(
             buildMembersHref({
               search,
               status,

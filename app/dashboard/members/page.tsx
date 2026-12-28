@@ -12,6 +12,10 @@ import {
 } from "@/app/dashboard/_lib/authz";
 import { ClearMembersFilters } from "@/app/dashboard/members/_components/ClearMembersFilters";
 import { GroupFilter } from "@/app/dashboard/members/_components/GroupFilter";
+import {
+  MembersDirectoryNavigation,
+  MembersDirectoryResults,
+} from "@/app/dashboard/members/_components/members-directory-navigation";
 import { MemberRow } from "@/app/dashboard/members/_components/MemberRow";
 import { MembersDirectoryActions } from "@/app/dashboard/members/_components/MembersDirectoryActions";
 import { MembersSafeResetDangerZone } from "@/app/dashboard/members/_components/MembersSafeResetDangerZone";
@@ -156,6 +160,15 @@ export default async function MembersPage({ searchParams }: PageProps) {
       : null,
   ].filter((chip): chip is { key: string; label: string } => Boolean(chip));
 
+  const directoryQueryKey = [
+    result.search,
+    result.status,
+    result.program,
+    result.group,
+    String(result.page),
+    groupSeq,
+  ].join("|");
+
   return (
     <MembersShell
       title="Members"
@@ -175,6 +188,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
         </div>
       }
     >
+      <MembersDirectoryNavigation queryKey={directoryQueryKey}>
       <MembersCard>
         <div className="flex min-w-0 flex-col gap-5">
           <div>
@@ -185,7 +199,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
           </div>
           <MembersToolbar
             search={
-              <SearchBar key={result.search} defaultValue={result.search} />
+              <SearchBar defaultValue={result.search} />
             }
             filters={
               <>
@@ -230,6 +244,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
       </MembersCard>
 
       <MembersCard>
+        <MembersDirectoryResults>
         {!result.clubFound ? (
           <EmptyMembersState
             title="Club not found"
@@ -304,7 +319,9 @@ export default async function MembersPage({ searchParams }: PageProps) {
             </Link>
           </div>
         </div>
+        </MembersDirectoryResults>
       </MembersCard>
+      </MembersDirectoryNavigation>
 
       {canResetClubMembers ? <MembersSafeResetDangerZone /> : null}
     </MembersShell>

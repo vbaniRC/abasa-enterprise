@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { useMembersDirectoryNavigation } from "@/app/dashboard/members/_components/members-directory-navigation";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -19,12 +20,21 @@ function readLiveSearchParams(
 }
 
 export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { pending, navigate } = useMembersDirectoryNavigation();
   const [value, setValue] = useState(defaultValue);
-  const [isPending, startTransition] = useTransition();
   const skipDebounceRef = useRef(false);
+  const lastDefaultRef = useRef(defaultValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (defaultValue === lastDefaultRef.current) {
+      return;
+    }
+    lastDefaultRef.current = defaultValue;
+    setValue(defaultValue);
+  }, [defaultValue]);
 
   function applySearch(nextValue: string): boolean {
     const trimmed = nextValue.trim();
@@ -46,9 +56,7 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
 
     params.set("page", "1");
     const query = params.toString();
-    startTransition(() =>
-      router.push(query ? `${pathname}?${query}` : pathname)
-    );
+    navigate(query ? `${pathname}?${query}` : pathname);
     return true;
   }
 
@@ -81,6 +89,7 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
       skipDebounceRef.current = true;
     }
     setValue("");
+    inputRef.current?.focus();
   }
 
   return (
@@ -96,16 +105,18 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
         }
       }}
       className="flex flex-col gap-3 sm:flex-row"
+      aria-busy={pending}
     >
       <div className="relative flex-1">
         <MagnifyingGlassIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-content-faint" />
         <input
+          ref={inputRef}
           type="search"
           value={value}
           onChange={(event) => setValue(event.target.value)}
           placeholder="Search members..."
           aria-label="Search members"
-          className={`${ui.input} !mt-0 pl-11 ${value ? "pr-11" : ""}`}
+          className={`${ui.input} !mt-0 pl-11 [&::-webkit-search-cancel-button]:hidden ${value ? "pr-11" : ""}`}
         />
         {value ? (
           <button
@@ -118,8 +129,8 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
           </button>
         ) : null}
       </div>
-      <button type="submit" disabled={isPending} className={ui.btnPrimary}>
-        Search
+      <button type="submit" className={ui.btnPrimary}>
+        {pending ? "Updating…" : "Search"}
       </button>
     </form>
   );

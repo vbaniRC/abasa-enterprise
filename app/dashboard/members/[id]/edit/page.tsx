@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PencilSquareIcon } from "@heroicons/react/24/outline";
 
+import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
 import { updateMember } from "@/app/dashboard/members/actions";
 import { MemberGroupAssignments } from "@/app/dashboard/members/_components/MemberGroupAssignments";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@/app/dashboard/members/_components/member-ui";
 import { getMemberById } from "@/app/dashboard/members/_lib/actions";
 import { getMemberGroupAssignmentData } from "@/app/dashboard/members/_lib/group-assignments";
-import { getMemberPhotoViewerAccess } from "@/app/dashboard/members/_lib/photo-actions";
 import { withMemberPhotoUrl } from "@/app/dashboard/members/_lib/photo-display";
 import { MemberForm } from "@/components/member/MemberForm";
 import { MemberPhotoUpload } from "@/components/member/MemberPhotoUpload";
@@ -28,10 +28,16 @@ export default async function EditMemberPage({ params }: PageProps) {
     notFound();
   }
 
-  const [memberWithPhoto, access, assignmentData] = await Promise.all([
+  // getMemberById already validated the session, manager role, and club scope.
+  // Reuse that request-cached access instead of repeating the profile lookup.
+  const access = await getDashboardAccess();
+  const canManagePhotos = Boolean(
+    access.canManageClub && access.clubId && member.club_id === access.clubId
+  );
+
+  const [memberWithPhoto, assignmentData] = await Promise.all([
     withMemberPhotoUrl(member),
-    getMemberPhotoViewerAccess(),
-    getMemberGroupAssignmentData(member.id),
+    getMemberGroupAssignmentData(member.id, { verifiedMember: member }),
   ]);
   const updateMemberAction = updateMember.bind(null, member.id);
 
@@ -55,7 +61,7 @@ export default async function EditMemberPage({ params }: PageProps) {
           firstName={member.first_name}
           lastName={member.last_name}
           initialPhotoUrl={memberWithPhoto.photoUrl}
-          canManagePhotos={access.canManagePhotos}
+          canManagePhotos={canManagePhotos}
         />
       </MembersCard>
 

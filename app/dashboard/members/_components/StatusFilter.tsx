@@ -1,8 +1,8 @@
 "use client";
 
-import { useTransition } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
+import { useMembersDirectoryNavigation } from "@/app/dashboard/members/_components/members-directory-navigation";
 import type { MemberStatus } from "@/app/dashboard/members/_lib/types";
 
 /** Supported directory status filters. Pending was removed because the members
@@ -23,10 +23,9 @@ export function StatusFilter({
 }: {
   value?: MemberStatus | "all";
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
+  const { navigate } = useMembersDirectoryNavigation();
 
   function applyStatus(nextStatus: MembersStatusFilterValue) {
     const params = new URLSearchParams(searchParams.toString());
@@ -38,7 +37,7 @@ export function StatusFilter({
     }
 
     params.set("page", "1");
-    startTransition(() => router.push(`${pathname}?${params.toString()}`));
+    navigate(`${pathname}?${params.toString()}`);
   }
 
   const selectedValue: MembersStatusFilterValue =
@@ -57,10 +56,9 @@ export function StatusFilter({
           <button
             key={status.value}
             type="button"
-            disabled={isPending}
             aria-pressed={selected}
             onClick={() => applyStatus(status.value)}
-            className={`rounded-full border px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+            className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
               selected
                 ? "ui-btn-primary border-transparent"
                 : "border-panel text-content-muted hover:border-panel-strong hover:text-heading"

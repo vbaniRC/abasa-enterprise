@@ -2,7 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 
-import { requireUserClubId } from "@/app/dashboard/members/_lib/server";
+import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
 import type {
   MemberAssignmentProgram,
   MemberGroupAssignmentData,
@@ -10,12 +11,22 @@ import type {
 
 const memberIdSchema = z.coerce.number().int().positive();
 
+type VerifiedMemberRef = {
+  id: number;
+  club_id: string;
+};
+
 /**
  * Loads club-scoped Programs/Groups and the Member's current group assignments.
  * Programs with zero Groups are omitted from the UI model (documented empty-state behaviour).
+ *
+ * When the caller already loaded the Member through getMemberById, pass that
+ * club-scoped row to skip a second members lookup. Session, manager role, and
+ * club_id are still revalidated from the authenticated profile.
  */
 export async function getMemberGroupAssignmentData(
-  memberId: number | string
+  memberId: number | string,
+  options?: { verifiedMember?: VerifiedMemberRef | null }
 ): Promise<MemberGroupAssignmentData | null> {
   const parsedMemberId = memberIdSchema.safeParse(memberId);
 
@@ -23,25 +34,35 @@ export async function getMemberGroupAssignmentData(
     return null;
   }
 
-  const { supabase, clubId } = await requireUserClubId();
+  const access = await requireClubManager();
+  const clubId = access.clubId;
+  const supabase = getMembersAdminClient();
 
   if (!clubId) {
     return null;
   }
 
-  const { data: member, error: memberError } = await supabase
-    .from("members")
-    .select("id")
-    .eq("id", parsedMemberId.data)
-    .eq("club_id", clubId)
-    .maybeSingle();
+  const verifiedMember = options?.verifiedMember;
+  const canReuseVerifiedMember =
+    verifiedMember != null &&
+    verifiedMember.id === parsedMemberId.data &&
+    verifiedMember.club_id === clubId;
 
-  if (memberError) {
-    throw new Error(memberError.message);
-  }
+  if (!canReuseVerifiedMember) {
+    const { data: member, error: memberError } = await supabase
+      .from("members")
+      .select("id")
+      .eq("id", parsedMemberId.data)
+      .eq("club_id", clubId)
+      .maybeSingle();
 
-  if (!member) {
-    return null;
+    if (memberError) {
+      throw new Error(memberError.message);
+    }
+
+    if (!member) {
+      return null;
+    }
   }
 
   const [{ data: programs, error: programsError }, { data: groups, error: groupsError }] =
