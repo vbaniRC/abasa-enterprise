@@ -198,14 +198,15 @@ pass("role-change RPC locks the linked profile before the coach", () => {
       "create or replace function public.change_login_role_member_to_coach"
     );
     const body = source.slice(start, source.indexOf("$$;", start));
-    const profileLock = body.search(
-      /from public\.profiles as p[\s\S]*?where p\.id = p_profile_id[\s\S]*?for update;/
-    );
-    const coachLock = body.search(
-      /from public\.coaches as c[\s\S]*?where c\.id = p_coach_id[\s\S]*?for update;/
-    );
-    assert.ok(profileLock > 0, "target profile lock present");
+    const coachRead = body.indexOf("Read the coach link before locking a login");
+    const profileLock = body.indexOf("where p.id = p_profile_id");
+    const coachLock = body.indexOf("and c.profile_id = p_profile_id");
+    assert.ok(coachRead > 0, "coach link is read before any profile lock");
+    assert.ok(profileLock > coachRead, "profile lock after coach link check");
     assert.ok(coachLock > profileLock, "coach lock after profile");
+    assert.match(body, /for no key update;/);
+    assert.doesNotMatch(body, /for update;/);
+    assert.doesNotMatch(body, /profile_not_found/);
   }
 });
 

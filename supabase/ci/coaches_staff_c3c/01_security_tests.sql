@@ -262,6 +262,24 @@ begin
   end if;
   raise notice 'PASS stale coach-to-login link fails closed';
 
+  -- An unverified missing profile id must not be reported as profile_not_found.
+  perform private.c3c_reset_member_coach();
+  v_result := private.c3c_call(
+    v_admin,
+    v_coach,
+    '00000000-0000-4000-8000-00000000abcd'
+  );
+  if coalesce(v_result ->> 'code', '') is distinct from 'stale_link' then
+    raise exception 'PROFILE_PROBE_FAIL: missing profile id returned %', v_result;
+  end if;
+  if exists (
+    select 1 from public.profiles
+    where id = v_member and role = 'coach'
+  ) then
+    raise exception 'PROFILE_PROBE_FAIL: missing profile id changed the login role';
+  end if;
+  raise notice 'PASS unverified profile id fails closed without an existence signal';
+
   -- 21-22 OWNER + COACH and Administrator + Coach unchanged
   if not exists (
     select 1 from public.profiles

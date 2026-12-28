@@ -59,7 +59,7 @@ begin
   into v_actor_role, v_actor_club_id, v_actor_is_owner
   from public.profiles as p
   where p.id = v_uid
-  for update;
+  for no key update;
 
   if v_actor_role is null then
     return jsonb_build_object(
@@ -89,7 +89,48 @@ begin
     );
   end if;
 
-  -- Lock order matches attendance saves: Profile then HR Coach.
+  -- Read the coach link before locking a login. An unverified profile id is
+  -- neither locked nor used to reveal whether that profile exists.
+  select c.club_id, c.profile_id
+  into v_coach_club_id, v_coach_profile_id
+  from public.coaches as c
+  where c.id = p_coach_id;
+
+  if v_coach_club_id is null
+     or v_coach_club_id is distinct from v_actor_club_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'not_found',
+      'message', 'Coach not found.'
+    );
+  end if;
+
+  if v_coach_profile_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'unlinked',
+      'message', 'This coach contact has no linked login.'
+    );
+  end if;
+
+  if v_coach_profile_id = v_uid then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'self_change',
+      'message', 'You cannot change your own login role.'
+    );
+  end if;
+
+  if v_coach_profile_id is distinct from p_profile_id then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'stale_link',
+      'message', 'This login role could not be changed. Refresh and try again.'
+    );
+  end if;
+
+  -- Profile then Coach. FOR NO KEY UPDATE matches attendance saves and does
+  -- not conflict with the foreign-key KEY SHARE taken when a login is linked.
   select
     p.id,
     p.role,
@@ -104,13 +145,14 @@ begin
     v_target_coach_access
   from public.profiles as p
   where p.id = p_profile_id
-  for update;
+    and p.club_id = v_actor_club_id
+  for no key update;
 
   if v_target_id is null then
     return jsonb_build_object(
       'ok', false,
-      'code', 'profile_not_found',
-      'message', 'Linked login was not found.'
+      'code', 'stale',
+      'message', 'This login role could not be changed. Refresh and try again.'
     );
   end if;
 
@@ -118,33 +160,12 @@ begin
   into v_coach_club_id, v_coach_profile_id
   from public.coaches as c
   where c.id = p_coach_id
-  for update;
+    and c.club_id = v_actor_club_id
+    and c.profile_id = p_profile_id
+  for no key update;
 
-  if v_coach_club_id is null then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'not_found',
-      'message', 'Coach not found.'
-    );
-  end if;
-
-  if v_coach_club_id is distinct from v_actor_club_id then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'forbidden',
-      'message', 'Coach not found.'
-    );
-  end if;
-
-  if v_coach_profile_id is null then
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'unlinked',
-      'message', 'This coach contact has no linked login.'
-    );
-  end if;
-
-  if v_coach_profile_id is distinct from p_profile_id then
+  if v_coach_club_id is null
+     or v_coach_profile_id is distinct from p_profile_id then
     return jsonb_build_object(
       'ok', false,
       'code', 'stale_link',
