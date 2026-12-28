@@ -24,9 +24,16 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
   const searchParams = useSearchParams();
   const { pending, navigate } = useMembersDirectoryNavigation();
   const [value, setValue] = useState(defaultValue);
-  const skipDebounceRef = useRef(false);
   const lastDefaultRef = useRef(defaultValue);
   const inputRef = useRef<HTMLInputElement>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+
+  function cancelScheduledSearch() {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }
 
   useEffect(() => {
     if (defaultValue === lastDefaultRef.current) {
@@ -61,11 +68,6 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
   }
 
   useEffect(() => {
-    if (skipDebounceRef.current) {
-      skipDebounceRef.current = false;
-      return;
-    }
-
     const trimmed = value.trim();
     const current = (
       readLiveSearchParams(searchParams).get("search") ?? ""
@@ -75,19 +77,24 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
     }
 
     const timer = window.setTimeout(() => {
+      debounceTimerRef.current = null;
       applySearch(value);
     }, SEARCH_DEBOUNCE_MS);
+    debounceTimerRef.current = timer;
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (debounceTimerRef.current === timer) {
+        debounceTimerRef.current = null;
+      }
+    };
     // Debounce on typing only; applySearch reads the live URL at fire time.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on typing
   }, [value]);
 
   function clearSearch() {
-    const navigated = applySearch("");
-    if (navigated) {
-      skipDebounceRef.current = true;
-    }
+    cancelScheduledSearch();
+    applySearch("");
     setValue("");
     inputRef.current?.focus();
   }
@@ -96,13 +103,8 @@ export function SearchBar({ defaultValue = "" }: { defaultValue?: string }) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        const navigated = applySearch(value);
-        // Only suppress the next debounce when submit actually navigated.
-        // An unchanged submit must not set skipDebounceRef or the next edit
-        // is dropped when the effect consumes the stale flag.
-        if (navigated) {
-          skipDebounceRef.current = true;
-        }
+        cancelScheduledSearch();
+        applySearch(value);
       }}
       className="flex flex-col gap-3 sm:flex-row"
       aria-busy={pending}

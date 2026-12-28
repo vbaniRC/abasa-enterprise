@@ -16,12 +16,16 @@ globalThis.React = React;
 const pushes: string[] = [];
 let currentPath = "/dashboard/members";
 let currentSearch = "";
+let deferUrlUpdate = false;
 
 const navigationStub = {
   useRouter() {
     return {
       push(href: string) {
         pushes.push(href);
+        if (deferUrlUpdate) {
+          return;
+        }
         const url = new URL(href, "http://members.local");
         currentPath = url.pathname;
         currentSearch = url.search;
@@ -245,6 +249,233 @@ describe("Members directory pending navigation", () => {
     assert.equal(
       container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
       "false"
+    );
+
+    root?.unmount();
+    container.remove();
+  });
+
+  function setSearchValue(nextValue: string) {
+    const input = container.querySelector(
+      'input[aria-label="Search members"]'
+    ) as HTMLInputElement;
+    const reactPropsKey = Object.keys(input).find((key) =>
+      key.startsWith("__reactProps")
+    );
+    const reactProps = reactPropsKey
+      ? (input as unknown as Record<
+          string,
+          { onChange?: (event: { target: HTMLInputElement }) => void }
+        >)[reactPropsKey]
+      : undefined;
+    input.value = nextValue;
+    reactProps?.onChange?.({ target: input });
+  }
+
+  it("keeps the 300 ms debounce after a Search submit", async () => {
+    pushes.length = 0;
+    deferUrlUpdate = false;
+    currentPath = "/dashboard/members";
+    currentSearch = "";
+    window.history.replaceState({}, "", "/dashboard/members");
+    renderDirectory("|all|||1|");
+
+    await act(async () => {
+      setSearchValue("ana");
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form?.dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true })
+      );
+    });
+
+    assert.equal(pushes.at(-1), "/dashboard/members?search=ana&page=1");
+
+    await act(async () => {
+      setSearchValue("marko");
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+
+    assert.equal(pushes.at(-1), "/dashboard/members?search=marko&page=1");
+
+    root?.unmount();
+    container.remove();
+  });
+
+  it("lets Clear filters supersede a pending navigation before the URL updates", async () => {
+    pushes.length = 0;
+    deferUrlUpdate = true;
+    currentPath = "/dashboard/members";
+    currentSearch = "";
+    window.history.replaceState({}, "", "/dashboard/members");
+    renderDirectory("|all|||1|");
+
+    const active = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Active"
+    );
+    await act(async () => {
+      active?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.equal(pushes.at(-1), "/dashboard/members?status=active&page=1");
+    assert.equal(window.location.pathname + window.location.search, "/dashboard/members");
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const clear = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Clear filters"
+    );
+    await act(async () => {
+      clear?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.deepEqual(pushes, [
+      "/dashboard/members?status=active&page=1",
+      "/dashboard/members",
+    ]);
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "true"
+    );
+    assert.match(container.textContent ?? "", /Ana Horvat/);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "false"
+    );
+    assert.doesNotMatch(
+      container.querySelector("[role='status']")?.textContent ?? "",
+      /could not be updated/
+    );
+
+    deferUrlUpdate = false;
+    root?.unmount();
+    container.remove();
+  });
+
+  it("clears pending when an equivalent URL still changes the request key", async () => {
+    pushes.length = 0;
+    deferUrlUpdate = false;
+    currentPath = "/dashboard/members";
+    currentSearch = "";
+    window.history.replaceState({}, "", "/dashboard/members");
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    function Harness() {
+      const [key, setKey] = useState("|all|||1|");
+      return (
+        <Navigation.MembersDirectoryNavigation queryKey={key}>
+          <StatusFilter value="all" />
+          <Navigation.MembersDirectoryResults>
+            <p>Ana Horvat</p>
+            <button type="button" onClick={() => setKey("|all|||1|page=1")}>
+              Finish equivalent navigation
+            </button>
+          </Navigation.MembersDirectoryResults>
+        </Navigation.MembersDirectoryNavigation>
+      );
+    }
+
+    await act(async () => {
+      root?.render(<Harness />);
+    });
+
+    const all = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "All"
+    );
+    await act(async () => {
+      all?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.equal(pushes.at(-1), "/dashboard/members?page=1");
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "true"
+    );
+    assert.match(container.textContent ?? "", /Ana Horvat/);
+
+    const finish = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Finish equivalent navigation"
+    );
+    await act(async () => {
+      finish?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "false"
+    );
+
+    root?.unmount();
+    container.remove();
+  });
+
+  it("clears history pending when Back lands on an equivalent members URL", async () => {
+    pushes.length = 0;
+    deferUrlUpdate = false;
+    currentPath = "/dashboard/members";
+    currentSearch = "?page=1";
+    window.history.replaceState({}, "", "/dashboard/members?page=1");
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    function Harness() {
+      const [key, setKey] = useState("|all|||1|page=1");
+      return (
+        <Navigation.MembersDirectoryNavigation queryKey={key}>
+          <Navigation.MembersDirectoryResults>
+            <p>Ana Horvat</p>
+            <button type="button" onClick={() => setKey("|all|||1|")}>
+              Finish history navigation
+            </button>
+          </Navigation.MembersDirectoryResults>
+        </Navigation.MembersDirectoryNavigation>
+      );
+    }
+
+    await act(async () => {
+      root?.render(<Harness />);
+    });
+
+    await act(async () => {
+      currentSearch = "";
+      window.history.replaceState({}, "", "/dashboard/members");
+      window.dispatchEvent(new window.Event("popstate"));
+    });
+
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "true"
+    );
+    assert.match(container.textContent ?? "", /previous search/);
+
+    const finish = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Finish history navigation"
+    );
+    await act(async () => {
+      finish?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "false"
+    );
+    assert.doesNotMatch(
+      container.querySelector("[role='status']")?.textContent ?? "",
+      /could not be updated/
     );
 
     root?.unmount();

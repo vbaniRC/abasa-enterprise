@@ -28,6 +28,7 @@ pass("members directory shares one pending navigation state", () => {
   assert.match(page, /MembersDirectoryNavigation/);
   assert.match(page, /MembersDirectoryResults/);
   assert.match(page, /directoryQueryKey/);
+  assert.match(page, /membersDirectoryRequestKey/);
   assert.match(navigation, /Updating member results/);
   assert.match(navigation, /previous search/);
   assert.match(navigation, /aria-live="polite"/);
@@ -35,6 +36,7 @@ pass("members directory shares one pending navigation state", () => {
   assert.match(navigation, /motion-reduce:transition-none/);
   assert.match(navigation, /popstate/);
   assert.match(navigation, /could not be updated/);
+  assert.match(navigation, /intentHrefRef/);
 });
 
 pass("search keeps the 300 ms debounce and uses shared navigation", () => {
@@ -43,6 +45,8 @@ pass("search keeps the 300 ms debounce and uses shared navigation", () => {
   assert.match(searchBar, /navigate\(/);
   assert.doesNotMatch(searchBar, /router\.push/);
   assert.match(searchBar, /Clear search/);
+  assert.match(searchBar, /cancelScheduledSearch/);
+  assert.doesNotMatch(searchBar, /skipDebounceRef/);
 });
 
 pass("clear and filters navigate through the shared pending path", () => {

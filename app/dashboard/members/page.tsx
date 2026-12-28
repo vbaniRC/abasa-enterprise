@@ -24,7 +24,10 @@ import { MembersToolbar } from "@/app/dashboard/members/_components/MembersToolb
 import { ProgramFilter } from "@/app/dashboard/members/_components/ProgramFilter";
 import { SearchBar } from "@/app/dashboard/members/_components/SearchBar";
 import { StatusFilter } from "@/app/dashboard/members/_components/StatusFilter";
-import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
+import {
+  buildMembersHref,
+  membersDirectoryRequestKey,
+} from "@/app/dashboard/members/_components/filterUrl";
 import {
   membersGroupFilterLabel,
   parseMembersGroupFilter,
@@ -167,6 +170,7 @@ export default async function MembersPage({ searchParams }: PageProps) {
     result.group,
     String(result.page),
     groupSeq,
+    membersDirectoryRequestKey(searchParams),
   ].join("|");
 
   return (

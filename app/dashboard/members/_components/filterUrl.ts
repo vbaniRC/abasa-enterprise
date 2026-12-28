@@ -6,6 +6,28 @@ export type MembersFilterParams = {
   page?: number | string;
 };
 
+/** Raw request identity so equivalent parsed queries still complete pending UI. */
+export function membersDirectoryRequestKey(
+  searchParams?: Record<string, string | string[] | undefined>
+): string {
+  const params = new URLSearchParams();
+  const entries = Object.entries(searchParams ?? {}).sort(([left], [right]) =>
+    left.localeCompare(right)
+  );
+
+  for (const [key, value] of entries) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        params.append(key, item);
+      }
+    } else if (typeof value === "string") {
+      params.set(key, value);
+    }
+  }
+
+  return params.toString();
+}
+
 export function buildMembersHref(params: MembersFilterParams): string {
   const query = new URLSearchParams();
 

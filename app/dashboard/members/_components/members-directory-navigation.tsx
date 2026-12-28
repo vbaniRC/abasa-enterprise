@@ -57,6 +57,9 @@ export function MembersDirectoryNavigation({
   const [failed, setFailed] = useState(false);
   const [seenQueryKey, setSeenQueryKey] = useState(queryKey);
   const transitionStarted = useRef(false);
+  const intentHrefRef = useRef<string | null>(null);
+  const lastRequestedHrefRef = useRef<string | null>(null);
+  const resumeCurrentRef = useRef(false);
 
   const queryChanged = queryKey !== seenQueryKey;
   if (queryChanged) {
@@ -66,18 +69,45 @@ export function MembersDirectoryNavigation({
     setFailed(false);
   }
 
+  useEffect(() => {
+    intentHrefRef.current = null;
+    lastRequestedHrefRef.current = null;
+    resumeCurrentRef.current = false;
+  }, [queryKey]);
+
   const pending =
     !queryChanged && (Boolean(intentHref) || isPending || historyPending);
 
   const navigate = useCallback(
     (href: string) => {
       const nextHref = normalizeMembersHref(href);
-      if (nextHref === currentMembersHref()) {
+      const currentHref = currentMembersHref();
+      if (nextHref === currentHref) {
+        // The address bar can still show this URL while a different members
+        // navigation is in flight. Returning here must supersede that intent.
+        const outstandingHref =
+          intentHrefRef.current ?? lastRequestedHrefRef.current;
+        if (outstandingHref && outstandingHref !== nextHref) {
+          resumeCurrentRef.current = true;
+          intentHrefRef.current = nextHref;
+          lastRequestedHrefRef.current = nextHref;
+          setFailed(false);
+          setHistoryPending(false);
+          setIntentHref(nextHref);
+          transitionStarted.current = false;
+          startTransition(() => {
+            transitionStarted.current = true;
+            router.push(href);
+          });
+        }
         return;
       }
 
+      resumeCurrentRef.current = false;
       setFailed(false);
       setHistoryPending(false);
+      intentHrefRef.current = nextHref;
+      lastRequestedHrefRef.current = nextHref;
       setIntentHref(nextHref);
       transitionStarted.current = false;
       startTransition(() => {
@@ -107,8 +137,20 @@ export function MembersDirectoryNavigation({
     // If the URL never moved to the requested href, the navigation failed.
     const timer = window.setTimeout(() => {
       if (currentMembersHref() !== intentHref) {
+        intentHrefRef.current = null;
+        resumeCurrentRef.current = false;
         setIntentHref(null);
         setFailed(true);
+        return;
+      }
+
+      // Returning to the URL already rendered does not change queryKey.
+      // Clear pending once that superseding navigation has settled.
+      if (resumeCurrentRef.current) {
+        resumeCurrentRef.current = false;
+        intentHrefRef.current = null;
+        lastRequestedHrefRef.current = null;
+        setIntentHref(null);
       }
     }, 0);
 
