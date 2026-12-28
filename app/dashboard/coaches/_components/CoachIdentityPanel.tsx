@@ -8,7 +8,9 @@ import {
   CoachLoginIdentityCard,
   CoachMemberIdentityCard,
 } from "@/app/dashboard/coaches/_components/CoachIdentityCards";
+import { CoachLoginRoleDialog } from "@/app/dashboard/coaches/_components/CoachLoginRoleDialog";
 import {
+  changeLoginRoleToCoach,
   getCoachIdentityState,
   grantCoachAccess,
   listCoachAccessCandidates,
@@ -16,6 +18,7 @@ import {
   unlinkCoachLogin,
   unlinkCoachMember,
 } from "@/app/dashboard/coaches/_lib/coach-identity-actions";
+import { linkedLoginDisplayName } from "@/app/dashboard/coaches/_lib/coach-identity";
 
 export function CoachIdentityPanel({
   coachId,
@@ -36,6 +39,9 @@ export function CoachIdentityPanel({
   const [confirm, setConfirm] = useState<
     "grant" | "revoke" | "unlink" | "unlink-login" | null
   >(null);
+  const [roleDialogOpen, setRoleDialogOpen] = useState(false);
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   useEffect(() => {
     void getCoachIdentityState(coachId).then(setState);
@@ -54,11 +60,43 @@ export function CoachIdentityPanel({
     );
   }
 
+  const linkedLoginId = state.linkedLoginId;
+
   async function refresh(nextMessage: string) {
     setMessage(nextMessage);
     setState(await getCoachIdentityState(coachId));
     setConfirm(null);
+    setRoleDialogOpen(false);
+    setRoleError(null);
     router.refresh();
+  }
+
+  async function confirmRoleChange() {
+    if (roleBusy) {
+      return;
+    }
+
+    setRoleBusy(true);
+    setRoleError(null);
+    try {
+      if (!linkedLoginId) {
+        setRoleError("This coach contact has no linked login.");
+        return;
+      }
+      const result = await changeLoginRoleToCoach({
+        coachId,
+        profileId: linkedLoginId,
+      });
+      if (!result.ok) {
+        setRoleError(result.message);
+        return;
+      }
+      await refresh(result.message);
+    } catch {
+      setRoleError("This login role could not be changed. Refresh and try again.");
+    } finally {
+      setRoleBusy(false);
+    }
   }
 
   const memberActions =
@@ -106,6 +144,18 @@ export function CoachIdentityPanel({
           >
             Remove Coach Role
           </button>
+          {state.canChangeLoginRoleToCoach ? (
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              onClick={() => {
+                setRoleError(null);
+                setRoleDialogOpen(true);
+              }}
+            >
+              Change Login Role to Coach
+            </button>
+          ) : null}
           {state.linkedLogin ? (
             <button
               type="button"
@@ -177,6 +227,22 @@ export function CoachIdentityPanel({
           </div>
         </div>
       ) : null}
+
+      <CoachLoginRoleDialog
+        open={roleDialogOpen}
+        personName={linkedLoginDisplayName(state.linkedLoginName)}
+        busy={roleBusy}
+        error={roleError}
+        onCancel={() => {
+          if (!roleBusy) {
+            setRoleDialogOpen(false);
+            setRoleError(null);
+          }
+        }}
+        onConfirm={() => {
+          void confirmRoleChange();
+        }}
+      />
 
       {message ? (
         <p className="text-sm text-content-muted" role="status">

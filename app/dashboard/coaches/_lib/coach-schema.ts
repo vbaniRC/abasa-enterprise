@@ -1,6 +1,10 @@
 import "server-only";
 
-import { getMembersAdminClient } from "@/app/dashboard/members/_lib/server";
+import {
+  getMembersAdminClient,
+  getMembersAuthClient,
+} from "@/app/dashboard/members/_lib/server";
+
 import {
   interpretCoachSchema,
   type CoachSchemaInterpretation,
@@ -9,6 +13,7 @@ import {
 export type { CoachSchemaInterpretation };
 
 export const COACH_DIRECTORY_RLS_CATALOG_RPC = "coach_directory_rls_catalog";
+export const LOGIN_ROLE_CHANGE_RPC = "change_login_role_member_to_coach";
 
 /**
  * Fresh column, grant, and policy-catalog probe. Never cached.
@@ -76,6 +81,37 @@ export async function probeCoachSchemaLive(): Promise<CoachSchemaInterpretation>
     anonStatus,
     policyCatalog,
   });
+}
+
+export async function probeLoginRoleChangeReady(): Promise<boolean> {
+  try {
+    // The C3c RPC is executable only by authenticated. Probe with the session
+    // client and a nil coach id so a missing function fails closed and no
+    // login role can change during the readiness check.
+    const supabase = getMembersAuthClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return false;
+    }
+
+    const { data, error } = await supabase.rpc(
+      LOGIN_ROLE_CHANGE_RPC,
+      {
+        p_coach_id: "00000000-0000-4000-8000-000000000000",
+        p_profile_id: "00000000-0000-4000-8000-000000000000",
+      } as never
+    );
+
+    if (error) {
+      return false;
+    }
+
+    return Boolean(data);
+  } catch {
+    return false;
+  }
 }
 
 async function readPolicyCatalog(

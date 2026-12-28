@@ -1231,6 +1231,10 @@ export type Database = {
         Args: { p_coach_id: string; p_profile_id: string }
         Returns: Json
       }
+      change_login_role_member_to_coach: {
+        Args: { p_coach_id: string; p_profile_id: string }
+        Returns: Json
+      }
       get_assigned_session_roster_attendance: {
         Args: { p_session_id: string }
         Returns: Json
