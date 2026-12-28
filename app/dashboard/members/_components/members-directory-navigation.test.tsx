@@ -324,10 +324,6 @@ describe("Members directory pending navigation", () => {
     assert.equal(pushes.at(-1), "/dashboard/members?status=active&page=1");
     assert.equal(window.location.pathname + window.location.search, "/dashboard/members");
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
     const clear = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "Clear filters"
     );
@@ -478,6 +474,48 @@ describe("Members directory pending navigation", () => {
       /could not be updated/
     );
 
+    root?.unmount();
+    container.remove();
+  });
+
+  it("does not restart pending when the current URL is requested after a failed navigation", async () => {
+    pushes.length = 0;
+    deferUrlUpdate = true;
+    currentPath = "/dashboard/members";
+    currentSearch = "";
+    window.history.replaceState({}, "", "/dashboard/members");
+    renderDirectory("|all|||1|");
+
+    const active = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Active"
+    );
+    await act(async () => {
+      active?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    assert.match(
+      container.querySelector("[role='status']")?.textContent ?? "",
+      /could not be updated/
+    );
+
+    const clear = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Clear filters"
+    );
+    await act(async () => {
+      clear?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    assert.deepEqual(pushes, ["/dashboard/members?status=active&page=1"]);
+    assert.equal(
+      container.querySelector("[data-members-results='true']")?.getAttribute("aria-busy"),
+      "false"
+    );
+
+    deferUrlUpdate = false;
     root?.unmount();
     container.remove();
   });

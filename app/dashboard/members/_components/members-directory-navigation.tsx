@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -60,6 +61,7 @@ export function MembersDirectoryNavigation({
   const intentHrefRef = useRef<string | null>(null);
   const lastRequestedHrefRef = useRef<string | null>(null);
   const resumeCurrentRef = useRef(false);
+  const inFlightRef = useRef(false);
 
   const queryChanged = queryKey !== seenQueryKey;
   if (queryChanged) {
@@ -69,11 +71,19 @@ export function MembersDirectoryNavigation({
     setFailed(false);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     intentHrefRef.current = null;
     lastRequestedHrefRef.current = null;
     resumeCurrentRef.current = false;
+    inFlightRef.current = false;
   }, [queryKey]);
+
+  function clearOutstandingNavigation() {
+    intentHrefRef.current = null;
+    lastRequestedHrefRef.current = null;
+    resumeCurrentRef.current = false;
+    inFlightRef.current = false;
+  }
 
   const pending =
     !queryChanged && (Boolean(intentHref) || isPending || historyPending);
@@ -87,10 +97,15 @@ export function MembersDirectoryNavigation({
         // navigation is in flight. Returning here must supersede that intent.
         const outstandingHref =
           intentHrefRef.current ?? lastRequestedHrefRef.current;
-        if (outstandingHref && outstandingHref !== nextHref) {
+        if (
+          inFlightRef.current &&
+          outstandingHref &&
+          outstandingHref !== nextHref
+        ) {
           resumeCurrentRef.current = true;
           intentHrefRef.current = nextHref;
           lastRequestedHrefRef.current = nextHref;
+          inFlightRef.current = true;
           setFailed(false);
           setHistoryPending(false);
           setIntentHref(nextHref);
@@ -108,6 +123,7 @@ export function MembersDirectoryNavigation({
       setHistoryPending(false);
       intentHrefRef.current = nextHref;
       lastRequestedHrefRef.current = nextHref;
+      inFlightRef.current = true;
       setIntentHref(nextHref);
       transitionStarted.current = false;
       startTransition(() => {
@@ -137,8 +153,7 @@ export function MembersDirectoryNavigation({
     // If the URL never moved to the requested href, the navigation failed.
     const timer = window.setTimeout(() => {
       if (currentMembersHref() !== intentHref) {
-        intentHrefRef.current = null;
-        resumeCurrentRef.current = false;
+        clearOutstandingNavigation();
         setIntentHref(null);
         setFailed(true);
         return;
@@ -147,9 +162,7 @@ export function MembersDirectoryNavigation({
       // Returning to the URL already rendered does not change queryKey.
       // Clear pending once that superseding navigation has settled.
       if (resumeCurrentRef.current) {
-        resumeCurrentRef.current = false;
-        intentHrefRef.current = null;
-        lastRequestedHrefRef.current = null;
+        clearOutstandingNavigation();
         setIntentHref(null);
       }
     }, 0);
@@ -163,6 +176,7 @@ export function MembersDirectoryNavigation({
     }
 
     const timer = window.setTimeout(() => {
+      clearOutstandingNavigation();
       setIntentHref(null);
       setHistoryPending(false);
       setFailed(true);
