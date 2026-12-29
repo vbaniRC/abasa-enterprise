@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
-import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
+import Link from "next/link";
+
+import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
 import { CoachesDirectoryActions } from "@/app/dashboard/coaches/_components/CoachesDirectoryActions";
 import { CoachesDirectoryFilters } from "@/app/dashboard/coaches/_components/CoachesDirectoryFilters";
 import { CoachesDirectoryList } from "@/app/dashboard/coaches/_components/CoachesDirectoryList";
@@ -57,6 +59,11 @@ export default async function CoachesPage({ searchParams }: PageProps) {
         </ModuleCard>
       ) : (
         <ModuleCard title="Directory">
+          <p className="mb-4 text-sm">
+            <Link href="/dashboard/coaches/work-hours" className={ui.link}>
+              Work Hours Review
+            </Link>
+          </p>
           <CoachesDirectoryFilters
             filters={directory.filters}
             programs={directory.programs}

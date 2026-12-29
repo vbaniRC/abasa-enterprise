@@ -316,6 +316,7 @@ pass("OWNER plus coach can open manager workspace and my training sessions", () 
   assert.ok(keys.includes("dashboard"));
   assert.ok(keys.includes("coaches"));
   assert.ok(keys.includes("my-training-sessions"));
+  assert.ok(keys.includes("my-work-hours"));
 });
 
 pass("grant rejects cross-club login", () => {

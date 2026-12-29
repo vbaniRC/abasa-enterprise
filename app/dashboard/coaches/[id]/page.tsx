@@ -5,7 +5,10 @@ import { CoachPhotoUpload } from "@/app/dashboard/coaches/_components/CoachPhoto
 import { CoachProfileHeader } from "@/app/dashboard/coaches/_components/CoachProfileHeader";
 import { CoachRowActions } from "@/app/dashboard/coaches/_components/CoachRowActions";
 import { CoachTrainingAssignments } from "@/app/dashboard/coaches/_components/CoachTrainingAssignments";
+import { CoachWorkHoursPanel } from "@/app/dashboard/coaches/_components/CoachWorkHoursPanel";
 import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-actions";
+import { getCoachProfileWorkHours } from "@/app/dashboard/coaches/_lib/coach-work-hours-actions";
+import { coachWorkHoursMessages } from "@/app/dashboard/coaches/_lib/coach-work-hours-i18n";
 import { getCoachPhotoDisplay } from "@/app/dashboard/coaches/_lib/coach-photo-actions";
 import { getCoachProfileAssignments } from "@/app/dashboard/coaches/_lib/coach-profile-assignment-actions";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
@@ -25,6 +28,10 @@ export default async function CoachDetailPage({ params }: PageProps) {
   const assignments = isFailure(result)
     ? { ok: false as const, message: "Could not load training assignments." }
     : await getCoachProfileAssignments(params.id);
+  const workHours = isFailure(result)
+    ? null
+    : await getCoachProfileWorkHours(params.id);
+  const workCopy = coachWorkHoursMessages();
 
   return (
     <ModuleShell
@@ -82,6 +89,11 @@ export default async function CoachDetailPage({ params }: PageProps) {
             groupsLabel={result.coach.groupsLabel}
             result={assignments}
           />
+          {workHours ? (
+            <ModuleCard title={workCopy.workHours}>
+              <CoachWorkHoursPanel workspace={workHours} />
+            </ModuleCard>
+          ) : null}
           <ModuleCard title="Administrative actions">
             <CoachRowActions
               coachId={result.coach.id}
