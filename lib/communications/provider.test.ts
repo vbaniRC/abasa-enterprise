@@ -97,6 +97,15 @@ async function main() {
       webhookDelivered.providerEventId,
       webhookDelivered.providerMessageId
     );
+
+    assert.throws(
+      () =>
+        normalizeResendDeliveryEvent({
+          type: "email.delivered",
+          data: { email_id: "msg_1" },
+        }),
+      /missing webhook event id/
+    );
   });
 
   await pass("webhook verification rejects missing or invalid signatures", () => {

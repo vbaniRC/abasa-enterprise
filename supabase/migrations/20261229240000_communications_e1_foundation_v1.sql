@@ -463,15 +463,31 @@ begin
     perform private.communication_assert_same_club(new.club_id, v_club);
   end if;
 
-  if exists (
-    select 1
-    from unnest(coalesce(new.related_member_ids, '{}'::bigint[])) as related(member_id)
-    left join public.members as m
-      on m.id = related.member_id
-    where m.id is null
-       or m.club_id is distinct from new.club_id
-  ) then
-    raise exception 'cross_club_reference';
+  if tg_op = 'INSERT' then
+    if exists (
+      select 1
+      from unnest(coalesce(new.related_member_ids, '{}'::bigint[])) as related(member_id)
+      left join public.members as m
+        on m.id = related.member_id
+      where m.id is null
+         or m.club_id is distinct from new.club_id
+    ) then
+      raise exception 'cross_club_reference';
+    end if;
+  else
+    if exists (
+      select 1
+      from unnest(coalesce(new.related_member_ids, '{}'::bigint[])) as related(member_id)
+      left join public.members as m
+        on m.id = related.member_id
+      where not (related.member_id = any (coalesce(old.related_member_ids, '{}'::bigint[])))
+        and (
+          m.id is null
+          or m.club_id is distinct from new.club_id
+        )
+    ) then
+      raise exception 'cross_club_reference';
+    end if;
   end if;
 
   if new.member_id is not null then
@@ -617,43 +633,74 @@ begin
 end;
 $$;
 
+create or replace function private.communication_campaign_is_locked(p_campaign_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.communication_messages as m
+    where m.campaign_id = p_campaign_id
+      and m.status is distinct from 'draft'
+  );
+$$;
+
 create or replace function private.enforce_communication_recipient_mutable()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 declare
-  v_campaign_id uuid := coalesce(new.campaign_id, old.campaign_id);
-  v_message_id uuid := coalesce(new.message_id, old.message_id);
+  v_campaign_id uuid;
+  v_message_id uuid;
 begin
-  if exists (
-    select 1
-    from public.communication_campaigns as c
-    where c.id = v_campaign_id
-      and c.status is distinct from 'draft'
-  ) then
+  if tg_op = 'DELETE' then
+    v_campaign_id := old.campaign_id;
+    v_message_id := old.message_id;
+  else
+    v_campaign_id := new.campaign_id;
+    v_message_id := new.message_id;
+  end if;
+
+  if private.communication_campaign_is_locked(v_campaign_id)
+     or (
+       v_message_id is not null
+       and exists (
+         select 1
+         from public.communication_messages as m
+         where m.id = v_message_id
+           and m.status is distinct from 'draft'
+       )
+     ) then
+    -- Allow referential cleanup after send, but keep the recorded audience immutable.
+    if tg_op = 'UPDATE'
+       and new.club_id is not distinct from old.club_id
+       and new.campaign_id is not distinct from old.campaign_id
+       and new.message_id is not distinct from old.message_id
+       and new.email_original is not distinct from old.email_original
+       and new.email_normalized is not distinct from old.email_normalized
+       and new.display_name is not distinct from old.display_name
+       and new.source_kind is not distinct from old.source_kind
+       and new.skip_reason is not distinct from old.skip_reason
+       and (new.member_id is not distinct from old.member_id or new.member_id is null)
+       and (new.parent_id is not distinct from old.parent_id or new.parent_id is null)
+       and (new.coach_id is not distinct from old.coach_id or new.coach_id is null)
+       and (new.group_id is not distinct from old.group_id or new.group_id is null)
+       and (new.program_id is not distinct from old.program_id or new.program_id is null)
+       and new.related_member_ids <@ old.related_member_ids then
+      return new;
+    end if;
+
     raise exception 'recipients_locked';
   end if;
 
-  if v_message_id is not null and exists (
-    select 1
-    from public.communication_messages as m
-    where m.id = v_message_id
-      and m.status is distinct from 'draft'
-  ) then
-    raise exception 'recipients_locked';
+  if tg_op = 'DELETE' then
+    return old;
   end if;
 
-  if exists (
-    select 1
-    from public.communication_messages as m
-    where m.campaign_id = v_campaign_id
-      and m.status is distinct from 'draft'
-  ) then
-    raise exception 'recipients_locked';
-  end if;
-
-  return coalesce(new, old);
+  return new;
 end;
 $$;
 
@@ -688,17 +735,6 @@ begin
           sent_at = case when v_event = 'sent' then coalesce(sent_at, now()) else sent_at end,
           delivered_at = case when v_event = 'delivered' then coalesce(delivered_at, now()) else delivered_at end
     where id = p_message_id;
-
-    update public.communication_campaigns as c
-      set status = v_event,
-          completed_at = case
-            when v_event in ('delivered', 'bounced', 'failed', 'complained', 'cancelled')
-              then coalesce(c.completed_at, now())
-            else c.completed_at
-          end
-    from public.communication_messages as m
-    where m.id = p_message_id
-      and c.id = m.campaign_id;
 
     v_changed := true;
     v_event := null;
@@ -1269,7 +1305,8 @@ begin
   select *
     into v_campaign
   from public.communication_campaigns as c
-  where c.id = p_campaign_id;
+  where c.id = p_campaign_id
+  for update;
 
   if v_campaign.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
@@ -1277,6 +1314,10 @@ begin
 
   if v_campaign.club_id is distinct from v_club then
     return jsonb_build_object('ok', false, 'code', 'cross_club');
+  end if;
+
+  if private.communication_campaign_is_locked(v_campaign.id) then
+    return jsonb_build_object('ok', false, 'code', 'recipients_locked');
   end if;
 
   v_settings := public.get_communication_sender_settings();
@@ -1358,7 +1399,8 @@ begin
   select *
     into v_campaign
   from public.communication_campaigns as c
-  where c.id = p_campaign_id;
+  where c.id = p_campaign_id
+  for update;
 
   if v_campaign.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
@@ -1368,7 +1410,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'cross_club');
   end if;
 
-  if v_campaign.status is distinct from 'draft' then
+  if private.communication_campaign_is_locked(v_campaign.id) then
     return jsonb_build_object('ok', false, 'code', 'recipients_locked');
   end if;
 
@@ -1489,11 +1531,17 @@ begin
   select *
     into v_message
   from public.communication_messages as m
-  where m.id = p_message_id;
+  where m.id = p_message_id
+  for update;
 
   if v_message.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
   end if;
+
+  perform 1
+  from public.communication_campaigns as c
+  where c.id = v_message.campaign_id
+  for update;
 
   if v_message.club_id is distinct from v_club then
     return jsonb_build_object('ok', false, 'code', 'cross_club');
@@ -1540,17 +1588,6 @@ begin
         delivered_at = case when v_next = 'delivered' then now() else delivered_at end
   where id = v_message.id;
 
-  update public.communication_campaigns
-    set status = v_next,
-        queued_at = case when v_next = 'queued' then coalesce(queued_at, now()) else queued_at end,
-        started_at = case when v_next = 'sending' then coalesce(started_at, now()) else started_at end,
-        completed_at = case
-          when v_next in ('delivered', 'bounced', 'failed', 'complained', 'cancelled')
-            then coalesce(completed_at, now())
-          else completed_at
-        end
-  where id = v_message.campaign_id;
-
   perform private.apply_pending_communication_events(v_message.id);
 
   select m.status
@@ -1595,6 +1632,10 @@ begin
   if v_event not in (
     'queued', 'sending', 'sent', 'delivered', 'bounced', 'failed', 'complained', 'cancelled'
   ) then
+    return jsonb_build_object('ok', false, 'code', 'invalid');
+  end if;
+
+  if length(btrim(coalesce(p_provider_event_id, ''))) = 0 then
     return jsonb_build_object('ok', false, 'code', 'invalid');
   end if;
 

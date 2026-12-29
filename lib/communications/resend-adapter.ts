@@ -104,6 +104,10 @@ export function normalizeResendDeliveryEvent(
     (typeof body.id === "string" && body.id.trim()) ||
     "";
 
+  if (!resolvedEventId) {
+    throw new Error("invalid missing webhook event id");
+  }
+
   return {
     provider: "resend",
     providerEventId: resolvedEventId,

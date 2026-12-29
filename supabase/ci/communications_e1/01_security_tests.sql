@@ -466,5 +466,53 @@ begin
   if result->>'status' is distinct from 'delivered' then
     raise exception 'pending delivered event must apply after sent';
   end if;
+
+  -- Draft recipient delete must work, and later member deletion must not be blocked.
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-delete', null
+  );
+  campaign_extra := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_extra, 'Delete', '<p>Hi</p>', 'Hi'
+  );
+  message_extra := (result->>'message_id')::uuid;
+  result := public.add_communication_recipient(
+    campaign_extra, message_extra, 'ana@example.test', 'Ana', 'member',
+    member_a_id, null, null, null, null, array[member_a_id]
+  );
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'draft recipient create must succeed';
+  end if;
+
+  delete from public.communication_recipients
+  where id = (result->>'recipient_id')::uuid;
+
+  result := public.add_communication_recipient(
+    campaign_extra, message_extra, 'ana@example.test', 'Ana', 'member',
+    member_a_id, null, null, null, null, array[member_a_id]
+  );
+  result := public.transition_communication_message_status(message_extra, 'queued');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'queued campaign must lock new recipients';
+  end if;
+
+  delete from public.members where id = member_a_id;
+  if exists (
+    select 1
+    from public.communication_recipients
+    where campaign_id = campaign_extra
+      and member_id is not null
+  ) then
+    raise exception 'member deletion must clear recipient member_id';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  result := public.record_communication_delivery_event(
+    message_extra, '', 'sent', now()
+  );
+  if result->>'code' is distinct from 'invalid' then
+    raise exception 'empty provider event id must be rejected';
+  end if;
 end;
 $$;
