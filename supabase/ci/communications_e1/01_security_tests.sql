@@ -29,7 +29,10 @@ declare
   draft_a uuid;
   campaign_a uuid;
   campaign_b uuid;
+  campaign_extra uuid;
   message_a uuid;
+  message_extra uuid;
+  reply_snapshot text;
   seen integer;
 begin
   insert into public.club (id, name, sluzbeni_email) values
@@ -368,6 +371,100 @@ begin
   );
   if result->>'code' is distinct from 'missing_reply_to' then
     raise exception 'reply-enabled queue must fail closed without confirmed reply-to';
+  end if;
+
+  -- Club no-reply must not unlock a reply-enabled campaign.
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  result := public.save_communication_sender_settings(
+    'Club A', 'no_reply', 'office-a@example.test', true, true
+  );
+  result := public.create_communication_campaign(
+    'operational', 'reply_enabled', 'camp-a-reply-bypass', null
+  );
+  campaign_extra := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_extra, 'Need reply', '<p>Hi</p>', 'Hi'
+  );
+  message_extra := (result->>'message_id')::uuid;
+  result := public.save_communication_sender_settings(
+    'Club A', 'no_reply', null, false, true
+  );
+  result := public.transition_communication_message_status(message_extra, 'queued');
+  if result->>'code' is distinct from 'missing_reply_to' then
+    raise exception 'club no-reply must not bypass campaign reply-to';
+  end if;
+
+  result := public.save_communication_sender_settings(
+    'Club A', 'reply_enabled', 'office-a@example.test', true, true
+  );
+  result := public.transition_communication_message_status(message_extra, 'queued');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'confirmed reply-to must allow queueing';
+  end if;
+  select reply_to_email into reply_snapshot
+  from public.communication_messages
+  where id = message_extra;
+  if reply_snapshot is distinct from 'office-a@example.test' then
+    raise exception 'queued snapshot must store the confirmed reply-to';
+  end if;
+
+  result := public.add_communication_recipient(
+    campaign_extra, message_extra, 'late@example.test', 'Late', 'individual',
+    null, null, null, null, null, '{}'::bigint[]
+  );
+  if result->>'code' is distinct from 'recipients_locked' then
+    raise exception 'recipients must lock after queueing';
+  end if;
+
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-mismatch', null
+  );
+  campaign_extra := (result->>'campaign_id')::uuid;
+  result := public.add_communication_recipient(
+    campaign_extra, message_a, 'mismatch@example.test', 'Mismatch', 'individual',
+    null, null, null, null, null, '{}'::bigint[]
+  );
+  if result->>'code' is distinct from 'invalid' then
+    raise exception 'recipient message must belong to the same campaign';
+  end if;
+
+  result := public.add_communication_recipient(
+    campaign_extra, null, 'related@example.test', 'Related', 'member',
+    member_a_id, null, null, null, null, array[member_b_id]
+  );
+  if result->>'code' is distinct from 'cross_club' then
+    raise exception 'related member ids must stay in the caller club';
+  end if;
+
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-early-event', null
+  );
+  campaign_extra := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_extra, 'Early', '<p>Hi</p>', 'Hi'
+  );
+  message_extra := (result->>'message_id')::uuid;
+  result := public.transition_communication_message_status(message_extra, 'queued');
+  result := public.transition_communication_message_status(message_extra, 'sending');
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  result := public.record_communication_delivery_event(
+    message_extra, 'evt-early-delivered', 'delivered', now()
+  );
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'early delivery event must append';
+  end if;
+  if exists (
+    select 1 from public.communication_messages
+    where id = message_extra and status is distinct from 'sending'
+  ) then
+    raise exception 'early delivered event must not skip sent';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  result := public.transition_communication_message_status(message_extra, 'sent');
+  if result->>'status' is distinct from 'delivered' then
+    raise exception 'pending delivered event must apply after sent';
   end if;
 end;
 $$;

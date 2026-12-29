@@ -43,6 +43,9 @@ pass("communications foundation stays manager scoped and non-sending", () => {
   assert.match(migration, /private.current_profile_club_id/);
   assert.match(migration, /immutable_sent_snapshot/);
   assert.match(migration, /append_only/);
+  assert.match(migration, /recipients_locked/);
+  assert.match(migration, /apply_pending_communication_events/);
+  assert.match(migration, /cross_campaign_reference/);
   assert.doesNotMatch(migration, /cron\.schedule/);
   assert.doesNotMatch(migration, /delete from public.communication_messages/);
 });

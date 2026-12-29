@@ -12,7 +12,10 @@ export type CommunicationsProvider = {
   sendSingle(message: OutboundEmailMessage): Promise<ProviderSendResult>;
   sendBatch(messages: OutboundEmailMessage[]): Promise<ProviderSendResult[]>;
   normalizeError(error: unknown): NormalizedProviderError;
-  normalizeDeliveryEvent(payload: unknown): NormalizedDeliveryEvent;
+  normalizeDeliveryEvent(
+    payload: unknown,
+    eventId?: string | null
+  ): NormalizedDeliveryEvent;
   verifyWebhookSignature(
     input: WebhookVerificationInput
   ): WebhookVerificationResult;

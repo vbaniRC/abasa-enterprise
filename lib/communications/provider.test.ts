@@ -74,6 +74,29 @@ async function main() {
     });
     assert.equal(sent.eventType, "sent");
     assert.equal(delivered.eventType, "delivered");
+    assert.equal(sent.providerEventId, "evt_sent");
+    assert.equal(delivered.providerMessageId, "msg_1");
+
+    const webhookDelivered = normalizeResendDeliveryEvent(
+      {
+        type: "email.delivered",
+        data: { email_id: "msg_1" },
+      },
+      "svix_delivered_1"
+    );
+    const webhookBounced = normalizeResendDeliveryEvent(
+      {
+        type: "email.bounced",
+        data: { email_id: "msg_1" },
+      },
+      "svix_bounced_1"
+    );
+    assert.equal(webhookDelivered.providerEventId, "svix_delivered_1");
+    assert.equal(webhookBounced.providerEventId, "svix_bounced_1");
+    assert.notEqual(
+      webhookDelivered.providerEventId,
+      webhookDelivered.providerMessageId
+    );
   });
 
   await pass("webhook verification rejects missing or invalid signatures", () => {

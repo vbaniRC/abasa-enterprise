@@ -87,7 +87,8 @@ export function verifyResendWebhookSignature(
 }
 
 export function normalizeResendDeliveryEvent(
-  payload: unknown
+  payload: unknown,
+  eventId?: string | null
 ): NormalizedDeliveryEvent {
   const body =
     payload && typeof payload === "object"
@@ -98,15 +99,14 @@ export function normalizeResendDeliveryEvent(
       ? (body.data as Record<string, unknown>)
       : {};
   const type = typeof body.type === "string" ? body.type : "";
+  const resolvedEventId =
+    (typeof eventId === "string" && eventId.trim()) ||
+    (typeof body.id === "string" && body.id.trim()) ||
+    "";
 
   return {
     provider: "resend",
-    providerEventId:
-      typeof body.id === "string"
-        ? body.id
-        : typeof data.email_id === "string"
-          ? data.email_id
-          : "",
+    providerEventId: resolvedEventId,
     providerMessageId:
       typeof data.email_id === "string"
         ? data.email_id

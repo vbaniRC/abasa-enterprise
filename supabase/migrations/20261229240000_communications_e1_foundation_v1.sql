@@ -455,8 +455,23 @@ begin
   if new.message_id is not null then
     select m.club_id into v_club
     from public.communication_messages as m
-    where m.id = new.message_id;
+    where m.id = new.message_id
+      and m.campaign_id = new.campaign_id;
+    if v_club is null then
+      raise exception 'cross_campaign_reference';
+    end if;
     perform private.communication_assert_same_club(new.club_id, v_club);
+  end if;
+
+  if exists (
+    select 1
+    from unnest(coalesce(new.related_member_ids, '{}'::bigint[])) as related(member_id)
+    left join public.members as m
+      on m.id = related.member_id
+    where m.id is null
+       or m.club_id is distinct from new.club_id
+  ) then
+    raise exception 'cross_club_reference';
   end if;
 
   if new.member_id is not null then
@@ -602,6 +617,97 @@ begin
 end;
 $$;
 
+create or replace function private.enforce_communication_recipient_mutable()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_campaign_id uuid := coalesce(new.campaign_id, old.campaign_id);
+  v_message_id uuid := coalesce(new.message_id, old.message_id);
+begin
+  if exists (
+    select 1
+    from public.communication_campaigns as c
+    where c.id = v_campaign_id
+      and c.status is distinct from 'draft'
+  ) then
+    raise exception 'recipients_locked';
+  end if;
+
+  if v_message_id is not null and exists (
+    select 1
+    from public.communication_messages as m
+    where m.id = v_message_id
+      and m.status is distinct from 'draft'
+  ) then
+    raise exception 'recipients_locked';
+  end if;
+
+  if exists (
+    select 1
+    from public.communication_messages as m
+    where m.campaign_id = v_campaign_id
+      and m.status is distinct from 'draft'
+  ) then
+    raise exception 'recipients_locked';
+  end if;
+
+  return coalesce(new, old);
+end;
+$$;
+
+create or replace function private.apply_pending_communication_events(p_message_id uuid)
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_status text;
+  v_event text;
+  v_changed boolean := false;
+begin
+  loop
+    select m.status
+      into v_status
+    from public.communication_messages as m
+    where m.id = p_message_id;
+
+    select e.event_type
+      into v_event
+    from public.communication_delivery_events as e
+    where e.message_id = p_message_id
+      and private.communication_status_can_transition(v_status, e.event_type)
+    order by e.occurred_at, e.created_at, e.id
+    limit 1;
+
+    exit when v_event is null;
+
+    update public.communication_messages
+      set status = v_event,
+          sent_at = case when v_event = 'sent' then coalesce(sent_at, now()) else sent_at end,
+          delivered_at = case when v_event = 'delivered' then coalesce(delivered_at, now()) else delivered_at end
+    where id = p_message_id;
+
+    update public.communication_campaigns as c
+      set status = v_event,
+          completed_at = case
+            when v_event in ('delivered', 'bounced', 'failed', 'complained', 'cancelled')
+              then coalesce(c.completed_at, now())
+            else c.completed_at
+          end
+    from public.communication_messages as m
+    where m.id = p_message_id
+      and c.id = m.campaign_id;
+
+    v_changed := true;
+    v_event := null;
+  end loop;
+
+  return v_changed;
+end;
+$$;
+
 drop trigger if exists communication_drafts_same_club on public.communication_drafts;
 create trigger communication_drafts_same_club
 before insert or update on public.communication_drafts
@@ -626,6 +732,11 @@ drop trigger if exists communication_recipients_same_club on public.communicatio
 create trigger communication_recipients_same_club
 before insert or update on public.communication_recipients
 for each row execute function private.enforce_communication_recipient_club();
+
+drop trigger if exists communication_recipients_mutable on public.communication_recipients;
+create trigger communication_recipients_mutable
+before insert or update or delete on public.communication_recipients
+for each row execute function private.enforce_communication_recipient_mutable();
 
 drop trigger if exists communication_delivery_events_same_club on public.communication_delivery_events;
 create trigger communication_delivery_events_same_club
@@ -1193,7 +1304,9 @@ begin
     coalesce(v_settings->>'display_name', 'ABASA'),
     'noreply@abasa.invalid',
     case
-      when v_campaign.reply_mode = 'reply_enabled' then v_settings->>'reply_to_email'
+      when v_campaign.reply_mode = 'reply_enabled'
+        and coalesce((v_settings->>'reply_to_confirmed')::boolean, false)
+        then v_settings->>'reply_to_email'
       else null
     end,
     v_uid
@@ -1252,6 +1365,32 @@ begin
   end if;
 
   if v_campaign.club_id is distinct from v_club then
+    return jsonb_build_object('ok', false, 'code', 'cross_club');
+  end if;
+
+  if v_campaign.status is distinct from 'draft' then
+    return jsonb_build_object('ok', false, 'code', 'recipients_locked');
+  end if;
+
+  if p_message_id is not null and not exists (
+    select 1
+    from public.communication_messages as m
+    where m.id = p_message_id
+      and m.campaign_id = p_campaign_id
+      and m.club_id = v_club
+      and m.status = 'draft'
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'invalid');
+  end if;
+
+  if exists (
+    select 1
+    from unnest(coalesce(p_related_member_ids, '{}'::bigint[])) as related(member_id)
+    left join public.members as m
+      on m.id = related.member_id
+    where m.id is null
+       or m.club_id is distinct from v_club
+  ) then
     return jsonb_build_object('ok', false, 'code', 'cross_club');
   end if;
 
@@ -1314,6 +1453,12 @@ exception
     if sqlerrm = 'cross_club_reference' then
       return jsonb_build_object('ok', false, 'code', 'cross_club');
     end if;
+    if sqlerrm = 'cross_campaign_reference' then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    if sqlerrm = 'recipients_locked' then
+      return jsonb_build_object('ok', false, 'code', 'recipients_locked');
+    end if;
     raise;
 end;
 $$;
@@ -1365,8 +1510,21 @@ begin
       from public.communication_campaigns as c
       where c.id = v_message.campaign_id
         and c.reply_mode = 'reply_enabled'
-    ) and coalesce((v_settings->>'reply_ready')::boolean, false) is not true then
-      return jsonb_build_object('ok', false, 'code', 'missing_reply_to');
+    ) then
+      if coalesce((v_settings->>'reply_to_confirmed')::boolean, false) is not true
+         or not private.is_valid_communication_email(v_settings->>'reply_to_email') then
+        return jsonb_build_object('ok', false, 'code', 'missing_reply_to');
+      end if;
+
+      update public.communication_messages
+        set reply_to_email = v_settings->>'reply_to_email'
+      where id = v_message.id
+        and status = 'draft';
+    else
+      update public.communication_messages
+        set reply_to_email = null
+      where id = v_message.id
+        and status = 'draft';
     end if;
   end if;
 
@@ -1381,6 +1539,24 @@ begin
         sent_at = case when v_next = 'sent' then now() else sent_at end,
         delivered_at = case when v_next = 'delivered' then now() else delivered_at end
   where id = v_message.id;
+
+  update public.communication_campaigns
+    set status = v_next,
+        queued_at = case when v_next = 'queued' then coalesce(queued_at, now()) else queued_at end,
+        started_at = case when v_next = 'sending' then coalesce(started_at, now()) else started_at end,
+        completed_at = case
+          when v_next in ('delivered', 'bounced', 'failed', 'complained', 'cancelled')
+            then coalesce(completed_at, now())
+          else completed_at
+        end
+  where id = v_message.campaign_id;
+
+  perform private.apply_pending_communication_events(v_message.id);
+
+  select m.status
+    into v_next
+  from public.communication_messages as m
+  where m.id = v_message.id;
 
   return jsonb_build_object('ok', true, 'status', v_next);
 end;
@@ -1434,18 +1610,10 @@ begin
   )
   returning id into v_id;
 
-  if private.communication_status_can_transition(v_message.status, v_event) then
-    update public.communication_messages
-      set status = v_event,
-          sent_at = case when v_event = 'sent' then now() else sent_at end,
-          delivered_at = case when v_event = 'delivered' then now() else delivered_at end
-    where id = v_message.id;
-  end if;
-
   return jsonb_build_object(
     'ok', true,
     'event_id', v_id,
-    'status_changed', private.communication_status_can_transition(v_message.status, v_event)
+    'status_changed', private.apply_pending_communication_events(v_message.id)
   );
 exception
   when unique_violation then
