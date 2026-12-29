@@ -1,0 +1,35 @@
+import { CommunicationEditor } from "@/app/dashboard/communications/_components/CommunicationEditor";
+import { loadCommunicationBranding } from "@/app/dashboard/communications/_lib/actions";
+import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
+import { ModuleAlert, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
+import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
+
+export const dynamic = "force-dynamic";
+
+export default async function NewDraftPage() {
+  await requireCommunicationsManager();
+  const branding = await loadCommunicationBranding();
+  const copy = communicationsMessages("en");
+
+  if (!branding.ok) {
+    return (
+      <ModuleShell eyebrow={copy.eyebrow} title={copy.draftsTitle} description={copy.noClub}>
+        <ModuleAlert tone="danger">{copy.errorLoad}</ModuleAlert>
+      </ModuleShell>
+    );
+  }
+
+  return (
+    <CommunicationEditor
+      kind="draft"
+      branding={branding.branding}
+      initial={{
+        name: "",
+        category: "operational",
+        subject: "",
+        htmlBody: "<p></p>",
+        brandingEnabled: true,
+      }}
+    />
+  );
+}

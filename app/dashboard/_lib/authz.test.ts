@@ -46,6 +46,7 @@ pass("manager nav includes coaches and attendance", () => {
   assert.ok(keys.includes("attendance"));
   assert.ok(keys.includes("training-sessions"));
   assert.ok(keys.includes("payments"));
+  assert.ok(keys.includes("communications"));
   assert.ok(keys.includes("settings"));
   assert.ok(!keys.includes("access"));
 });
@@ -68,6 +69,7 @@ pass("owner plus coach keeps manager nav and adds my training sessions", () => {
   });
   assert.ok(keys.includes("dashboard"));
   assert.ok(keys.includes("coaches"));
+  assert.ok(keys.includes("communications"));
   assert.ok(keys.includes("my-training-sessions"));
   assert.ok(!keys.includes("my-work-hours" as never));
 });
@@ -86,6 +88,7 @@ pass("parent/member nav excludes manager modules", () => {
     const keys = navKeysForAccess({ canManageClub: false, role });
     assert.ok(!keys.includes("coaches"));
     assert.ok(!keys.includes("payments"));
+    assert.ok(!keys.includes("communications"));
     assert.ok(!keys.includes("members"));
     assert.ok(!keys.includes("training-sessions"));
     assert.ok(keys.includes("access"));
@@ -101,6 +104,7 @@ pass("coach nav excludes manager attendance and training-sessions modules", () =
   assert.ok(!keys.includes("training-sessions"));
   assert.ok(!keys.includes("coaches"));
   assert.ok(!keys.includes("payments"));
+  assert.ok(!keys.includes("communications"));
 });
 
 pass("manager without club is still allowed by role gate", () => {
