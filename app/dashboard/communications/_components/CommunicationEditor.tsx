@@ -60,14 +60,18 @@ export function CommunicationEditor({
     editorFingerprint(initial)
   );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(
+    initialWarning === "branding" ? "branding_kept" : null
+  );
+  const [savedNotice, setSavedNotice] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState("/dashboard/communications/emailing");
   const [warningActive, setWarningActive] = useState(initialWarning === "branding");
 
   const copy = communicationsMessages(locale);
+  const error = errorCode ? communicationsErrorMessage(errorCode, locale) : null;
+  const notice = savedNotice ? copy.saved : null;
   const dirty = useMemo(
     () =>
       editorFingerprint({
@@ -84,12 +88,6 @@ export function CommunicationEditor({
     const stored = window.localStorage.getItem(LOCALE_KEY);
     if (stored) setLocale(resolveCommunicationsLocale(stored));
   }, []);
-
-  useEffect(() => {
-    if (warningActive) {
-      setError(communicationsMessages(locale).warningBrandingKept);
-    }
-  }, [warningActive, locale]);
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -124,8 +122,8 @@ export function CommunicationEditor({
 
   async function save() {
     setBusy(true);
-    setError(null);
-    setNotice(null);
+    setErrorCode(null);
+    setSavedNotice(false);
     try {
       const result =
         kind === "template"
@@ -161,7 +159,7 @@ export function CommunicationEditor({
               });
 
       if (!result.ok) {
-        setError(communicationsErrorMessage("code" in result ? result.code : undefined, locale));
+        setErrorCode("code" in result && result.code ? result.code : "save_failed");
         const existingId =
           "templateId" in result && result.templateId
             ? result.templateId
@@ -182,8 +180,8 @@ export function CommunicationEditor({
         editorFingerprint({ name, category, subject, htmlBody, brandingEnabled })
       );
       setWarningActive(false);
-      setError(null);
-      setNotice(copy.saved);
+      setErrorCode(null);
+      setSavedNotice(true);
       if (recordId && warningActive) {
         router.replace(
           kind === "template"
@@ -209,7 +207,7 @@ export function CommunicationEditor({
         router.refresh();
       }
     } catch {
-      setError(copy.errorSave);
+      setErrorCode("save_failed");
     } finally {
       setBusy(false);
     }
