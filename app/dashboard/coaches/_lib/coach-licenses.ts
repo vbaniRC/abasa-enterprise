@@ -115,7 +115,10 @@ export function detectLicenseDocumentMime(bytes: Uint8Array): CoachLicenseDocume
 
 export function sanitizeLicenseFilename(originalName: string) {
   const base = originalName.split(/[/\\]/).pop() || "document";
-  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  const cleaned = base
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/\.{2,}/g, ".")
+    .replace(/^-+|-+$/g, "");
   return (cleaned || "document").slice(0, 80);
 }
 

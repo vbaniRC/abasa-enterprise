@@ -93,6 +93,24 @@ pass("document validation uses file content rather than the browser MIME type", 
 pass("filenames and storage paths reject traversal", () => {
   assert.equal(sanitizeLicenseFilename("../../etc/passwd"), "passwd");
   assert.equal(sanitizeLicenseFilename("Coach License 1.pdf"), "Coach-License-1.pdf");
+  assert.equal(sanitizeLicenseFilename("license..pdf"), "license.pdf");
+  const dotted = buildLicenseDocumentPath({
+    clubId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    coachId: "10000000-0000-4000-8000-000000000003",
+    licenseId: "40000000-0000-4000-8000-000000000001",
+    fileName: "license..pdf",
+    uniqueId: "doc-2",
+  });
+  assert.equal(dotted.includes(".."), false);
+  assert.equal(
+    isLicenseDocumentPathOwned({
+      path: dotted,
+      clubId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      coachId: "10000000-0000-4000-8000-000000000003",
+      licenseId: "40000000-0000-4000-8000-000000000001",
+    }),
+    true
+  );
   const path = buildLicenseDocumentPath({
     clubId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     coachId: "10000000-0000-4000-8000-000000000003",

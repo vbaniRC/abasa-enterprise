@@ -706,6 +706,20 @@ begin
     return jsonb_build_object('ok', false, 'code', 'invalid_dates', 'message', 'Expiration date cannot be before the issue date');
   end if;
 
+  if exists (
+    select 1
+    from public.coach_licenses as successor
+    where successor.predecessor_license_id = v_previous.id
+      and successor.club_id = v_club
+      and successor.archived_at is null
+  ) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'duplicate',
+      'message', 'This license already has a current renewal'
+    );
+  end if;
+
   insert into public.coach_licenses (
     club_id, coach_id, name, license_type, issuing_organization, license_number,
     issue_date, expiration_date, notes, predecessor_license_id, created_by, updated_by
@@ -715,7 +729,7 @@ begin
     v_previous.name,
     v_previous.license_type,
     v_previous.issuing_organization,
-    coalesce(v_number, v_previous.license_number),
+    v_number,
     p_issue_date,
     p_expiration_date,
     v_notes,

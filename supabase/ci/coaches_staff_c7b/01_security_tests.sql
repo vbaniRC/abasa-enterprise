@@ -124,6 +124,13 @@ begin
     raise exception 'CASE_RENEW_LINK_FAIL';
   end if;
 
+  v_result := public.renew_coach_license(
+    v_license, '2027-01-15', '2028-01-15', null, null, 'Annual renewal'
+  );
+  if coalesce(v_result ->> 'code', '') <> 'duplicate' then
+    raise exception 'CASE_RENEW_DUPLICATE_FAIL %', v_result;
+  end if;
+
   v_result := public.register_coach_license_document(
     v_renewed,
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/' || v_coach_a::text || '/' || v_renewed::text || '/doc-1-license.pdf',

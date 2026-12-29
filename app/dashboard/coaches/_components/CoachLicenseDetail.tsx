@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -31,10 +31,11 @@ export function CoachLicenseDetail({
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
+  const renewing = useRef(false);
   const archived = Boolean(license.archivedAt);
 
   async function openDocument(documentId: string, download: boolean) {
-    const result = await createCoachLicenseDocumentUrl(documentId);
+    const result = await createCoachLicenseDocumentUrl(documentId, download);
     if (isFailure(result)) {
       setMessage(result.message);
       return;
@@ -79,6 +80,9 @@ export function CoachLicenseDetail({
         <ModuleCard title="Edit license">
           <form
             className="grid gap-3 md:grid-cols-2"
+            onChange={() => {
+              if (duplicate) setDuplicate(false);
+            }}
             onSubmit={async (event) => {
               event.preventDefault();
               if (busy) return;
@@ -118,9 +122,11 @@ export function CoachLicenseDetail({
           className="grid gap-3 md:grid-cols-2"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (busy) return;
+            if (busy || renewing.current) return;
+            renewing.current = true;
             setBusy(true);
             const result = await renewCoachLicenseAction(new FormData(event.currentTarget));
+            renewing.current = false;
             setBusy(false);
             if (isFailure(result)) {
               setMessage(result.message);
@@ -135,7 +141,7 @@ export function CoachLicenseDetail({
           <label className="text-sm">License number<input name="licenseNumber" defaultValue={license.licenseNumber || ""} className={`${ui.input} mt-1`} /></label>
           <label className="text-sm">Renewal reason<input name="reason" required minLength={3} className={`${ui.input} mt-1`} /></label>
           <label className="text-sm md:col-span-2">Notes<textarea name="notes" className={`${ui.input} mt-1`} /></label>
-          <button type="submit" className={ui.btnPrimary}>Add Renewal</button>
+          <button type="submit" disabled={busy} className={ui.btnPrimary}>Add Renewal</button>
         </form>
       </ModuleCard>
 

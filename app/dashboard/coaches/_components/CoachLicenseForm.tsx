@@ -18,13 +18,17 @@ export function CoachLicenseForm({
   const [message, setMessage] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savedLicenseId, setSavedLicenseId] = useState<string | null>(null);
 
   return (
     <form
       className="grid gap-3 md:grid-cols-2"
+      onChange={() => {
+        if (duplicate) setDuplicate(false);
+      }}
       onSubmit={async (event) => {
         event.preventDefault();
-        if (busy) return;
+        if (busy || savedLicenseId) return;
         setBusy(true);
         setMessage(null);
         const formData = new FormData(event.currentTarget);
@@ -39,6 +43,7 @@ export function CoachLicenseForm({
           return;
         }
         if ("documentWarning" in result && result.documentWarning) {
+          setSavedLicenseId(result.licenseId);
           setMessage(result.message);
           return;
         }
@@ -100,8 +105,15 @@ export function CoachLicenseForm({
         />
       </label>
       {message ? <p className="text-sm text-danger md:col-span-2">{message}</p> : null}
+      {savedLicenseId ? (
+        <p className="text-sm md:col-span-2">
+          <a href={`/dashboard/coaches/licenses/${savedLicenseId}`} className={ui.link}>
+            Open the saved license
+          </a>
+        </p>
+      ) : null}
       <div className="md:col-span-2">
-        <button type="submit" disabled={busy} className={ui.btnPrimary}>
+        <button type="submit" disabled={busy || Boolean(savedLicenseId)} className={ui.btnPrimary}>
           {busy ? "Saving…" : duplicate ? "Save anyway" : "Save"}
         </button>
       </div>

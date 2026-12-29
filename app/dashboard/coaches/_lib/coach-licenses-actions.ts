@@ -33,7 +33,8 @@ type UntypedClient = {
       remove: (paths: string[]) => Promise<{ error: { message: string } | null }>;
       createSignedUrl: (
         path: string,
-        expiresIn: number
+        expiresIn: number,
+        options?: { download?: string | boolean }
       ) => Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>;
     };
   };
@@ -568,7 +569,7 @@ export async function archiveCoachLicenseDocumentAction(formData: FormData) {
   return { ok: true as const, message: "Document archived." };
 }
 
-export async function createCoachLicenseDocumentUrl(documentId: string) {
+export async function createCoachLicenseDocumentUrl(documentId: string, download = false) {
   const access = await requireClubManager();
   if (!access.clubId) {
     return { ok: false as const, message: "Club not found." };
@@ -602,7 +603,11 @@ export async function createCoachLicenseDocumentUrl(documentId: string) {
 
   const signed = await authClient()
     .storage.from(COACH_LICENSE_DOCUMENT_BUCKET)
-    .createSignedUrl(path, COACH_LICENSE_SIGNED_URL_TTL_SECONDS);
+    .createSignedUrl(
+      path,
+      COACH_LICENSE_SIGNED_URL_TTL_SECONDS,
+      download ? { download: text(payload.original_filename) || true } : undefined
+    );
 
   if (signed.error || !signed.data?.signedUrl) {
     return { ok: false as const, message: "A temporary document link could not be created." };

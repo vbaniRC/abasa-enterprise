@@ -31,6 +31,9 @@ pass("C7b license UI is manager gated and does not change training or finance", 
   assert.match(actions, /requireClubManager/);
   assert.match(actions, /getMembersAuthClient/);
   assert.match(actions, /createSignedUrl/);
+  assert.match(actions, /download:/);
+  assert.match(source("next.config.js"), /12mb/);
+  assert.match(source("app/dashboard/coaches/_components/CoachLicenseForm.tsx"), /savedLicenseId/);
   assert.match(actions, /\.remove\(/);
   assert.match(actions, /COACH_LICENSE_SIGNED_URL_TTL_SECONDS/);
   assert.doesNotMatch(actions, /getPublicUrl/);
