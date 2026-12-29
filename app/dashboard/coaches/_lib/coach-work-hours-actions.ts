@@ -16,10 +16,11 @@ import {
   canApproveWorkRecord,
   isCoachWorkStatus,
   isCoachWorkType,
+  durationMinutesFromLocalRange,
   otherWorkRequiresDescription,
-  previewDurationMinutes,
   resolveClubTimeZone,
   sliceTimeHm,
+  todayInTimeZone,
   validateDurationMinutes,
   type CoachWorkRecord,
   type CoachWorkSessionOption,
@@ -45,7 +46,7 @@ const draftSchema = z.object({
 export type CoachWorkActionResult = {
   ok: boolean;
   message?: string;
-  record?: CoachWorkRecord;
+  record?: Pick<CoachWorkRecord, "id"> & Partial<CoachWorkRecord>;
 };
 
 export type CoachWorkWorkspace = {
@@ -89,18 +90,12 @@ async function probeWorkHoursSchema(client: UntypedClient) {
   return !schemaMissing(error.message);
 }
 
-async function loadClubTimeZone(client: UntypedClient, clubId: string) {
-  const { data, error } = await client
-    .from("club_financial_settings")
-    .select("timezone")
-    .eq("club_id", clubId)
-    .maybeSingle();
-
-  if (error || !data?.timezone) {
+async function loadClubTimeZone(client: UntypedClient) {
+  const { data, error } = await client.rpc("get_coach_work_club_timezone");
+  if (error || typeof data !== "string" || !data.trim()) {
     return COACH_WORK_DEFAULT_TIMEZONE;
   }
-
-  return resolveClubTimeZone(String(data.timezone));
+  return resolveClubTimeZone(data);
 }
 
 function mapRecord(row: Record<string, unknown>): CoachWorkRecord | null {
@@ -164,25 +159,34 @@ function revalidateWorkHours(coachId?: string | null) {
   }
 }
 
-async function resolveLinkedCoachId(
-  client: UntypedClient,
-  profileId: string,
-  clubId: string
-) {
-  const { data, error } = await client
-    .from("coaches")
-    .select("id, first_name, last_name, club_id, profile_id")
-    .eq("profile_id", profileId)
-    .eq("club_id", clubId)
-    .maybeSingle();
+async function resolveLinkedCoachId(client: UntypedClient) {
+  const { data, error } = await client.rpc("get_own_coach_work_identity");
+  const payload = data as
+    | {
+        ok?: boolean;
+        coach_id?: string;
+        first_name?: string;
+        last_name?: string;
+      }
+    | null;
 
-  if (error || !data?.id) {
+  if (error || !payload?.ok || !payload.coach_id) {
     return null;
   }
 
   return {
-    id: String(data.id),
-    name: `${data.first_name ?? ""} ${data.last_name ?? ""}`.trim(),
+    id: String(payload.coach_id),
+    name: `${payload.first_name ?? ""} ${payload.last_name ?? ""}`.trim(),
+  };
+}
+
+function mapSessionOption(row: Record<string, unknown>): CoachWorkSessionOption {
+  return {
+    id: String(row.id),
+    session_date: String(row.session_date),
+    start_time: sliceTimeHm(String(row.start_time ?? "")),
+    end_time: sliceTimeHm(String(row.end_time ?? "")),
+    label: `${row.session_date} ${sliceTimeHm(String(row.start_time ?? ""))}–${sliceTimeHm(String(row.end_time ?? ""))}`,
   };
 }
 
@@ -191,59 +195,67 @@ async function loadSessionOptions(input: {
   clubId: string;
   coachProfileId: string | null;
   manager: boolean;
+  timeZone: string;
+  includeSessionIds?: string[];
 }): Promise<CoachWorkSessionOption[]> {
+  const today = todayInTimeZone(input.timeZone);
+  let rows: Array<Record<string, unknown>> = [];
+
   if (input.manager) {
     const { data } = await input.client
       .from("training_sessions")
       .select("id, session_date, start_time, end_time, status")
       .eq("club_id", input.clubId)
       .eq("status", "scheduled")
+      .lte("session_date", today)
       .order("session_date", { ascending: false })
       .limit(40);
+    rows = (data ?? []) as Array<Record<string, unknown>>;
+  } else if (input.coachProfileId) {
+    const { data: assignments } = await input.client
+      .from("training_session_coaches")
+      .select("session_id")
+      .eq("profile_id", input.coachProfileId)
+      .eq("club_id", input.clubId)
+      .is("revoked_at", null)
+      .limit(200);
 
-    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
-      id: String(row.id),
-      session_date: String(row.session_date),
-      start_time: sliceTimeHm(String(row.start_time ?? "")),
-      end_time: sliceTimeHm(String(row.end_time ?? "")),
-      label: `${row.session_date} ${sliceTimeHm(String(row.start_time ?? ""))}–${sliceTimeHm(String(row.end_time ?? ""))}`,
-    }));
+    const sessionIds = ((assignments ?? []) as Array<{ session_id: string }>).map(
+      (row) => row.session_id
+    );
+    if (sessionIds.length > 0) {
+      const { data } = await input.client
+        .from("training_sessions")
+        .select("id, session_date, start_time, end_time, status")
+        .in("id", sessionIds)
+        .eq("club_id", input.clubId)
+        .eq("status", "scheduled")
+        .lte("session_date", today)
+        .order("session_date", { ascending: false })
+        .limit(40);
+      rows = (data ?? []) as Array<Record<string, unknown>>;
+    }
   }
 
-  if (!input.coachProfileId) {
-    return [];
-  }
-
-  const { data: assignments } = await input.client
-    .from("training_session_coaches")
-    .select("session_id")
-    .eq("profile_id", input.coachProfileId)
-    .eq("club_id", input.clubId)
-    .is("revoked_at", null)
-    .limit(40);
-
-  const sessionIds = ((assignments ?? []) as Array<{ session_id: string }>).map(
-    (row) => row.session_id
+  const options = rows.map(mapSessionOption);
+  const missingIds = (input.includeSessionIds ?? []).filter(
+    (id) => id && !options.some((option) => option.id === id)
   );
-  if (sessionIds.length === 0) {
-    return [];
+  if (missingIds.length === 0) {
+    return options;
   }
 
-  const { data } = await input.client
+  const { data: extra } = await input.client
     .from("training_sessions")
     .select("id, session_date, start_time, end_time, status")
-    .in("id", sessionIds)
     .eq("club_id", input.clubId)
-    .order("session_date", { ascending: false })
-    .limit(40);
+    .in("id", missingIds)
+    .limit(20);
 
-  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
-    id: String(row.id),
-    session_date: String(row.session_date),
-    start_time: sliceTimeHm(String(row.start_time ?? "")),
-    end_time: sliceTimeHm(String(row.end_time ?? "")),
-    label: `${row.session_date} ${sliceTimeHm(String(row.start_time ?? ""))}–${sliceTimeHm(String(row.end_time ?? ""))}`,
-  }));
+  return [
+    ...options,
+    ...((extra ?? []) as Array<Record<string, unknown>>).map(mapSessionOption),
+  ];
 }
 
 export async function getCoachProfileWorkHours(
@@ -283,7 +295,7 @@ export async function getCoachProfileWorkHours(
     return { ...empty, available: true, message: "Coach was not found." };
   }
 
-  const timeZone = await loadClubTimeZone(client, access.clubId);
+  const timeZone = await loadClubTimeZone(client);
   const { data, error } = await client
     .from("coach_work_records")
     .select("*")
@@ -297,11 +309,19 @@ export async function getCoachProfileWorkHours(
     return { ...empty, message: "Work hours could not be loaded." };
   }
 
+  const records = ((data ?? []) as Array<Record<string, unknown>>)
+    .map(mapRecord)
+    .filter((row): row is CoachWorkRecord => Boolean(row));
+
   const sessions = await loadSessionOptions({
     client,
     clubId: access.clubId,
     coachProfileId: coach.profile_id ?? null,
     manager: true,
+    timeZone,
+    includeSessionIds: records
+      .map((row) => row.training_session_id)
+      .filter((id): id is string => Boolean(id)),
   });
 
   return {
@@ -312,9 +332,7 @@ export async function getCoachProfileWorkHours(
     coachName: `${coach.first_name ?? ""} ${coach.last_name ?? ""}`.trim(),
     isManager: true,
     actorId: access.profile.id,
-    records: ((data ?? []) as Array<Record<string, unknown>>)
-      .map(mapRecord)
-      .filter((row): row is CoachWorkRecord => Boolean(row)),
+    records,
     sessions,
   };
 }
@@ -338,11 +356,7 @@ export async function getOwnCoachWorkHours(): Promise<CoachWorkWorkspace> {
     return empty;
   }
 
-  const linked = await resolveLinkedCoachId(
-    client,
-    access.profile.id,
-    access.clubId
-  );
+  const linked = await resolveLinkedCoachId(client);
   if (!linked) {
     return {
       ...empty,
@@ -351,7 +365,7 @@ export async function getOwnCoachWorkHours(): Promise<CoachWorkWorkspace> {
     };
   }
 
-  const timeZone = await loadClubTimeZone(client, access.clubId);
+  const timeZone = await loadClubTimeZone(client);
   const { data, error } = await client
     .from("coach_work_records")
     .select("*")
@@ -364,11 +378,19 @@ export async function getOwnCoachWorkHours(): Promise<CoachWorkWorkspace> {
     return { ...empty, message: "Work hours could not be loaded." };
   }
 
+  const records = ((data ?? []) as Array<Record<string, unknown>>)
+    .map(mapRecord)
+    .filter((row): row is CoachWorkRecord => Boolean(row));
+
   const sessions = await loadSessionOptions({
     client,
     clubId: access.clubId,
     coachProfileId: access.profile.id,
     manager: false,
+    timeZone,
+    includeSessionIds: records
+      .map((row) => row.training_session_id)
+      .filter((id): id is string => Boolean(id)),
   });
 
   return {
@@ -379,9 +401,7 @@ export async function getOwnCoachWorkHours(): Promise<CoachWorkWorkspace> {
     coachName: linked.name,
     isManager: access.canManageClub,
     actorId: access.profile.id,
-    records: ((data ?? []) as Array<Record<string, unknown>>)
-      .map(mapRecord)
-      .filter((row): row is CoachWorkRecord => Boolean(row)),
+    records,
     sessions,
   };
 }
@@ -409,7 +429,7 @@ export async function getClubSubmittedWorkHours(): Promise<CoachWorkWorkspace> {
     return empty;
   }
 
-  const timeZone = await loadClubTimeZone(client, access.clubId);
+  const timeZone = await loadClubTimeZone(client);
   const { data, error } = await client
     .from("coach_work_records")
     .select("*")
@@ -540,8 +560,14 @@ export async function saveCoachWorkDraftAction(input: {
     return { ok: false, message: "Enter a valid work date, times, and work type." };
   }
 
+  const timeZone = await loadClubTimeZone(authClient());
   const durationError = validateDurationMinutes(
-    previewDurationMinutes(parsed.data.startLocal, parsed.data.endLocal)
+    durationMinutesFromLocalRange({
+      workDate: parsed.data.workDate,
+      startLocal: parsed.data.startLocal,
+      endLocal: parsed.data.endLocal,
+      timeZone,
+    })
   );
   if (durationError) {
     return { ok: false, message: durationError };
@@ -584,14 +610,26 @@ export async function saveCoachWorkDraftAction(input: {
     return rpcFailure(data, "Work could not be saved.");
   }
 
+  const savedRecord = {
+    id: payload.record.id,
+    coach_id: payload.record.coach_id,
+  };
+
   if (input.submit) {
     const submitted = await submitCoachWorkRecordAction(payload.record.id);
     revalidateWorkHours(payload.record.coach_id);
-    return submitted;
+    if (!submitted.ok) {
+      return {
+        ok: false,
+        message: submitted.message ?? "Work could not be submitted.",
+        record: savedRecord,
+      };
+    }
+    return { ok: true, record: savedRecord };
   }
 
   revalidateWorkHours(payload.record.coach_id);
-  return { ok: true };
+  return { ok: true, record: savedRecord };
 }
 
 export async function submitCoachWorkRecordAction(
@@ -710,8 +748,14 @@ export async function correctApprovedCoachWorkRecordAction(input: {
   if (input.reason.trim().length < 3) {
     return { ok: false, message: "A correction reason is required." };
   }
+  const timeZone = await loadClubTimeZone(authClient());
   const durationError = validateDurationMinutes(
-    previewDurationMinutes(input.startLocal, input.endLocal)
+    durationMinutesFromLocalRange({
+      workDate: input.workDate,
+      startLocal: input.startLocal,
+      endLocal: input.endLocal,
+      timeZone,
+    })
   );
   if (durationError) {
     return { ok: false, message: durationError };

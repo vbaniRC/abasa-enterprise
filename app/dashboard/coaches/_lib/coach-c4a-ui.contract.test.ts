@@ -28,6 +28,10 @@ pass("coach profile includes a compact Work Hours section", () => {
   assert.match(dialog, /copy.submitForApproval/);
   assert.match(dialog, /copy.actualStart/);
   assert.match(dialog, /copy.actualEnd/);
+  assert.match(dialog, /durationMinutesFromLocalRange/);
+  assert.match(panel, /setBusy\(true\)/);
+  assert.match(panel, /result.record\?\.id/);
+  assert.match(panel, /clearCorrection/);
 });
 
 pass("coaches can record their own work outside the manager profile", () => {
@@ -59,9 +63,21 @@ pass("C4a writes use authenticated RPCs and do not trust client approval fields"
   );
   assert.match(actions, /getMembersAuthClient/);
   assert.doesNotMatch(actions, /getMembersAdminClient/);
+  assert.doesNotMatch(actions, /from\("club_financial_settings"\)/);
+  const ownLoader = actions.slice(
+    actions.indexOf("export async function getOwnCoachWorkHours"),
+    actions.indexOf("export async function getClubSubmittedWorkHours")
+  );
+  assert.doesNotMatch(ownLoader, /from\("coaches"\)/);
+  assert.match(ownLoader, /resolveLinkedCoachId/);
+  assert.match(actions, /rpc\("get_own_coach_work_identity"\)/);
+  assert.match(actions, /get_coach_work_club_timezone/);
+  assert.match(actions, /get_own_coach_work_identity/);
   assert.match(actions, /save_coach_work_draft/);
   assert.match(actions, /approve_coach_work_record/);
   assert.match(migration, /security definer/i);
+  assert.doesNotMatch(migration, /create policy coaches_select_own_linked/);
+  assert.match(migration, /get_own_coach_work_identity/);
   assert.match(migration, /A person cannot approve work they submitted/);
   assert.match(migration, /coach_work_records_coach_session_uidx/);
   assert.match(migration, /enable row level security/);

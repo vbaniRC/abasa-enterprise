@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canApproveWorkRecord,
   canEditWorkRecord,
+  durationMinutesFromLocalRange,
   durationMinutesFromTimestamps,
   otherWorkRequiresDescription,
   previewDurationMinutes,
@@ -24,6 +25,36 @@ pass("duration uses actual start and end, including midnight", () => {
       "2026-12-20T21:00:00.000Z",
       "2026-12-21T00:00:00.000Z"
     ),
+    180
+  );
+});
+
+pass("duration uses timezone instants across daylight saving", () => {
+  assert.equal(
+    durationMinutesFromLocalRange({
+      workDate: "2026-03-29",
+      startLocal: "01:30",
+      endLocal: "03:30",
+      timeZone: "Europe/Zagreb",
+    }),
+    60
+  );
+  assert.equal(
+    durationMinutesFromLocalRange({
+      workDate: "2026-10-25",
+      startLocal: "01:30",
+      endLocal: "03:30",
+      timeZone: "Europe/Zagreb",
+    }),
+    180
+  );
+  assert.equal(
+    durationMinutesFromLocalRange({
+      workDate: "2026-12-21",
+      startLocal: "22:00",
+      endLocal: "01:00",
+      timeZone: "Europe/Zagreb",
+    }),
     180
   );
 });

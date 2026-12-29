@@ -25,6 +25,7 @@ export function CoachWorkReviewPanel({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -82,18 +83,23 @@ export function CoachWorkReviewPanel({
                 <button
                   type="button"
                   className={ui.btnPrimary}
-                  disabled={pending || !canApprove}
+                  disabled={busy || pending || !canApprove}
                   onClick={async () => {
-                    if (!window.confirm(copy.confirmApprove)) {
+                    if (busy || !window.confirm(copy.confirmApprove)) {
                       return;
                     }
-                    const result = await approveCoachWorkRecordAction(record.id);
-                    if (!result.ok) {
-                      setError(result.message ?? "Work could not be approved.");
-                      return;
+                    setBusy(true);
+                    try {
+                      const result = await approveCoachWorkRecordAction(record.id);
+                      if (!result.ok) {
+                        setError(result.message ?? "Work could not be approved.");
+                        return;
+                      }
+                      setError(null);
+                      refresh();
+                    } finally {
+                      setBusy(false);
                     }
-                    setError(null);
-                    refresh();
                   }}
                 >
                   {copy.approve}
@@ -101,7 +107,7 @@ export function CoachWorkReviewPanel({
                 <button
                   type="button"
                   className={ui.btnDanger}
-                  disabled={pending}
+                  disabled={busy || pending}
                   onClick={() => {
                     setRejectingId(record.id);
                     setReason("");
@@ -129,18 +135,26 @@ export function CoachWorkReviewPanel({
                   <button
                     type="button"
                     className={ui.btnDanger}
-                    disabled={pending}
+                    disabled={busy || pending}
                     onClick={async () => {
-                      const result = await rejectCoachWorkRecordAction(
-                        record.id,
-                        reason
-                      );
-                      if (!result.ok) {
-                        setError(result.message ?? "Work could not be rejected.");
+                      if (busy) {
                         return;
                       }
-                      setRejectingId(null);
-                      refresh();
+                      setBusy(true);
+                      try {
+                        const result = await rejectCoachWorkRecordAction(
+                          record.id,
+                          reason
+                        );
+                        if (!result.ok) {
+                          setError(result.message ?? "Work could not be rejected.");
+                          return;
+                        }
+                        setRejectingId(null);
+                        refresh();
+                      } finally {
+                        setBusy(false);
+                      }
                     }}
                   >
                     {copy.reject}
@@ -185,23 +199,28 @@ export function CoachWorkReviewPanel({
                       <button
                         type="button"
                         className={ui.btnPrimary}
-                        disabled={pending || !canApprove}
+                        disabled={busy || pending || !canApprove}
                         title={
                           canApprove ? copy.approve : copy.selfApprovalBlocked
                         }
                         onClick={async () => {
-                          if (!window.confirm(copy.confirmApprove)) {
+                          if (busy || !window.confirm(copy.confirmApprove)) {
                             return;
                           }
-                          const result = await approveCoachWorkRecordAction(
-                            record.id
-                          );
-                          if (!result.ok) {
-                            setError(result.message ?? "Work could not be approved.");
-                            return;
+                          setBusy(true);
+                          try {
+                            const result = await approveCoachWorkRecordAction(
+                              record.id
+                            );
+                            if (!result.ok) {
+                              setError(result.message ?? "Work could not be approved.");
+                              return;
+                            }
+                            setError(null);
+                            refresh();
+                          } finally {
+                            setBusy(false);
                           }
-                          setError(null);
-                          refresh();
                         }}
                       >
                         {copy.approve}
@@ -209,7 +228,7 @@ export function CoachWorkReviewPanel({
                       <button
                         type="button"
                         className={ui.btnDanger}
-                        disabled={pending}
+                        disabled={busy || pending}
                         onClick={() => {
                           setRejectingId(record.id);
                           setReason("");
@@ -237,18 +256,26 @@ export function CoachWorkReviewPanel({
                         <button
                           type="button"
                           className={ui.btnDanger}
-                          disabled={pending}
+                          disabled={busy || pending}
                           onClick={async () => {
-                            const result = await rejectCoachWorkRecordAction(
-                              record.id,
-                              reason
-                            );
-                            if (!result.ok) {
-                              setError(result.message ?? "Work could not be rejected.");
+                            if (busy) {
                               return;
                             }
-                            setRejectingId(null);
-                            refresh();
+                            setBusy(true);
+                            try {
+                              const result = await rejectCoachWorkRecordAction(
+                                record.id,
+                                reason
+                              );
+                              if (!result.ok) {
+                                setError(result.message ?? "Work could not be rejected.");
+                                return;
+                              }
+                              setRejectingId(null);
+                              refresh();
+                            } finally {
+                              setBusy(false);
+                            }
                           }}
                         >
                           {copy.reject}

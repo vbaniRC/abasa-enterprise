@@ -77,6 +77,7 @@ export function otherWorkRequiresDescription(
 /**
  * Preview duration from club-local HH:MM values.
  * Equal times are zero duration. End before start crosses midnight.
+ * This wall-clock helper is only a fallback when no work date is available.
  */
 export function previewDurationMinutes(
   startLocal: string,
@@ -92,6 +93,113 @@ export function previewDurationMinutes(
   }
   const minutes = end > start ? end - start : end + 24 * 60 - start;
   return minutes;
+}
+
+export function todayInTimeZone(timeZone: string, now: Date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: resolveClubTimeZone(timeZone),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+export function addCalendarDays(dateIso: string, days: number) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
+  if (!match) {
+    return dateIso;
+  }
+  const utc = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]) + days
+  );
+  return new Date(utc).toISOString().slice(0, 10);
+}
+
+/**
+ * Convert a club-local date and HH:MM into a UTC instant.
+ * Duration must use these instants so daylight-saving transitions stay accurate.
+ */
+export function zonedLocalDateTimeToUtcMs(
+  dateIso: string,
+  timeHm: string,
+  timeZone: string
+): number | null {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso.trim());
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeHm.trim());
+  if (!dateMatch || !timeMatch) {
+    return null;
+  }
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  const zone = resolveClubTimeZone(timeZone);
+  let utc = Date.UTC(year, month - 1, day, hour, minute, 0);
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(utc));
+    const gotYear = Number(parts.find((part) => part.type === "year")?.value);
+    const gotMonth = Number(parts.find((part) => part.type === "month")?.value);
+    const gotDay = Number(parts.find((part) => part.type === "day")?.value);
+    const gotHour = Number(parts.find((part) => part.type === "hour")?.value);
+    const gotMinute = Number(parts.find((part) => part.type === "minute")?.value);
+    const gotAsUtc = Date.UTC(gotYear, gotMonth - 1, gotDay, gotHour, gotMinute, 0);
+    const wanted = Date.UTC(year, month - 1, day, hour, minute, 0);
+    const delta = wanted - gotAsUtc;
+    if (delta === 0) {
+      return utc;
+    }
+    utc += delta;
+  }
+
+  return utc;
+}
+
+export function durationMinutesFromLocalRange(input: {
+  workDate: string;
+  startLocal: string;
+  endLocal: string;
+  timeZone: string;
+}): number | null {
+  const startMinutes = parseHm(input.startLocal);
+  const endMinutes = parseHm(input.endLocal);
+  if (startMinutes === null || endMinutes === null) {
+    return null;
+  }
+  if (endMinutes === startMinutes) {
+    return 0;
+  }
+
+  const endDate =
+    endMinutes < startMinutes
+      ? addCalendarDays(input.workDate, 1)
+      : input.workDate;
+  const startedAt = zonedLocalDateTimeToUtcMs(
+    input.workDate,
+    input.startLocal,
+    input.timeZone
+  );
+  const endedAt = zonedLocalDateTimeToUtcMs(
+    endDate,
+    input.endLocal,
+    input.timeZone
+  );
+  if (startedAt === null || endedAt === null) {
+    return null;
+  }
+  return Math.floor((endedAt - startedAt) / 60000);
 }
 
 export function durationMinutesFromTimestamps(

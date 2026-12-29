@@ -522,22 +522,9 @@ begin
 end;
 $$;
 
--- Coaches cannot currently SELECT public.coaches (manager-only HR RLS).
--- C4a needs a verified coach to resolve their own coaches.id.
+-- Do not grant coaches SELECT on public.coaches. That table includes
+-- manager-only HR columns. Identity is resolved by a narrow RPC instead.
 drop policy if exists coaches_select_own_linked on public.coaches;
-create policy coaches_select_own_linked
-  on public.coaches
-  for select
-  to authenticated
-  using (
-    profile_id is not null
-    and profile_id = auth.uid()
-    and club_id = (
-      select p.club_id
-      from public.profiles as p
-      where p.id = auth.uid()
-    )
-  );
 
 drop policy if exists coach_work_records_select on public.coach_work_records;
 create policy coach_work_records_select
@@ -1074,6 +1061,67 @@ begin
 end;
 $$;
 
+create or replace function public.get_coach_work_club_timezone()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor record;
+begin
+  select * into v_actor from private.coach_work_actor();
+  if v_actor.profile_id is null or v_actor.club_id is null then
+    return 'Europe/Zagreb';
+  end if;
+
+  if not v_actor.is_manager and not v_actor.has_coach_access then
+    return 'Europe/Zagreb';
+  end if;
+
+  return private.coach_work_club_timezone(v_actor.club_id);
+end;
+$$;
+
+create or replace function public.get_own_coach_work_identity()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor record;
+  v_coach public.coaches%rowtype;
+begin
+  select * into v_actor from private.coach_work_actor();
+  if v_actor.profile_id is null or v_actor.club_id is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  if not v_actor.has_coach_access then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+
+  select * into v_coach
+  from public.coaches as c
+  where c.profile_id = v_actor.profile_id
+    and c.club_id = v_actor.club_id;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'coach_unlinked');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'coach_id', v_coach.id,
+    'first_name', v_coach.first_name,
+    'last_name', v_coach.last_name
+  );
+end;
+$$;
+
 revoke all on function private.coach_work_club_timezone(uuid) from public, anon, authenticated;
 revoke all on function private.coach_work_duration_minutes(timestamptz, timestamptz) from public, anon, authenticated;
 revoke all on function private.coach_work_local_bounds(uuid, date, time, time) from public, anon, authenticated;
@@ -1090,17 +1138,23 @@ revoke all on function public.submit_coach_work_record(uuid) from public, anon;
 revoke all on function public.approve_coach_work_record(uuid) from public, anon;
 revoke all on function public.reject_coach_work_record(uuid, text) from public, anon;
 revoke all on function public.correct_approved_coach_work_record(uuid, date, time, time, text, text) from public, anon;
+revoke all on function public.get_coach_work_club_timezone() from public, anon;
+revoke all on function public.get_own_coach_work_identity() from public, anon;
 
 grant execute on function public.save_coach_work_draft(uuid, uuid, uuid, date, time, time, text, text) to authenticated;
 grant execute on function public.submit_coach_work_record(uuid) to authenticated;
 grant execute on function public.approve_coach_work_record(uuid) to authenticated;
 grant execute on function public.reject_coach_work_record(uuid, text) to authenticated;
 grant execute on function public.correct_approved_coach_work_record(uuid, date, time, time, text, text) to authenticated;
+grant execute on function public.get_coach_work_club_timezone() to authenticated;
+grant execute on function public.get_own_coach_work_identity() to authenticated;
 
 grant execute on function public.save_coach_work_draft(uuid, uuid, uuid, date, time, time, text, text) to service_role;
 grant execute on function public.submit_coach_work_record(uuid) to service_role;
 grant execute on function public.approve_coach_work_record(uuid) to service_role;
 grant execute on function public.reject_coach_work_record(uuid, text) to service_role;
 grant execute on function public.correct_approved_coach_work_record(uuid, date, time, time, text, text) to service_role;
+grant execute on function public.get_coach_work_club_timezone() to service_role;
+grant execute on function public.get_own_coach_work_identity() to service_role;
 
 commit;

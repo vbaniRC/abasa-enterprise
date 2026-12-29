@@ -33,10 +33,12 @@ export function CoachWorkHoursPanel({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CoachWorkDraftInput | null>(null);
   const [correctingId, setCorrectingId] = useState<string | null>(null);
+  const [correction, setCorrection] = useState<CoachWorkDraftInput | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
 
   const initial = useMemo(() => editing, [editing]);
@@ -47,26 +49,43 @@ export function CoachWorkHoursPanel({
     });
   }
 
+  function clearCorrection() {
+    setCorrectingId(null);
+    setCorrection(null);
+    setCorrectionReason("");
+  }
+
   async function save(input: CoachWorkDraftInput, submit: boolean) {
-    setError(null);
-    const result = await saveCoachWorkDraftAction({
-      recordId: input.recordId,
-      coachId: workspace.coachId,
-      trainingSessionId: input.trainingSessionId,
-      workDate: input.workDate,
-      startLocal: input.startLocal,
-      endLocal: input.endLocal,
-      workType: input.workType,
-      description: input.description,
-      submit,
-    });
-    if (!result.ok) {
-      setError(result.message ?? "Work could not be saved.");
+    if (busy) {
       return;
     }
-    setOpen(false);
-    setEditing(null);
-    refresh();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await saveCoachWorkDraftAction({
+        recordId: input.recordId,
+        coachId: workspace.coachId,
+        trainingSessionId: input.trainingSessionId,
+        workDate: input.workDate,
+        startLocal: input.startLocal,
+        endLocal: input.endLocal,
+        workType: input.workType,
+        description: input.description,
+        submit,
+      });
+      if (!result.ok) {
+        if (result.record?.id) {
+          setEditing({ ...input, recordId: result.record.id });
+        }
+        setError(result.message ?? "Work could not be saved.");
+        return;
+      }
+      setOpen(false);
+      setEditing(null);
+      refresh();
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (!workspace.available) {
@@ -83,6 +102,7 @@ export function CoachWorkHoursPanel({
             type="button"
             className={ui.btnPrimary}
             onClick={() => {
+              clearCorrection();
               setEditing(null);
               setError(null);
               setOpen(true);
@@ -124,6 +144,7 @@ export function CoachWorkHoursPanel({
                       type="button"
                       className={ui.btnSecondary}
                       onClick={() => {
+                        clearCorrection();
                         setEditing(
                           draftFromRecord(
                             record,
@@ -149,9 +170,11 @@ export function CoachWorkHoursPanel({
                       type="button"
                       className={ui.btnSecondary}
                       onClick={() => {
+                        setOpen(false);
+                        setEditing(null);
                         setCorrectingId(record.id);
                         setCorrectionReason("");
-                        setEditing(
+                        setCorrection(
                           draftFromRecord(
                             record,
                             localTimeFromInstant(
@@ -173,16 +196,24 @@ export function CoachWorkHoursPanel({
                     <button
                       type="button"
                       className={ui.btnPrimary}
-                      disabled={pending}
+                      disabled={busy || pending}
                       onClick={async () => {
-                        const result = await submitCoachWorkRecordAction(
-                          record.id
-                        );
-                        if (!result.ok) {
-                          setError(result.message ?? "Work could not be submitted.");
+                        if (busy) {
                           return;
                         }
-                        refresh();
+                        setBusy(true);
+                        try {
+                          const result = await submitCoachWorkRecordAction(
+                            record.id
+                          );
+                          if (!result.ok) {
+                            setError(result.message ?? "Work could not be submitted.");
+                            return;
+                          }
+                          refresh();
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                     >
                       {copy.submitForApproval}
@@ -226,6 +257,7 @@ export function CoachWorkHoursPanel({
                             type="button"
                             className={ui.link}
                             onClick={() => {
+                              clearCorrection();
                               setEditing(
                                 draftFromRecord(
                                   record,
@@ -251,9 +283,11 @@ export function CoachWorkHoursPanel({
                             type="button"
                             className={ui.link}
                             onClick={() => {
+                              setOpen(false);
+                              setEditing(null);
                               setCorrectingId(record.id);
                               setCorrectionReason("");
-                              setEditing(
+                              setCorrection(
                                 draftFromRecord(
                                   record,
                                   localTimeFromInstant(
@@ -275,16 +309,24 @@ export function CoachWorkHoursPanel({
                           <button
                             type="button"
                             className={ui.link}
-                            disabled={pending}
+                            disabled={busy || pending}
                             onClick={async () => {
-                              const result = await submitCoachWorkRecordAction(
-                                record.id
-                              );
-                              if (!result.ok) {
-                                setError(result.message ?? "Work could not be submitted.");
+                              if (busy) {
                                 return;
                               }
-                              refresh();
+                              setBusy(true);
+                              try {
+                                const result = await submitCoachWorkRecordAction(
+                                  record.id
+                                );
+                                if (!result.ok) {
+                                  setError(result.message ?? "Work could not be submitted.");
+                                  return;
+                                }
+                                refresh();
+                              } finally {
+                                setBusy(false);
+                              }
                             }}
                           >
                             {copy.submitForApproval}
@@ -304,7 +346,7 @@ export function CoachWorkHoursPanel({
           {error}
         </p>
       ) : null}
-      {correctingId && editing ? (
+      {correctingId && correction ? (
         <div className="rounded-2xl border border-panel bg-panel-inset p-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <label className={ui.label}>
@@ -312,9 +354,9 @@ export function CoachWorkHoursPanel({
               <input
                 className={ui.input}
                 type="date"
-                value={editing.workDate}
+                value={correction.workDate}
                 onChange={(event) =>
-                  setEditing({ ...editing, workDate: event.target.value })
+                  setCorrection({ ...correction, workDate: event.target.value })
                 }
               />
             </label>
@@ -323,9 +365,9 @@ export function CoachWorkHoursPanel({
               <input
                 className={ui.input}
                 type="time"
-                value={editing.startLocal}
+                value={correction.startLocal}
                 onChange={(event) =>
-                  setEditing({ ...editing, startLocal: event.target.value })
+                  setCorrection({ ...correction, startLocal: event.target.value })
                 }
               />
             </label>
@@ -334,9 +376,9 @@ export function CoachWorkHoursPanel({
               <input
                 className={ui.input}
                 type="time"
-                value={editing.endLocal}
+                value={correction.endLocal}
                 onChange={(event) =>
-                  setEditing({ ...editing, endLocal: event.target.value })
+                  setCorrection({ ...correction, endLocal: event.target.value })
                 }
               />
             </label>
@@ -353,23 +395,30 @@ export function CoachWorkHoursPanel({
             <button
               type="button"
               className={ui.btnPrimary}
-              disabled={pending}
+              disabled={busy || pending}
               onClick={async () => {
-                const result = await correctApprovedCoachWorkRecordAction({
-                  recordId: correctingId,
-                  workDate: editing.workDate,
-                  startLocal: editing.startLocal,
-                  endLocal: editing.endLocal,
-                  description: editing.description,
-                  reason: correctionReason,
-                });
-                if (!result.ok) {
-                  setError(result.message ?? "Approved work could not be corrected.");
+                if (busy) {
                   return;
                 }
-                setCorrectingId(null);
-                setEditing(null);
-                refresh();
+                setBusy(true);
+                try {
+                  const result = await correctApprovedCoachWorkRecordAction({
+                    recordId: correctingId,
+                    workDate: correction.workDate,
+                    startLocal: correction.startLocal,
+                    endLocal: correction.endLocal,
+                    description: correction.description,
+                    reason: correctionReason,
+                  });
+                  if (!result.ok) {
+                    setError(result.message ?? "Approved work could not be corrected.");
+                    return;
+                  }
+                  clearCorrection();
+                  refresh();
+                } finally {
+                  setBusy(false);
+                }
               }}
             >
               {copy.correctApproved}
@@ -377,9 +426,9 @@ export function CoachWorkHoursPanel({
             <button
               type="button"
               className={ui.btnSecondary}
+              disabled={busy}
               onClick={() => {
-                setCorrectingId(null);
-                setEditing(null);
+                clearCorrection();
               }}
             >
               {copy.cancel}
@@ -388,12 +437,17 @@ export function CoachWorkHoursPanel({
         </div>
       ) : null}
       <CoachWorkRecordDialog
+        key={`${open ? "open" : "closed"}-${editing?.recordId ?? "new"}`}
         open={open}
-        busy={pending}
+        busy={busy || pending}
         error={error}
         sessions={workspace.sessions}
+        timeZone={workspace.timeZone}
         initial={initial}
         onCancel={() => {
+          if (busy) {
+            return;
+          }
           setOpen(false);
           setEditing(null);
         }}

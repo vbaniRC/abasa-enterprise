@@ -5,8 +5,9 @@ import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import {
-  previewDurationMinutes,
+  durationMinutesFromLocalRange,
   formatDurationMinutes,
+  previewDurationMinutes,
   sliceTimeHm,
   type CoachWorkRecord,
   type CoachWorkSessionOption,
@@ -31,6 +32,7 @@ export function CoachWorkRecordDialog({
   busy,
   error,
   sessions,
+  timeZone,
   initial,
   onCancel,
   onSaveDraft,
@@ -40,6 +42,7 @@ export function CoachWorkRecordDialog({
   busy: boolean;
   error: string | null;
   sessions: CoachWorkSessionOption[];
+  timeZone: string;
   initial?: Partial<CoachWorkDraftInput> | null;
   onCancel: () => void;
   onSaveDraft: (input: CoachWorkDraftInput) => void;
@@ -48,24 +51,14 @@ export function CoachWorkRecordDialog({
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const [workDate, setWorkDate] = useState("");
-  const [workType, setWorkType] = useState<CoachWorkType>("TRAINING");
-  const [sessionId, setSessionId] = useState("");
-  const [startLocal, setStartLocal] = useState("18:00");
-  const [endLocal, setEndLocal] = useState("19:00");
-  const [description, setDescription] = useState("");
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    setWorkDate(initial?.workDate ?? "");
-    setWorkType(initial?.workType ?? "TRAINING");
-    setSessionId(initial?.trainingSessionId ?? "");
-    setStartLocal(initial?.startLocal ?? "18:00");
-    setEndLocal(initial?.endLocal ?? "19:00");
-    setDescription(initial?.description ?? "");
-  }, [open, initial]);
+  const [workDate, setWorkDate] = useState(initial?.workDate ?? "");
+  const [workType, setWorkType] = useState<CoachWorkType>(
+    initial?.workType ?? "TRAINING"
+  );
+  const [sessionId, setSessionId] = useState(initial?.trainingSessionId ?? "");
+  const [startLocal, setStartLocal] = useState(initial?.startLocal ?? "18:00");
+  const [endLocal, setEndLocal] = useState(initial?.endLocal ?? "19:00");
+  const [description, setDescription] = useState(initial?.description ?? "");
 
   useEffect(() => {
     if (!open) {
@@ -89,10 +82,17 @@ export function CoachWorkRecordDialog({
     };
   }, [open, busy, onCancel]);
 
-  const duration = useMemo(
-    () => previewDurationMinutes(startLocal, endLocal),
-    [startLocal, endLocal]
-  );
+  const duration = useMemo(() => {
+    if (workDate) {
+      return durationMinutesFromLocalRange({
+        workDate,
+        startLocal,
+        endLocal,
+        timeZone,
+      });
+    }
+    return previewDurationMinutes(startLocal, endLocal);
+  }, [workDate, startLocal, endLocal, timeZone]);
 
   function applySession(id: string) {
     setSessionId(id);

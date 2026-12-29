@@ -89,7 +89,6 @@ create policy profiles_select_own
   to authenticated
   using (id = auth.uid());
 
--- coaches_select_own_linked is created by the C4a migration.
 drop policy if exists coaches_select_managers_same_club on public.coaches;
 create policy coaches_select_managers_same_club
   on public.coaches
@@ -113,7 +112,7 @@ grant select on table public.coaches to authenticated;
 grant select on table public.training_sessions to authenticated;
 grant select on table public.training_session_coaches to authenticated;
 grant select on table public.club to authenticated;
-grant select on table public.club_financial_settings to authenticated;
+revoke all on table public.club_financial_settings from authenticated, anon;
 grant all on table public.profiles to service_role;
 grant all on table public.coaches to service_role;
 grant all on table public.training_sessions to service_role;

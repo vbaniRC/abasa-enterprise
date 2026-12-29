@@ -274,20 +274,40 @@ begin
   end if;
   raise notice 'PASS 7 coach resubmits';
 
-  -- Coach can resolve own HR identity without seeing other coaches
+  -- Coach identity RPC returns only the linked coach id and name.
+  -- Direct coaches SELECT stays manager-only so payroll HR columns stay hidden.
   perform private.c4a_as(v_coach_a);
   set local role authenticated;
-  select count(*) into v_count from public.coaches where id = v_hr_a;
-  if v_count <> 1 then
-    reset role;
-    raise exception 'CASE_OWN_COACH_FAIL coach could not read own HR row';
-  end if;
-  select count(*) into v_count from public.coaches where id = v_hr_b;
-  reset role;
+  select count(*) into v_count from public.coaches;
   if v_count <> 0 then
-    raise exception 'CASE_OWN_COACH_FAIL coach read another coach HR row';
+    reset role;
+    raise exception 'CASE_OWN_COACH_FAIL coach selected coaches rows';
   end if;
-  raise notice 'PASS coach can resolve own linked coach identity';
+  v_result := public.get_own_coach_work_identity();
+  reset role;
+  if coalesce(v_result->>'ok', 'false') <> 'true'
+     or (v_result->>'coach_id') <> v_hr_a::text then
+    raise exception 'CASE_OWN_COACH_FAIL identity rpc %', v_result;
+  end if;
+  if v_result ? 'oib' or v_result ? 'iban' or v_result ? 'cijena_po_satu' then
+    raise exception 'CASE_OWN_COACH_FAIL identity rpc exposed payroll fields';
+  end if;
+  perform private.c4a_as(v_coach_a);
+  set local role authenticated;
+  if public.get_coach_work_club_timezone() <> 'Europe/Zagreb' then
+    reset role;
+    raise exception 'CASE_TZ_FAIL unexpected club timezone';
+  end if;
+  begin
+    perform 1 from public.club_financial_settings;
+    reset role;
+    raise exception 'CASE_TZ_FAIL coach read club financial settings';
+  exception
+    when insufficient_privilege then
+      null;
+  end;
+  reset role;
+  raise notice 'PASS coach identity rpc hides payroll HR columns';
 
   -- Security 1: Coach A cannot read Coach B records
   perform private.c4a_as(v_coach_a);
