@@ -174,7 +174,8 @@ create policy training_session_coaches_select_own
   );
 
 insert into public.profiles (id, full_name, role, club_id, is_owner, coach_access) values
-  ('00000000-0000-4000-8000-000000000009', 'Coach C', 'coach', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false, true)
+  ('00000000-0000-4000-8000-000000000009', 'Coach C', 'coach', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false, true),
+  ('00000000-0000-4000-8000-000000000010', 'Coach D', 'coach', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false, true)
 on conflict (id) do nothing;
 
 insert into public.coaches (id, club_id, first_name, last_name, profile_id, active) values
@@ -188,7 +189,8 @@ insert into public.training_sessions (id, club_id, session_date, start_time, end
   ('20000000-0000-4000-8000-000000000013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-24', '18:00', '19:30', 'scheduled'),
   ('20000000-0000-4000-8000-000000000014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-25', '18:00', '19:30', 'scheduled'),
   ('20000000-0000-4000-8000-000000000015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-26', '18:00', '19:30', 'scheduled'),
-  ('20000000-0000-4000-8000-000000000016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-27', '18:00', '19:30', 'scheduled')
+  ('20000000-0000-4000-8000-000000000016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-27', '18:00', '19:30', 'scheduled'),
+  ('20000000-0000-4000-8000-000000000017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-28', '18:00', '19:30', 'scheduled')
 on conflict (id) do nothing;
 
 insert into public.training_session_coaches (id, club_id, session_id, profile_id, revoked_at) values
@@ -199,5 +201,6 @@ insert into public.training_session_coaches (id, club_id, session_id, profile_id
   ('30000000-0000-4000-8000-000000000014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000014', '00000000-0000-4000-8000-000000000003', null),
   ('30000000-0000-4000-8000-000000000015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000003', null),
   ('30000000-0000-4000-8000-000000000016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000003', null),
-  ('30000000-0000-4000-8000-000000000017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000004', null)
+  ('30000000-0000-4000-8000-000000000017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000004', null),
+  ('30000000-0000-4000-8000-000000000018', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000017', '00000000-0000-4000-8000-000000000010', null)
 on conflict (id) do nothing;

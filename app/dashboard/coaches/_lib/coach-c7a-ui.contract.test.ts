@@ -39,6 +39,8 @@ pass("C7a migration keeps assignments and attributes work to the effective coach
   assert.match(migration, /coach_training_substitutions/);
   assert.match(migration, /coach_training_substitutions_one_active_uidx/);
   assert.match(migration, /coach_profile_is_effective_for_session/);
+  assert.match(migration, /missing link stays allowed/);
+  assert.match(migration, /v_linked_hr_active is not null and v_linked_hr_active is not true/);
   assert.match(migration, /coach_work_actor_coach_id/);
   assert.match(migration, /can_record_attendance/);
   assert.match(migration, /Lock order/);

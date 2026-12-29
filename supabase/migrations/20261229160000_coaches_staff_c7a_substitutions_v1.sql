@@ -310,10 +310,11 @@ set search_path = ''
 as $$
 declare
   v_coach_id uuid;
-  v_active boolean;
+  v_linked_hr_active boolean;
   v_has_access boolean;
   v_original uuid;
   v_substitute uuid;
+  v_original_profile uuid;
   v_assigned boolean;
 begin
   if p_profile_id is null or p_club_id is null or p_session_id is null then
@@ -330,28 +331,43 @@ begin
     return false;
   end if;
 
+  -- C2 attendance already allowed an assigned coach with no HR link.
+  -- A missing link stays allowed. A cross-club or inactive link does not.
+  if exists (
+    select 1
+    from public.coaches as c
+    where c.profile_id = p_profile_id
+      and c.club_id is distinct from p_club_id
+  ) then
+    return false;
+  end if;
+
   select c.id, c.active
-    into v_coach_id, v_active
+    into v_coach_id, v_linked_hr_active
   from public.coaches as c
   where c.profile_id = p_profile_id
     and c.club_id = p_club_id;
 
-  if v_coach_id is null or not coalesce(v_active, false) then
+  if v_linked_hr_active is not null and v_linked_hr_active is not true then
     return false;
   end if;
 
-  select s.original_coach_id, s.substitute_coach_id
-    into v_original, v_substitute
+  select s.original_coach_id, s.substitute_coach_id, s.original_profile_id
+    into v_original, v_substitute, v_original_profile
   from public.coach_training_substitutions as s
   where s.training_session_id = p_session_id
     and s.club_id = p_club_id
     and s.status = 'active';
 
-  if v_original is not null and v_coach_id = v_original then
+  if v_original_profile is not null and p_profile_id = v_original_profile then
     return false;
   end if;
 
-  if v_substitute is not null and v_coach_id = v_substitute then
+  if v_original is not null and v_coach_id is not null and v_coach_id = v_original then
+    return false;
+  end if;
+
+  if v_substitute is not null and v_coach_id is not null and v_coach_id = v_substitute then
     return true;
   end if;
 

@@ -165,6 +165,7 @@ declare
   v_owner_coach uuid := '00000000-0000-4000-8000-000000000006';
   v_admin_b uuid := '00000000-0000-4000-8000-000000000007';
   v_coach_c uuid := '00000000-0000-4000-8000-000000000009';
+  v_coach_d uuid := '00000000-0000-4000-8000-000000000010';
   v_hr_a uuid := '10000000-0000-4000-8000-000000000003';
   v_hr_b uuid := '10000000-0000-4000-8000-000000000004';
   v_hr_owner_coach uuid := '10000000-0000-4000-8000-000000000006';
@@ -177,6 +178,7 @@ declare
   v_session_approved uuid := '20000000-0000-4000-8000-000000000014';
   v_session_rejected uuid := '20000000-0000-4000-8000-000000000015';
   v_session_multi uuid := '20000000-0000-4000-8000-000000000016';
+  v_session_unlinked uuid := '20000000-0000-4000-8000-000000000017';
   v_session_b uuid := '20000000-0000-4000-8000-000000000002';
   v_club_a uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   v_result jsonb;
@@ -199,6 +201,22 @@ begin
     raise exception 'CASE_C4A_ATTR_FAIL work attributed to %', v_coach;
   end if;
   raise notice 'PASS C4a assigned coach Present still starts that coach timer';
+
+  -- An assigned coach without an HR link keeps attendance rights when no substitution exists.
+  if not private.c7a_can_record(v_coach_d, v_session_unlinked) then
+    raise exception 'CASE_UNLINKED_CONDUCT_FAIL unlinked assigned coach cannot record';
+  end if;
+  v_result := private.c7a_save(v_coach_d, v_session_unlinked, 31);
+  if coalesce(v_result ->> 'ok', 'false') <> 'true' then
+    raise exception 'CASE_UNLINKED_SAVE_FAIL %', v_result;
+  end if;
+  select count(*) into v_count
+  from public.coach_work_records
+  where training_session_id = v_session_unlinked;
+  if v_count <> 0 then
+    raise exception 'CASE_UNLINKED_HOURS_FAIL unlinked coach received work hours';
+  end if;
+  raise notice 'PASS unlinked assigned coach keeps attendance rights without work hours';
 
   -- Same coach, cross club, coach-only, member, and cross-club manager are denied.
   v_result := private.c7a_assign(v_admin, v_session_life, v_hr_a, v_hr_a, 'Same coach');
