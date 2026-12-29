@@ -30,8 +30,14 @@ declare
   campaign_a uuid;
   campaign_b uuid;
   campaign_extra uuid;
+  campaign_cancel uuid;
+  campaign_mix uuid;
   message_a uuid;
   message_extra uuid;
+  message_cancel uuid;
+  message_mix_sent uuid;
+  message_mix_draft uuid;
+  message_mix_failed uuid;
   reply_snapshot text;
   seen integer;
 begin
@@ -525,7 +531,98 @@ begin
     raise exception 'member deletion must clear recipient member_id';
   end if;
 
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-cancel', null
+  );
+  campaign_cancel := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_cancel, 'Cancel', '<p>Hi</p>', 'Hi'
+  );
+  message_cancel := (result->>'message_id')::uuid;
+  result := public.transition_communication_message_status(message_cancel, 'cancelled');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'draft cancellation must succeed';
+  end if;
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_cancel
+      and status = 'cancelled'
+      and queued_at is null
+  ) then
+    raise exception 'cancelled drafts must not receive a queue timestamp';
+  end if;
+
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-mix', null
+  );
+  campaign_mix := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_mix, 'Sent', '<p>Hi</p>', 'Hi'
+  );
+  message_mix_sent := (result->>'message_id')::uuid;
+  result := public.create_communication_message(
+    campaign_mix, 'Draft', '<p>Hi</p>', 'Hi'
+  );
+  message_mix_draft := (result->>'message_id')::uuid;
+  result := public.transition_communication_message_status(message_mix_sent, 'queued');
+  result := public.transition_communication_message_status(message_mix_sent, 'sending');
+  result := public.transition_communication_message_status(message_mix_sent, 'sent');
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_mix
+      and status = 'sent'
+      and completed_at is null
+  ) then
+    raise exception 'draft leftovers must not hide a sent campaign';
+  end if;
+
+  result := public.create_communication_message(
+    campaign_mix, 'Failed', '<p>Hi</p>', 'Hi'
+  );
+  if result->>'code' is distinct from 'recipients_locked' then
+    raise exception 'locked campaign must not accept another message';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  result := public.create_communication_campaign(
+    'operational', 'no_reply', 'camp-a-partial', null
+  );
+  campaign_extra := (result->>'campaign_id')::uuid;
+  result := public.create_communication_message(
+    campaign_extra, 'Still sent', '<p>Hi</p>', 'Hi'
+  );
+  message_mix_sent := (result->>'message_id')::uuid;
+  result := public.create_communication_message(
+    campaign_extra, 'Will fail', '<p>Hi</p>', 'Hi'
+  );
+  message_mix_failed := (result->>'message_id')::uuid;
+  result := public.transition_communication_message_status(message_mix_sent, 'queued');
+  result := public.transition_communication_message_status(message_mix_sent, 'sending');
+  result := public.transition_communication_message_status(message_mix_sent, 'sent');
+  result := public.transition_communication_message_status(message_mix_failed, 'queued');
+  result := public.transition_communication_message_status(message_mix_failed, 'sending');
+  result := public.transition_communication_message_status(message_mix_failed, 'sent');
+
   perform set_config('request.jwt.claim.sub', '', true);
+  result := public.record_communication_delivery_event(
+    message_mix_failed, 'evt-mix-fail', 'failed', now()
+  );
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'failed delivery event must append';
+  end if;
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_extra
+      and status = 'sent'
+      and completed_at is null
+  ) then
+    raise exception 'unfinished sends must outrank a failed sibling message';
+  end if;
+
   result := public.record_communication_delivery_event(
     message_extra, '', 'sent', now()
   );

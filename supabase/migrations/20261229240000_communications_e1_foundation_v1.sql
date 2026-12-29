@@ -721,6 +721,8 @@ declare
   v_any_failed boolean := false;
   v_all_delivered boolean := false;
   v_any_sent boolean := false;
+  v_any_progressed boolean := false;
+  v_queued boolean := false;
 begin
   select
     count(*) > 0,
@@ -739,7 +741,8 @@ begin
     coalesce(bool_or(m.status = 'bounced'), false),
     coalesce(bool_or(m.status = 'failed'), false),
     coalesce(bool_and(m.status = 'delivered'), false),
-    coalesce(bool_or(m.status in ('sent', 'delivered')), false)
+    coalesce(bool_or(m.status = 'sent'), false),
+    coalesce(bool_or(m.status is distinct from 'draft'), false)
   into
     v_any_sending,
     v_any_queued,
@@ -748,10 +751,22 @@ begin
     v_any_bounced,
     v_any_failed,
     v_all_delivered,
-    v_any_sent
+    v_any_sent,
+    v_any_progressed
   from public.communication_messages as m
   where m.campaign_id = p_campaign_id
     and m.status is distinct from 'cancelled';
+
+  select exists (
+    select 1
+    from public.communication_messages as m
+    where m.campaign_id = p_campaign_id
+      and (
+        m.submitted_at is not null
+        or m.status in ('queued', 'sending', 'sent', 'delivered', 'bounced', 'failed', 'complained')
+      )
+  )
+    into v_queued;
 
   if not v_has_messages then
     v_status := 'draft';
@@ -761,7 +776,9 @@ begin
     v_status := 'sending';
   elsif v_any_queued then
     v_status := 'queued';
-  elsif v_any_draft then
+  elsif v_any_sent then
+    v_status := 'sent';
+  elsif not v_any_progressed then
     v_status := 'draft';
   elsif v_any_complained then
     v_status := 'complained';
@@ -771,18 +788,24 @@ begin
     v_status := 'failed';
   elsif v_all_delivered then
     v_status := 'delivered';
-  elsif v_any_sent then
-    v_status := 'sent';
   end if;
 
   update public.communication_campaigns as c
     set status = v_status,
         queued_at = case
-          when v_status is distinct from 'draft' then coalesce(c.queued_at, now())
+          when v_queued then coalesce(c.queued_at, now())
           else c.queued_at
         end,
         started_at = case
-          when v_any_sending or v_any_sent or v_all_delivered or v_any_complained or v_any_bounced or v_any_failed
+          when exists (
+            select 1
+            from public.communication_messages as m
+            where m.campaign_id = p_campaign_id
+              and (
+                m.sent_at is not null
+                or m.status in ('sending', 'sent', 'delivered', 'bounced', 'failed', 'complained')
+              )
+          )
             then coalesce(c.started_at, now())
           else c.started_at
         end,
