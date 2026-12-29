@@ -1,0 +1,72 @@
+name: Coaches C7b isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261229180000_coaches_staff_c7b_licenses_v1.sql"
+      - "supabase/migrations/20261229010000_coaches_staff_c4a_work_hours_v1.sql"
+      - "supabase/ci/coaches_staff_c7b/**"
+      - "supabase/ci/coaches_staff_c7a/**"
+      - "supabase/ci/coaches_staff_c4a/**"
+      - "scripts/ci-coaches-c7b-isolated.sh"
+      - "app/dashboard/coaches/**"
+      - ".github/workflows/coaches-c7b-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaches-c7b-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-c7b:
+    name: Isolated local C7b license checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      DATABASE_URL: ""
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: c7b
+          POSTGRES_DB: abasa_c7b
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run isolated C7b security suite
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:c7b@127.0.0.1:5432/abasa_c7b
+        run: |
+          chmod +x scripts/ci-coaches-c7b-isolated.sh
+          scripts/ci-coaches-c7b-isolated.sh
