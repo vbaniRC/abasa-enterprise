@@ -7,6 +7,8 @@ import type { CommunicationsCopy } from "@/app/dashboard/communications/_lib/i18
 import { COMMUNICATION_PLACEHOLDERS } from "@/app/dashboard/communications/_lib/placeholders";
 import { isSafeCommunicationHref } from "@/app/dashboard/communications/_lib/sanitize";
 
+import styles from "./RichTextEditor.module.css";
+
 export function RichTextEditor({
   value,
   onChange,
@@ -150,7 +152,7 @@ export function RichTextEditor({
         aria-labelledby={labelledBy}
         contentEditable
         suppressContentEditableWarning
-        className="min-h-[220px] rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading focus:border-accent/60 focus:outline-none"
+        className={`${styles.editor} min-h-[220px] rounded-2xl border border-panel bg-panel-inset px-4 py-3 text-sm text-heading focus:border-accent/60 focus:outline-none`}
         onInput={emit}
       />
     </div>

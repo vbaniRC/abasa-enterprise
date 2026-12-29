@@ -301,3 +301,39 @@ pass("create pages show one branding error and edit routes keep the shared loade
   assert.match(listPage, /listCommunicationDrafts\(\)/);
   assert.doesNotMatch(listPage, /loadCommunicationBranding/);
 });
+
+pass("rich-text editor contrast stays theme-aware and out of saved HTML", () => {
+  const editor = source("app/dashboard/communications/_components/RichTextEditor.tsx");
+  const styles = source("app/dashboard/communications/_components/RichTextEditor.module.css");
+  const preview = source("app/dashboard/communications/_components/EmailPreview.tsx");
+  const communicationEditor = source(
+    "app/dashboard/communications/_components/CommunicationEditor.tsx"
+  );
+
+  assert.match(editor, /RichTextEditor\.module\.css/);
+  assert.match(editor, /styles\.editor/);
+  assert.match(editor, /contentEditable/);
+  assert.doesNotMatch(editor, /foreColor|style\.color|color:\s*#|rgb\(255/);
+  assert.match(styles, /--color-text-heading/);
+  assert.match(styles, /caret-color:\s*rgb\(var\(--color-text-heading\)\)/);
+  assert.match(styles, /-webkit-text-fill-color/);
+  assert.match(styles, /::selection/);
+  assert.match(styles, /--color-accent-strong/);
+  assert.match(styles, /list-style:\s*disc/);
+  assert.match(styles, /list-style:\s*decimal/);
+  assert.doesNotMatch(styles, /#fff|#ffffff|white|color:\s*#000/i);
+  assert.match(preview, /sanitizeCommunicationHtml/);
+  assert.match(preview, /bg-white p-6 text-slate-900/);
+  assert.doesNotMatch(preview, /RichTextEditor\.module\.css|styles\.editor/);
+  assert.doesNotMatch(communicationEditor, /RichTextEditor\.module\.css/);
+
+  const cleaned = sanitizeCommunicationHtml(
+    '<p style="color: rgb(0, 0, 0)">Hello {{member_first_name}}</p><h2 style="color:#000000">Title</h2><a href="https://abasa.example" style="color:#111111">Link</a>'
+  );
+  assert.equal(
+    cleaned,
+    '<p>Hello {{member_first_name}}</p><h2>Title</h2><a href="https://abasa.example" rel="noopener noreferrer">Link</a>'
+  );
+  assert.doesNotMatch(cleaned, /color:/i);
+  assert.doesNotMatch(cleaned, /#000|#111|rgb\(0/i);
+});

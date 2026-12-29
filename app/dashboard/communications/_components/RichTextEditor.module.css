@@ -1,0 +1,54 @@
+/*
+ * Editor-only appearance. These rules style the editing surface and must never
+ * be copied into saved email HTML or preview markup.
+ */
+.editor {
+  color: rgb(var(--color-text-heading));
+  caret-color: rgb(var(--color-text-heading));
+  -webkit-text-fill-color: currentColor;
+}
+
+.editor,
+.editor * {
+  color: rgb(var(--color-text-heading)) !important;
+  caret-color: rgb(var(--color-text-heading));
+  -webkit-text-fill-color: currentColor;
+}
+
+.editor a,
+.editor a * {
+  color: rgb(var(--color-accent-strong)) !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.editor h2,
+.editor h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.editor ul,
+.editor ol {
+  padding-left: 1.25rem;
+}
+
+.editor ul {
+  list-style: disc;
+}
+
+.editor ol {
+  list-style: decimal;
+}
+
+.editor li {
+  margin: 0.15rem 0;
+}
+
+.editor ::selection,
+.editor *::selection {
+  background: rgb(var(--color-accent) / 0.38);
+  color: rgb(var(--color-text-heading));
+  -webkit-text-fill-color: rgb(var(--color-text-heading));
+}
