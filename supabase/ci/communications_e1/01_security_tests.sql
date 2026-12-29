@@ -171,6 +171,15 @@ begin
   if coalesce((result->>'ok')::boolean, false) is not true then
     raise exception 'draft to queued must succeed';
   end if;
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_a
+      and status = 'queued'
+      and queued_at is not null
+  ) then
+    raise exception 'campaign lifecycle must follow queued messages';
+  end if;
 
   begin
     update public.communication_messages
@@ -220,6 +229,15 @@ begin
     where id = message_a and status is distinct from 'delivered'
   ) then
     raise exception 'late webhook must not downgrade delivered';
+  end if;
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_a
+      and status = 'delivered'
+      and completed_at is not null
+  ) then
+    raise exception 'campaign lifecycle must follow delivered messages';
   end if;
 
   begin

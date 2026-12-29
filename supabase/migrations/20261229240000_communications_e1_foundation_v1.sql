@@ -704,6 +704,106 @@ begin
 end;
 $$;
 
+create or replace function private.refresh_communication_campaign_status(p_campaign_id uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_status text := 'draft';
+  v_has_messages boolean := false;
+  v_all_cancelled boolean := false;
+  v_any_sending boolean := false;
+  v_any_queued boolean := false;
+  v_any_draft boolean := false;
+  v_any_complained boolean := false;
+  v_any_bounced boolean := false;
+  v_any_failed boolean := false;
+  v_all_delivered boolean := false;
+  v_any_sent boolean := false;
+begin
+  select
+    count(*) > 0,
+    bool_and(m.status = 'cancelled')
+  into
+    v_has_messages,
+    v_all_cancelled
+  from public.communication_messages as m
+  where m.campaign_id = p_campaign_id;
+
+  select
+    coalesce(bool_or(m.status = 'sending'), false),
+    coalesce(bool_or(m.status = 'queued'), false),
+    coalesce(bool_or(m.status = 'draft'), false),
+    coalesce(bool_or(m.status = 'complained'), false),
+    coalesce(bool_or(m.status = 'bounced'), false),
+    coalesce(bool_or(m.status = 'failed'), false),
+    coalesce(bool_and(m.status = 'delivered'), false),
+    coalesce(bool_or(m.status in ('sent', 'delivered')), false)
+  into
+    v_any_sending,
+    v_any_queued,
+    v_any_draft,
+    v_any_complained,
+    v_any_bounced,
+    v_any_failed,
+    v_all_delivered,
+    v_any_sent
+  from public.communication_messages as m
+  where m.campaign_id = p_campaign_id
+    and m.status is distinct from 'cancelled';
+
+  if not v_has_messages then
+    v_status := 'draft';
+  elsif v_all_cancelled then
+    v_status := 'cancelled';
+  elsif v_any_sending then
+    v_status := 'sending';
+  elsif v_any_queued then
+    v_status := 'queued';
+  elsif v_any_draft then
+    v_status := 'draft';
+  elsif v_any_complained then
+    v_status := 'complained';
+  elsif v_any_bounced then
+    v_status := 'bounced';
+  elsif v_any_failed then
+    v_status := 'failed';
+  elsif v_all_delivered then
+    v_status := 'delivered';
+  elsif v_any_sent then
+    v_status := 'sent';
+  end if;
+
+  update public.communication_campaigns as c
+    set status = v_status,
+        queued_at = case
+          when v_status is distinct from 'draft' then coalesce(c.queued_at, now())
+          else c.queued_at
+        end,
+        started_at = case
+          when v_any_sending or v_any_sent or v_all_delivered or v_any_complained or v_any_bounced or v_any_failed
+            then coalesce(c.started_at, now())
+          else c.started_at
+        end,
+        completed_at = case
+          when v_has_messages
+            and not v_any_draft
+            and not v_any_queued
+            and not v_any_sending
+            and not exists (
+              select 1
+              from public.communication_messages as m
+              where m.campaign_id = p_campaign_id
+                and m.status = 'sent'
+            )
+            then coalesce(c.completed_at, now())
+          else c.completed_at
+        end
+  where c.id = p_campaign_id;
+end;
+$$;
+
 create or replace function private.apply_pending_communication_events(p_message_id uuid)
 returns boolean
 language plpgsql
@@ -739,6 +839,10 @@ begin
     v_changed := true;
     v_event := null;
   end loop;
+
+  perform private.refresh_communication_campaign_status(
+    (select m.campaign_id from public.communication_messages as m where m.id = p_message_id)
+  );
 
   return v_changed;
 end;
@@ -1518,6 +1622,7 @@ declare
   v_gate jsonb;
   v_club uuid;
   v_message public.communication_messages%rowtype;
+  v_campaign_id uuid;
   v_next text := lower(btrim(coalesce(p_next_status, '')));
   v_settings jsonb;
 begin
@@ -1528,6 +1633,20 @@ begin
 
   v_club := (v_gate->>'club_id')::uuid;
 
+  select m.campaign_id
+    into v_campaign_id
+  from public.communication_messages as m
+  where m.id = p_message_id;
+
+  if v_campaign_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  perform 1
+  from public.communication_campaigns as c
+  where c.id = v_campaign_id
+  for update;
+
   select *
     into v_message
   from public.communication_messages as m
@@ -1537,11 +1656,6 @@ begin
   if v_message.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
   end if;
-
-  perform 1
-  from public.communication_campaigns as c
-  where c.id = v_message.campaign_id
-  for update;
 
   if v_message.club_id is distinct from v_club then
     return jsonb_build_object('ok', false, 'code', 'cross_club');
@@ -1589,6 +1703,7 @@ begin
   where id = v_message.id;
 
   perform private.apply_pending_communication_events(v_message.id);
+  perform private.refresh_communication_campaign_status(v_message.campaign_id);
 
   select m.status
     into v_next
@@ -1612,6 +1727,7 @@ set search_path = ''
 as $$
 declare
   v_message public.communication_messages%rowtype;
+  v_campaign_id uuid;
   v_event text := lower(btrim(coalesce(p_event_type, '')));
   v_id uuid;
 begin
@@ -1620,10 +1736,25 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden');
   end if;
 
+  select m.campaign_id
+    into v_campaign_id
+  from public.communication_messages as m
+  where m.id = p_message_id;
+
+  if v_campaign_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  perform 1
+  from public.communication_campaigns as c
+  where c.id = v_campaign_id
+  for update;
+
   select *
     into v_message
   from public.communication_messages as m
-  where m.id = p_message_id;
+  where m.id = p_message_id
+  for update;
 
   if v_message.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
@@ -1778,6 +1909,7 @@ $$;
 revoke all on function private.normalize_communication_email(text) from public, anon;
 revoke all on function private.is_valid_communication_email(text) from public, anon;
 revoke all on function private.communication_status_can_transition(text, text) from public, anon;
+revoke all on function private.refresh_communication_campaign_status(uuid) from public, anon, authenticated;
 revoke all on function private.require_communication_manager() from public, anon, authenticated;
 grant execute on function private.require_communication_manager() to service_role;
 
