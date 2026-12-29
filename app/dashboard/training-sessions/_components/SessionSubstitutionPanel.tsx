@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
+import { previewSubstituteAvailability } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
 import {
   assignTrainingSessionSubstituteAction,
   cancelTrainingSessionSubstituteAction,
@@ -43,6 +44,9 @@ export function SessionSubstitutionPanel({
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const filteredCandidates = useMemo(() => {
@@ -68,16 +72,60 @@ export function SessionSubstitutionPanel({
     setError(null);
     setMessage(null);
     startTransition(async () => {
+      if (!fingerprint) {
+        const preview = await previewSubstituteAvailability(
+          sessionId,
+          substituteCoachId
+        );
+        if (!preview.ok) {
+          setError(preview.message);
+          return;
+        }
+        const evaluation = preview.payload.evaluation as
+          | { fingerprint?: string; reasons?: Array<{ label?: string }> }
+          | undefined;
+        if (preview.payload.warning_required === true) {
+          setFingerprint(evaluation?.fingerprint ?? null);
+          setAcknowledged(false);
+          setWarning(
+            (evaluation?.reasons ?? [])
+              .map((reason) => reason.label)
+              .filter(Boolean)
+              .join("; ") || "Review the availability warning before saving."
+          );
+          return;
+        }
+      } else if (!acknowledged) {
+        setError("Acknowledge the availability warning before saving.");
+        return;
+      }
+
       const result = await assignTrainingSessionSubstituteAction(
         sessionId,
         originalCoachId,
         substituteCoachId,
-        reason
+        reason,
+        fingerprint
       );
       if (!result.ok) {
+        if (result.code === "availability_warning") {
+          setFingerprint(result.fingerprint ?? null);
+          setAcknowledged(false);
+          setWarning(
+            (result.reasons ?? [])
+              .map((reason) => reason.label)
+              .filter(Boolean)
+              .join("; ") || result.message
+          );
+          setError(result.stale ? result.message : null);
+          return;
+        }
         setError(result.message);
         return;
       }
+      setFingerprint(null);
+      setAcknowledged(false);
+      setWarning(null);
       setMessage(result.message);
       setConfirmed(false);
       setReason("");
@@ -105,6 +153,19 @@ export function SessionSubstitutionPanel({
     <div className="space-y-5">
       {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
       {message ? <ModuleAlert tone="success">{message}</ModuleAlert> : null}
+      {warning ? (
+        <ModuleAlert tone="warning">
+          <p>{warning}</p>
+          <label className="mt-2 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(event) => setAcknowledged(event.target.checked)}
+            />
+            I reviewed this availability warning and still want to assign the substitute.
+          </label>
+        </ModuleAlert>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -142,7 +203,12 @@ export function SessionSubstitutionPanel({
             <select
               className={ui.input}
               value={originalCoachId}
-              onChange={(event) => setOriginalCoachId(event.target.value)}
+              onChange={(event) => {
+                setOriginalCoachId(event.target.value);
+                setFingerprint(null);
+                setWarning(null);
+                setAcknowledged(false);
+              }}
               disabled={isPending}
             >
               {originalOptions.map((coach) => (
@@ -167,7 +233,12 @@ export function SessionSubstitutionPanel({
             <select
               className={ui.input}
               value={substituteCoachId}
-              onChange={(event) => setSubstituteCoachId(event.target.value)}
+              onChange={(event) => {
+                setSubstituteCoachId(event.target.value);
+                setFingerprint(null);
+                setWarning(null);
+                setAcknowledged(false);
+              }}
               disabled={isPending}
             >
               <option value="">Select a substitute</option>

@@ -1,0 +1,74 @@
+name: Coaches C7c isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261229200000_coaches_staff_c7c_availability_v1.sql"
+      - "supabase/migrations/20261229160000_coaches_staff_c7a_substitutions_v1.sql"
+      - "supabase/migrations/20261229010000_coaches_staff_c4a_work_hours_v1.sql"
+      - "supabase/ci/coaches_staff_c7c/**"
+      - "supabase/ci/coaches_staff_c7a/**"
+      - "supabase/ci/coaches_staff_c4a/**"
+      - "scripts/ci-coaches-c7c-isolated.sh"
+      - "app/dashboard/coaches/**"
+      - "app/dashboard/training-sessions/**"
+      - ".github/workflows/coaches-c7c-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaches-c7c-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-c7c:
+    name: Isolated local C7c availability checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      DATABASE_URL: ""
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: c7c
+          POSTGRES_DB: abasa_c7c
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run isolated C7c security suite
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:c7c@127.0.0.1:5432/abasa_c7c
+        run: |
+          chmod +x scripts/ci-coaches-c7c-isolated.sh
+          scripts/ci-coaches-c7c-isolated.sh
