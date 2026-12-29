@@ -2,8 +2,10 @@ import { ModuleCard } from "@/app/dashboard/_components/ModuleShell";
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { CoachCompensationForm } from "@/app/dashboard/coaches/_components/CoachCompensationForm";
 import {
+  canEndAgreement,
   formatAgreementRates,
   modelLabel,
+  nextScheduledAgreement,
 } from "@/app/dashboard/coaches/_lib/coach-compensation";
 import type {
   CompensationAgreementView,
@@ -53,8 +55,7 @@ export function CoachCompensationDetail({
   }
 
   const current = agreements?.find((agreement) => agreement.status === "active") ?? null;
-  const scheduled =
-    agreements?.find((agreement) => agreement.status === "scheduled") ?? null;
+  const scheduled = nextScheduledAgreement(agreements ?? []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -81,7 +82,7 @@ export function CoachCompensationDetail({
           coachId={coachId}
           today={today}
           defaultCurrency={defaultCurrency ?? null}
-          activeAgreementId={current?.id ?? null}
+          activeAgreementId={canEndAgreement(current) ? current?.id ?? null : null}
           scheduledAgreementId={scheduled?.id ?? null}
         />
       </ModuleCard>

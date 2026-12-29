@@ -52,6 +52,7 @@ create table if not exists public.coach_compensation_agreements (
   admin_note text null,
   voided_at timestamptz null,
   voided_by uuid null references public.profiles (id) on delete restrict,
+  superseded_by_agreement_id uuid null,
   created_at timestamptz not null default now(),
   created_by uuid not null references public.profiles (id) on delete restrict,
   updated_at timestamptz not null default now(),
@@ -100,8 +101,28 @@ create table if not exists public.coach_compensation_agreements (
         and (hourly_rate_minor is null or hourly_rate_minor > 0)
         and (per_training_rate_minor is null or per_training_rate_minor > 0)
       )
+    ),
+  constraint coach_compensation_safe_amount_check
+    check (
+      (monthly_amount_minor is null or monthly_amount_minor <= 9007199254740991)
+      and (hourly_rate_minor is null or hourly_rate_minor <= 9007199254740991)
+      and (per_training_rate_minor is null or per_training_rate_minor <= 9007199254740991)
     )
 );
+
+alter table public.coach_compensation_agreements
+  add column if not exists superseded_by_agreement_id uuid null;
+
+alter table public.coach_compensation_agreements
+  drop constraint if exists coach_compensation_safe_amount_check;
+
+alter table public.coach_compensation_agreements
+  add constraint coach_compensation_safe_amount_check
+  check (
+    (monthly_amount_minor is null or monthly_amount_minor <= 9007199254740991)
+    and (hourly_rate_minor is null or hourly_rate_minor <= 9007199254740991)
+    and (per_training_rate_minor is null or per_training_rate_minor <= 9007199254740991)
+  );
 
 create index if not exists coach_compensation_agreements_club_coach_idx
   on public.coach_compensation_agreements (club_id, coach_id, effective_start desc);
@@ -139,8 +160,15 @@ create table if not exists public.coach_compensation_audit (
   after_values jsonb null,
   created_at timestamptz not null default now(),
   constraint coach_compensation_audit_action_check
-    check (action in ('created', 'closed', 'voided'))
+    check (action in ('created', 'closed', 'voided', 'reopened'))
 );
+
+alter table public.coach_compensation_audit
+  drop constraint if exists coach_compensation_audit_action_check;
+
+alter table public.coach_compensation_audit
+  add constraint coach_compensation_audit_action_check
+  check (action in ('created', 'closed', 'voided', 'reopened'));
 
 create index if not exists coach_compensation_audit_agreement_idx
   on public.coach_compensation_audit (agreement_id, created_at desc);
@@ -155,6 +183,8 @@ revoke all on table public.coach_compensation_agreements from public, anon, auth
 revoke all on table public.coach_compensation_audit from public, anon, authenticated;
 grant select on table public.coach_compensation_agreements to authenticated;
 grant select on table public.coach_compensation_audit to authenticated;
+grant select on table public.coach_compensation_agreements to service_role;
+grant select on table public.coach_compensation_audit to service_role;
 
 create or replace function private.coach_compensation_is_manager(p_club_id uuid)
 returns boolean
@@ -230,7 +260,8 @@ as $$
     'effective_start', p_row.effective_start,
     'effective_end', p_row.effective_end,
     'admin_note', p_row.admin_note,
-    'voided_at', p_row.voided_at
+    'voided_at', p_row.voided_at,
+    'superseded_by_agreement_id', p_row.superseded_by_agreement_id
   );
 $$;
 
@@ -392,6 +423,12 @@ begin
     return jsonb_build_object('ok', false, 'message', 'Combined compensation requires at least two components, each greater than zero.');
   end if;
 
+  if (p_monthly_amount_minor is not null and p_monthly_amount_minor > 9007199254740991)
+     or (p_hourly_rate_minor is not null and p_hourly_rate_minor > 9007199254740991)
+     or (p_per_training_rate_minor is not null and p_per_training_rate_minor > 9007199254740991) then
+    return jsonb_build_object('ok', false, 'message', 'Amount is outside the safe integer range.');
+  end if;
+
   v_today := private.coach_compensation_club_today(v_club);
 
   -- Close at most one open-ended agreement that starts before the new start.
@@ -469,6 +506,12 @@ begin
       raise exception 'The agreement overlaps an existing compensation period.';
   end;
 
+  if v_open.id is not null then
+    update public.coach_compensation_agreements
+    set superseded_by_agreement_id = v_created.id
+    where id = v_open.id;
+  end if;
+
   insert into public.coach_compensation_audit (
     club_id, agreement_id, coach_id, actor_id, action, before_values, after_values
   ) values (
@@ -517,6 +560,21 @@ begin
     return jsonb_build_object('ok', false, 'message', 'Compensation configuration is restricted to club managers.');
   end if;
 
+  select a.coach_id into v_row.coach_id
+  from public.coach_compensation_agreements as a
+  where a.id = p_agreement_id
+    and a.club_id = v_club;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'Agreement was not found.');
+  end if;
+
+  perform 1
+  from public.coaches as c
+  where c.id = v_row.coach_id
+    and c.club_id = v_club
+  for update;
+
   select * into v_row
   from public.coach_compensation_agreements as a
   where a.id = p_agreement_id
@@ -526,12 +584,6 @@ begin
   if not found or v_row.voided_at is not null then
     return jsonb_build_object('ok', false, 'message', 'Agreement was not found.');
   end if;
-
-  perform 1
-  from public.coaches as c
-  where c.id = v_row.coach_id
-    and c.club_id = v_club
-  for update;
 
   v_today := private.coach_compensation_club_today(v_club);
 
@@ -593,8 +645,10 @@ declare
   v_uid uuid := auth.uid();
   v_club uuid;
   v_row public.coach_compensation_agreements%rowtype;
+  v_previous public.coach_compensation_agreements%rowtype;
   v_today date;
   v_before jsonb;
+  v_previous_before jsonb;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'message', 'Authentication is required.');
@@ -608,6 +662,21 @@ begin
     return jsonb_build_object('ok', false, 'message', 'Compensation configuration is restricted to club managers.');
   end if;
 
+  select a.coach_id into v_row.coach_id
+  from public.coach_compensation_agreements as a
+  where a.id = p_agreement_id
+    and a.club_id = v_club;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'Agreement was not found.');
+  end if;
+
+  perform 1
+  from public.coaches as c
+  where c.id = v_row.coach_id
+    and c.club_id = v_club
+  for update;
+
   select * into v_row
   from public.coach_compensation_agreements as a
   where a.id = p_agreement_id
@@ -617,12 +686,6 @@ begin
   if not found or v_row.voided_at is not null then
     return jsonb_build_object('ok', false, 'message', 'Agreement was not found.');
   end if;
-
-  perform 1
-  from public.coaches as c
-  where c.id = v_row.coach_id
-    and c.club_id = v_club
-  for update;
 
   v_today := private.coach_compensation_club_today(v_club);
   if v_row.effective_start <= v_today then
@@ -650,6 +713,43 @@ begin
     v_before,
     private.coach_compensation_snapshot(v_row)
   );
+
+  select * into v_previous
+  from public.coach_compensation_agreements as a
+  where a.club_id = v_club
+    and a.coach_id = v_row.coach_id
+    and a.superseded_by_agreement_id = v_row.id
+    and a.voided_at is null
+  for update;
+
+  if found and v_previous.effective_end = v_row.effective_start - 1 then
+    v_previous_before := private.coach_compensation_snapshot(v_previous);
+
+    begin
+      update public.coach_compensation_agreements
+      set effective_end = null,
+          superseded_by_agreement_id = null,
+          updated_at = now(),
+          updated_by = v_uid
+      where id = v_previous.id
+      returning * into v_previous;
+    exception
+      when exclusion_violation then
+        raise exception 'Voiding this agreement would overlap another compensation period.';
+    end;
+
+    insert into public.coach_compensation_audit (
+      club_id, agreement_id, coach_id, actor_id, action, before_values, after_values
+    ) values (
+      v_club,
+      v_previous.id,
+      v_previous.coach_id,
+      v_uid,
+      'reopened',
+      v_previous_before,
+      private.coach_compensation_snapshot(v_previous)
+    );
+  end if;
 
   return jsonb_build_object('ok', true, 'agreement_id', v_row.id);
 end;

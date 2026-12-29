@@ -203,11 +203,33 @@ export function modelLabel(model: string) {
   return model;
 }
 
+export function nextScheduledAgreement<T extends { status: string; effectiveStart: string }>(
+  agreements: T[]
+) {
+  return (
+    agreements
+      .filter((agreement) => agreement.status === "scheduled")
+      .sort((left, right) => left.effectiveStart.localeCompare(right.effectiveStart))[0] ??
+    null
+  );
+}
+
+export function canEndAgreement(agreement: {
+  status: string;
+  effectiveEnd: string | null;
+} | null) {
+  return Boolean(agreement && agreement.status === "active" && agreement.effectiveEnd === null);
+}
+
 export function formatMinorAmount(minor: number | null, currency: string) {
-  if (minor === null) {
+  if (minor === null || !Number.isSafeInteger(minor)) {
     return "—";
   }
-  return `${minorToDecimalString(minor, currency)} ${currency}`;
+  try {
+    return `${minorToDecimalString(minor, currency)} ${currency}`;
+  } catch {
+    return "—";
+  }
 }
 
 export function formatAgreementRates(agreement: {

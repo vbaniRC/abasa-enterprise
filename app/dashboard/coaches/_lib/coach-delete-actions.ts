@@ -135,7 +135,11 @@ async function countCompensationAgreements(coachId: string, clubId: string) {
     .eq("coach_id", coachId)
     .eq("club_id", clubId);
 
-  if (error && /coach_compensation_agreements|schema cache|does not exist/i.test(error.message)) {
+  if (
+    error &&
+    /schema cache|does not exist/i.test(error.message) &&
+    !/permission|denied|not authorized/i.test(error.message)
+  ) {
     return 0;
   }
   if (error) {

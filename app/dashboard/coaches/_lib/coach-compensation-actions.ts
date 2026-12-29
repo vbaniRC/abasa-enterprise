@@ -7,6 +7,7 @@ import { getMembersAuthClient } from "@/app/dashboard/members/_lib/server";
 import {
   agreementStatus,
   coachCompensationStatus,
+  nextScheduledAgreement,
   parseCompensationAgreement,
   type CompensationAgreementStatus,
 } from "@/app/dashboard/coaches/_lib/coach-compensation";
@@ -71,6 +72,14 @@ function schemaMissing(message: string | undefined) {
   );
 }
 
+function safeMinor(value: unknown) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const minor = typeof value === "number" ? value : Number(value);
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
 function mapAgreement(
   row: Record<string, unknown>,
   today: string
@@ -90,19 +99,9 @@ function mapAgreement(
     coachId: row.coach_id,
     model: row.compensation_model,
     currency: row.currency,
-    monthlyAmountMinor:
-      row.monthly_amount_minor === null || row.monthly_amount_minor === undefined
-        ? null
-        : Number(row.monthly_amount_minor),
-    hourlyRateMinor:
-      row.hourly_rate_minor === null || row.hourly_rate_minor === undefined
-        ? null
-        : Number(row.hourly_rate_minor),
-    perTrainingRateMinor:
-      row.per_training_rate_minor === null ||
-      row.per_training_rate_minor === undefined
-        ? null
-        : Number(row.per_training_rate_minor),
+    monthlyAmountMinor: safeMinor(row.monthly_amount_minor),
+    hourlyRateMinor: safeMinor(row.hourly_rate_minor),
+    perTrainingRateMinor: safeMinor(row.per_training_rate_minor),
     effectiveStart: row.effective_start,
     effectiveEnd: typeof row.effective_end === "string" ? row.effective_end : null,
     adminNote: typeof row.admin_note === "string" ? row.admin_note : null,
@@ -278,8 +277,7 @@ export async function getCompensationOverview(pageInput?: string) {
     const agreements = agreementsByCoach.get(coachId) ?? [];
     const current =
       agreements.find((agreement) => agreement.status === "active") ?? null;
-    const scheduled =
-      agreements.find((agreement) => agreement.status === "scheduled") ?? null;
+    const scheduled = nextScheduledAgreement(agreements);
     return {
       coachId,
       coachName: `${coach.first_name ?? ""} ${coach.last_name ?? ""}`.trim(),

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 
 import {
   agreementStatus,
+  canEndAgreement,
   coachCompensationStatus,
   formatAgreementRates,
+  nextScheduledAgreement,
   parseCompensationAgreement,
 } from "@/app/dashboard/coaches/_lib/coach-compensation";
 import { parseDecimalToMinor } from "@/app/dashboard/payments/_lib/money";
@@ -211,6 +213,39 @@ pass("status is derived from inclusive dates and voiding", () => {
       "2026-12-29"
     ),
     "active"
+  );
+});
+
+pass("next scheduled agreement is the earliest future start", () => {
+  const next = nextScheduledAgreement([
+    { status: "scheduled", effectiveStart: "2027-02-01" },
+    { status: "active", effectiveStart: "2026-12-01" },
+    { status: "scheduled", effectiveStart: "2027-01-15" },
+  ]);
+  assert.equal(next?.effectiveStart, "2027-01-15");
+});
+
+pass("end action is offered only for an open active agreement", () => {
+  assert.equal(
+    canEndAgreement({ status: "active", effectiveEnd: null }),
+    true
+  );
+  assert.equal(
+    canEndAgreement({ status: "active", effectiveEnd: "2027-01-14" }),
+    false
+  );
+});
+
+pass("unsafe minor units do not crash rate display", () => {
+  assert.equal(
+    formatAgreementRates({
+      model: "hourly",
+      currency: "EUR",
+      monthlyAmountMinor: null,
+      hourlyRateMinor: Number.MAX_SAFE_INTEGER + 1,
+      perTrainingRateMinor: null,
+    }),
+    "— / hour"
   );
 });
 

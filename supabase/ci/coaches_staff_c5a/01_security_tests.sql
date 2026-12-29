@@ -187,6 +187,13 @@ begin
   end if;
 
   v_result := private.c5a_create(
+    v_owner, v_boris, 'hourly', 'EUR', null, 9007199254740992, null, v_today, null, null
+  );
+  if coalesce(v_result->>'ok', 'false') = 'true' then
+    raise exception 'Unsafe hourly rate was allowed';
+  end if;
+
+  v_result := private.c5a_create(
     v_owner, v_boris, 'hourly', 'EU', null, 2000, null, v_today, null, null
   );
   if coalesce(v_result->>'ok', 'false') = 'true' then
@@ -267,10 +274,20 @@ begin
     raise exception 'Current agreement selection is not unique';
   end if;
 
-  -- Void scheduled
+  -- Void scheduled and restore the agreement it superseded
   v_result := private.c5a_void(v_owner, v_id);
   if coalesce(v_result->>'ok', 'false') <> 'true' then
     raise exception 'Void scheduled failed: %', v_result;
+  end if;
+
+  select count(*) into v_count
+  from public.coach_compensation_agreements
+  where coach_id = v_ana
+    and voided_at is null
+    and effective_start <= v_today
+    and effective_end is null;
+  if v_count <> 1 then
+    raise exception 'Voiding the scheduled agreement did not restore current coverage';
   end if;
 
   -- Combined three components after void
