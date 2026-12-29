@@ -5,7 +5,7 @@ name: Communications E1 isolated tests
     branches:
       - main
     paths:
-      - "supabase/migrations/20261229240000_communications_e1_foundation_v1.sql"
+      - "supabase/migrations/20261229235900_communications_e1_foundation_v1.sql"
       - "supabase/ci/communications_e1/**"
       - "scripts/ci-communications-e1-isolated.sh"
       - "lib/communications/**"

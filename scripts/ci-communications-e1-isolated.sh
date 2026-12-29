@@ -41,7 +41,7 @@ psql_exec() {
 
 psql_exec -c "drop schema if exists public cascade; drop schema if exists private cascade; drop schema if exists auth cascade; create schema public; grant all on schema public to postgres; grant usage on schema public to public;"
 psql_exec -f supabase/ci/communications_e1/00_isolated_schema.sql
-psql_exec -f supabase/migrations/20261229240000_communications_e1_foundation_v1.sql
+psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e1/01_security_tests.sql
 

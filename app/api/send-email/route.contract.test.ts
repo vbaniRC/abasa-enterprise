@@ -36,7 +36,7 @@ pass("supported auth email flows stay on Supabase Auth", () => {
 pass("communications foundation stays manager scoped and non-sending", () => {
   const authz = source("app/dashboard/communications/_lib/authz.ts");
   const migration = source(
-    "supabase/migrations/20261229240000_communications_e1_foundation_v1.sql"
+    "supabase/migrations/20261229235900_communications_e1_foundation_v1.sql"
   );
   assert.match(authz, /requireClubManager/);
   assert.match(migration, /private.can_manage_club/);
