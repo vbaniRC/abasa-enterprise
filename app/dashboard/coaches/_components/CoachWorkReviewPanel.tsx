@@ -1,5 +1,7 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -19,7 +21,6 @@ import {
 import { coachWorkHoursMessages } from "@/app/dashboard/coaches/_lib/coach-work-hours-i18n";
 import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/date";
 
-const copy = coachWorkHoursMessages();
 
 function localHm(iso: string | null, timeZone: string) {
   if (!iso) {
@@ -100,6 +101,8 @@ export function CoachWorkReviewPanel({
 }: {
   workspace: CoachWorkWorkspace;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachWorkHoursMessages("en", staff.key);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState(false);

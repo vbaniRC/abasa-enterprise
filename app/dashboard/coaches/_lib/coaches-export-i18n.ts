@@ -5,6 +5,7 @@
  */
 
 import type { CoachesPrintColumnId } from "@/app/dashboard/coaches/_lib/coaches-print-columns";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const COACHES_EXPORT_LOCALES = ["en", "hr"] as const;
 
@@ -145,7 +146,20 @@ export function resolveCoachesExportLocale(
 }
 
 export function coachesExportMessages(
-  locale?: string | null
+  locale?: string | null,
+  terminology?: string | null
 ): CoachesExportMessages {
-  return CATALOG[resolveCoachesExportLocale(locale)];
+  const resolved = resolveCoachesExportLocale(locale);
+  const base = CATALOG[resolved];
+  const staff = resolveCoachTerminology(terminology, resolved);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    reportTitle: staff.directoryReportTitle,
+    documentTitleSuffix: staff.directoryDocumentSuffix,
+    allCoaches: staff.all,
+    totalCoaches: staff.totalCount,
+    emptyCoaches: staff.emptyExport,
+    backToCoaches: staff.back,
+  };
 }

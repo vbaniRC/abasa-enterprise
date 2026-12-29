@@ -56,9 +56,10 @@ function wrapText(text: string, font: PDFFont, size: number, width: number) {
 
 export async function buildCoachReportPdf(
   document: CoachReportDocument,
-  locale?: string | null
+  locale?: string | null,
+  terminology?: string | null
 ): Promise<Uint8Array> {
-  const copy = coachReportMessages(locale);
+  const copy = coachReportMessages(locale, terminology);
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const regular = await pdf.embedFont(fontBytes("DejaVuSans.ttf"), { subset: true });

@@ -8,10 +8,11 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
 import { availabilityStatusLabel } from "@/app/dashboard/coaches/_lib/coach-availability";
-
-const copy = coachAvailabilityMessages();
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 
 export async function CoachProfileAvailability({ coachId }: { coachId: string }) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachAvailabilityMessages("en", terminology);
   const detail = await getCoachAvailabilityDetail(coachId);
   const history = await listCoachAvailabilityHistory(coachId);
 

@@ -10,6 +10,7 @@ import {
   coachesExportMessages,
   type CoachesExportLocale,
 } from "@/app/dashboard/coaches/_lib/coaches-export-i18n";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 import {
   COACHES_PRINT_DEFAULT_COLUMNS,
   coachesPrintCell,
@@ -49,10 +50,11 @@ export function coachExportName(firstName: string, lastName: string): string {
 
 export function coachesPrintSearchLabel(
   search: string | null | undefined,
-  locale?: CoachesExportLocale | string | null
+  locale?: CoachesExportLocale | string | null,
+  terminology?: string | null
 ): string {
   const trimmed = search?.trim() ?? "";
-  return trimmed || coachesExportMessages(locale).allCoaches;
+  return trimmed || coachesExportMessages(locale, terminology).allCoaches;
 }
 
 export function sanitizeCoachesExportCell(value: string): string {
@@ -81,13 +83,15 @@ function excelCellValue(
 export async function buildCoachesExportWorkbook(
   rows: CoachesPrintRow[],
   columns: readonly CoachesPrintColumnId[] = COACHES_PRINT_DEFAULT_COLUMNS,
-  locale?: CoachesExportLocale | string | null
+  locale?: CoachesExportLocale | string | null,
+  terminology?: string | null
 ): Promise<Uint8Array> {
   const selected =
     columns.length > 0 ? [...columns] : [...COACHES_PRINT_DEFAULT_COLUMNS];
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "ABASA";
-  const sheet = workbook.addWorksheet("Coaches");
+  const staff = resolveCoachTerminology(terminology, locale === "hr" ? "hr" : "en");
+  const sheet = workbook.addWorksheet(staff.key === "coach" ? "Coaches" : staff.plural);
   sheet.columns = selected.map((column) => ({
     header: coachesPrintColumnLabel(column, locale),
     key: column,
@@ -201,15 +205,16 @@ export function buildCoachesPrintHtml(input: {
   rows: CoachesPrintRow[];
   columns?: readonly CoachesPrintColumnId[];
   locale?: CoachesExportLocale | string | null;
+  terminology?: string | null;
 }): string {
-  const messages = coachesExportMessages(input.locale);
+  const messages = coachesExportMessages(input.locale, input.terminology);
   const columns =
     input.columns && input.columns.length > 0
       ? input.columns
       : [...COACHES_PRINT_DEFAULT_COLUMNS];
   const clubName = escapeCoachesExportHtml(input.clubName || "Club");
   const searchLabel = escapeCoachesExportHtml(
-    coachesPrintSearchLabel(input.search, messages.locale)
+    coachesPrintSearchLabel(input.search, messages.locale, input.terminology)
   );
   const exportedOn = escapeCoachesExportHtml(
     coachesPrintDateLabel(input.exportedOn) || input.exportedOn

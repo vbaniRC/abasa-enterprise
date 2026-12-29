@@ -1,5 +1,7 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -18,7 +20,6 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-compensation-approval-actions";
 import { coachCompensationApprovalMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-approval-i18n";
 
-const copy = coachCompensationApprovalMessages();
 
 function amountLabel(minor: number | null, currency: string) {
   if (minor === null) return "—";
@@ -30,6 +31,8 @@ export function CoachMonthlyCompensationApprovalDetail({
 }: {
   workspace: CompensationApprovalDetailWorkspace;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationApprovalMessages("en", staff.key);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);

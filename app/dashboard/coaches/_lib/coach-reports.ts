@@ -316,8 +316,9 @@ export function buildWorkHoursReport(input: {
   records: MonthlyWorkSourceRecord[];
   filters: MonthlyWorkFilters;
   locale?: string | null;
+  terminology?: string | null;
 }): CoachReportDocument {
-  const copy = coachReportMessages(input.locale);
+  const copy = coachReportMessages(input.locale, input.terminology);
   const { overview, details } = collectAllWorkDetails(
     input.records,
     input.clubId,
@@ -430,8 +431,9 @@ export function buildCompensationPreviewReport(input: {
   previews: CoachCompensationPreview[];
   summary: CompensationPreviewSummary;
   locale?: string | null;
+  terminology?: string | null;
 }): CoachReportDocument {
-  const copy = coachReportMessages(input.locale);
+  const copy = coachReportMessages(input.locale, input.terminology);
   const period = periodLabel(input.year, input.month);
   const incomplete = input.previews.some((preview) =>
     preview.status === "no_agreement" ||
@@ -588,8 +590,9 @@ export function buildApprovedCompensationReport(input: {
   records: ApprovedCompensationSource[];
   statusFilter?: "all" | CompensationRecordStatus;
   locale?: string | null;
+  terminology?: string | null;
 }): CoachReportDocument {
-  const copy = coachReportMessages(input.locale);
+  const copy = coachReportMessages(input.locale, input.terminology);
   const period = periodLabel(input.year, input.month);
   const statusFilter = input.statusFilter ?? "all";
   const visible = statusFilter === "all"
@@ -706,8 +709,9 @@ export function buildCompensationHistoryReport(input: {
   audit: CompensationAuditSource[];
   statusFilter?: "all" | CompensationRecordStatus;
   locale?: string | null;
+  terminology?: string | null;
 }): CoachReportDocument {
-  const copy = coachReportMessages(input.locale);
+  const copy = coachReportMessages(input.locale, input.terminology);
   const period = periodLabel(input.year, input.month);
   const statusFilter = input.statusFilter ?? "all";
   const byId = new Map(input.records.map((record) => [record.id, record]));

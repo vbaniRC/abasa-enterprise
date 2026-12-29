@@ -26,6 +26,7 @@ import {
   parseCoachesExportColumns,
   type CoachesPrintRow,
 } from "@/app/dashboard/coaches/_lib/coaches-print-columns";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 import {
   COACH_DUPLICATE_EMAIL_MESSAGE,
   coachEmailTaken,
@@ -962,7 +963,8 @@ export async function exportCoachesWorkbook(
     throw new Error("Select at least one column.");
   }
   const payload = await listCoachesForExport(rawFilters);
-  const bytes = await buildCoachesExportWorkbook(payload.rows, selected);
+  const terminology = await loadClubCoachTerminology();
+  const bytes = await buildCoachesExportWorkbook(payload.rows, selected, "en", terminology);
   return {
     filename: coachesExportFilename(payload.exportedOn),
     base64: Buffer.from(bytes).toString("base64"),

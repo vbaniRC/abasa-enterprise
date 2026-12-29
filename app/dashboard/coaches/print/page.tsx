@@ -14,6 +14,8 @@ import {
   parseCoachesPrintColumns,
 } from "@/app/dashboard/coaches/_lib/coaches-print-columns";
 import { PrintCoachesButton } from "@/app/dashboard/coaches/print/PrintCoachesButton";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -29,7 +31,9 @@ function paramValue(value: string | string[] | undefined) {
 export default async function CoachesPrintPage({ searchParams }: PageProps) {
   await requireClubManager();
 
-  const messages = coachesExportMessages();
+  const terminology = await loadClubCoachTerminology();
+  const staff = resolveCoachTerminology(terminology, "en");
+  const messages = coachesExportMessages("en", terminology);
   const columns = parseCoachesPrintColumns(paramValue(searchParams?.columns));
   let payload: Awaited<ReturnType<typeof listCoachesForExport>>;
 
@@ -43,7 +47,7 @@ export default async function CoachesPrintPage({ searchParams }: PageProps) {
   } catch {
     return (
       <main className="mx-auto max-w-5xl bg-white px-6 py-8 text-neutral-900">
-        <p>Coaches could not be exported.</p>
+        <p>{staff.couldNotLoad}</p>
         <Link href="/dashboard/coaches" className="text-sm font-semibold text-neutral-700">
           {messages.backToCoaches}
         </Link>
@@ -79,7 +83,7 @@ export default async function CoachesPrintPage({ searchParams }: PageProps) {
         </div>
         <div>
           <dt>{messages.search}</dt>
-          <dd>{coachesPrintSearchLabel(payload.search)}</dd>
+          <dd>{coachesPrintSearchLabel(payload.search, "en", terminology)}</dd>
         </div>
         <div>
           <dt>{messages.reportDate}</dt>

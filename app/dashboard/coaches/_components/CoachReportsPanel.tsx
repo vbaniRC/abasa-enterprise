@@ -1,5 +1,7 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import { useMemo, useState } from "react";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
@@ -33,7 +35,8 @@ export function CoachReportsPanel(props: {
   initialStatus?: string;
   initialCompensationStatus?: string;
 }) {
-  const copy = coachReportMessages();
+  const staff = useCoachTerminology();
+  const copy = coachReportMessages("en", staff.key);
   const [report, setReport] = useState<CoachReportKind>(
     COACH_REPORT_KINDS.includes(props.initialReport as CoachReportKind)
       ? (props.initialReport as CoachReportKind)

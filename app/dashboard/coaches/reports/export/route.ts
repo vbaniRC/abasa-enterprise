@@ -9,6 +9,7 @@ import { buildCoachReportDocument } from "@/app/dashboard/coaches/_lib/coach-rep
 import { coachReportFilename } from "@/app/dashboard/coaches/_lib/coach-reports";
 import { buildCoachReportPdf } from "@/app/dashboard/coaches/_lib/coach-reports-pdf";
 import { buildCoachReportWorkbook } from "@/app/dashboard/coaches/_lib/coach-reports-excel";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -64,10 +65,11 @@ export async function GET(request: Request) {
   }
 
   const filename = coachReportFilename(built.document, format);
+  const terminology = await loadClubCoachTerminology();
   const bytes =
     format === "xlsx"
-      ? await buildCoachReportWorkbook(built.document)
-      : await buildCoachReportPdf(built.document);
+      ? await buildCoachReportWorkbook(built.document, undefined, terminology)
+      : await buildCoachReportPdf(built.document, undefined, terminology);
 
   return new NextResponse(Buffer.from(bytes), {
     headers: {

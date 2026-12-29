@@ -83,6 +83,9 @@ export default async function SettingsPage({ searchParams }: PageProps) {
           <Link href="/dashboard/club/roles" className={ui.btnSecondary}>
             Manage roles
           </Link>
+          <Link href="/dashboard/settings/terminology" className={ui.btnSecondary}>
+            Organization Terminology
+          </Link>
         </div>
       </ClubCard>
     </ClubShell>

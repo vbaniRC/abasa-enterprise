@@ -3,6 +3,8 @@
  * Dashboard currently renders English. Croatian copy follows the coaches catalog.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachWorkHoursMonthlyMessages = {
   title: string;
   description: string;
@@ -118,7 +120,22 @@ const HR: CoachWorkHoursMonthlyMessages = {
 };
 
 export function coachWorkHoursMonthlyMessages(
-  locale: "en" | "hr" = "en"
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
 ): CoachWorkHoursMonthlyMessages {
-  return locale === "hr" ? HR : EN;
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.monthlyWorkHoursTitle,
+    coach: staff.singular,
+    allCoaches: staff.all,
+    coachesRepresented: staff.countLabel,
+    coachOverview: staff.overview,
+    description:
+      locale === "hr"
+        ? `Administrativni mjesečni pregled evidentiranih radnih sati ${staff.genitivePlural}. Odobreni, predani i odbijeni sati ostaju odvojeni.`
+        : `Administrative monthly overview of recorded ${staff.singularLower} work hours. Approved, submitted, and rejected hours stay separate.`,
+  };
 }

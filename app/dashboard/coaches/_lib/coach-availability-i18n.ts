@@ -1,3 +1,5 @@
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachAvailabilityMessages = {
   title: string;
   description: string;
@@ -133,6 +135,20 @@ const HR: CoachAvailabilityMessages = {
   next: "Sljedeća",
 };
 
-export function coachAvailabilityMessages(locale: "en" | "hr" = "en") {
-  return locale === "hr" ? HR : EN;
+export function coachAvailabilityMessages(
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
+) {
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.availabilityTitle,
+    coach: staff.singular,
+    empty:
+      locale === "hr"
+        ? `Nema ${staff.genitivePlural} za ove filtre.`
+        : `No ${staff.pluralLower} match these filters.`,
+  };
 }

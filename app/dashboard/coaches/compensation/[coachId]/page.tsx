@@ -2,22 +2,25 @@ import { ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { CoachCompensationDetail } from "@/app/dashboard/coaches/_components/CoachCompensationDetail";
 import { getCoachCompensationDetail } from "@/app/dashboard/coaches/_lib/coach-compensation-actions";
 import { coachCompensationMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachCompensationMessages();
 
 export default async function CoachCompensationPage({
   params,
 }: {
   params: { coachId: string };
 }) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachCompensationMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const detail = await getCoachCompensationDetail(params.coachId);
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.configuration}
       description={copy.description}
       backHref="/dashboard/coaches/compensation"

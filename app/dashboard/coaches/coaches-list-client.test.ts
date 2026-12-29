@@ -52,13 +52,13 @@ pass("directory select omits payroll columns", () => {
   assert.match(list, /Programs/);
   assert.match(list, /groupsLabel/);
   assert.match(listPage, /Reset filters|CoachesDirectoryFilters/);
-  assert.match(listPage, /No matching coaches/);
+  assert.match(listPage, /No matching coaches|staff\.noMatch/);
 });
 
 pass("query errors are not shown as an empty directory", () => {
   assert.match(actions, /Could not load coaches/);
   assert.match(listPage, /isFailure\(directory\)/);
-  assert.match(listPage, /No coaches in this club/);
+  assert.match(listPage, /No coaches in this club|staff\.emptyDirectory/);
 });
 
 pass("directory reads page past the PostgREST row cap", () => {

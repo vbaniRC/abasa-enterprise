@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import {
   coachesDirectoryHref,
   type CoachDirectoryFilters,
@@ -13,7 +14,7 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-directory";
 
 const STATUS_OPTIONS: Array<{ label: string; value: CoachStatusFilter }> = [
-  { label: "All coaches", value: "all" },
+  { label: "all", value: "all" },
   { label: "Active", value: "active" },
   { label: "Inactive", value: "inactive" },
 ];
@@ -27,6 +28,7 @@ export function CoachesDirectoryFilters({
   programs: CoachFilterOption[];
   groups: CoachGroupFilterOption[];
 }) {
+  const staff = useCoachTerminology();
   const router = useRouter();
   const [search, setSearch] = useState(filters.search);
   const [seenSearch, setSeenSearch] = useState(filters.search);
@@ -58,7 +60,7 @@ export function CoachesDirectoryFilters({
       >
         <div>
           <label className={ui.label} htmlFor="coach-directory-search">
-            Search by name
+            {staff.search}
           </label>
           <input
             id="coach-directory-search"
@@ -94,7 +96,7 @@ export function CoachesDirectoryFilters({
                   : "border-panel text-content-muted hover:border-panel-strong hover:text-heading"
               }`}
             >
-              {status.label}
+              {status.value === "all" ? staff.all : status.label}
             </button>
           );
         })}

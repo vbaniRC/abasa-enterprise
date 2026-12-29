@@ -6,6 +6,8 @@ import {
   type CoachLicenseRow,
 } from "@/app/dashboard/coaches/_lib/coach-licenses-actions";
 import { licenseStatusLabel } from "@/app/dashboard/coaches/_lib/coach-licenses";
+import { coachLicenseMessages } from "@/app/dashboard/coaches/_lib/coach-licenses-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 
 async function listAllCoachLicenses(coachId: string, archived: "current" | "archived") {
   const first = await listCoachLicenses({ coachId, archived, page: "1", pageSize: 100 });
@@ -26,12 +28,14 @@ async function listAllCoachLicenses(coachId: string, archived: "current" | "arch
 }
 
 export async function CoachProfileLicenses({ coachId }: { coachId: string }) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachLicenseMessages("en", terminology);
   const current = await listAllCoachLicenses(coachId, "current");
   const history = await listAllCoachLicenses(coachId, "archived");
 
   if (!current.available) {
     return (
-      <ModuleCard title="Licenses">
+      <ModuleCard title={copy.title}>
         <p className="text-sm text-content-muted">{current.message}</p>
       </ModuleCard>
     );
@@ -49,7 +53,7 @@ export async function CoachProfileLicenses({ coachId }: { coachId: string }) {
   );
 
   return (
-    <ModuleCard title="Licenses">
+    <ModuleCard title={copy.title}>
       <p className="mb-3 text-sm">
         <Link href={`/dashboard/coaches/licenses?coach=${coachId}`} className={ui.link}>
           Open license overview

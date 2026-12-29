@@ -2,11 +2,11 @@ import { ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { CoachMonthlyCompensationApprovalDetail } from "@/app/dashboard/coaches/_components/CoachMonthlyCompensationApprovalDetail";
 import { getCompensationApprovalDetail } from "@/app/dashboard/coaches/_lib/coach-compensation-approval-actions";
 import { coachCompensationApprovalMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-approval-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachCompensationApprovalMessages();
 
 type PageProps = {
   params: { recordId: string };
@@ -21,6 +21,9 @@ export default async function MonthlyCompensationApprovalDetailPage({
   params,
   searchParams,
 }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachCompensationApprovalMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const workspace = await getCompensationApprovalDetail(params.recordId, {
     year: paramValue(searchParams?.year),
     month: paramValue(searchParams?.month),
@@ -31,7 +34,7 @@ export default async function MonthlyCompensationApprovalDetailPage({
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref="/dashboard/coaches/compensation/approval"

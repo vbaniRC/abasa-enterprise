@@ -1247,6 +1247,14 @@ export type Database = {
         Args: { p_confirmation: string; p_fingerprint: string }
         Returns: Json
       }
+      get_club_coach_terminology: {
+        Args: { [_ in never]?: never }
+        Returns: string
+      }
+      save_club_coach_terminology: {
+        Args: { p_terminology: string }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

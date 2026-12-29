@@ -6,11 +6,11 @@ import {
   parseCompensationPreviewFilters,
 } from "@/app/dashboard/coaches/_lib/coach-compensation-preview";
 import { coachCompensationPreviewMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachCompensationPreviewMessages();
 
 type PageProps = {
   params: { coachId: string };
@@ -25,6 +25,9 @@ export default async function MonthlyCompensationPreviewDetailPage({
   params,
   searchParams,
 }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachCompensationPreviewMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const overviewFilters = {
     year: paramValue(searchParams?.year),
     month: paramValue(searchParams?.month),
@@ -44,7 +47,7 @@ export default async function MonthlyCompensationPreviewDetailPage({
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref={compensationPreviewHref(parsedOverviewFilters)}

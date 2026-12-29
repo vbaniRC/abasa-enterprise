@@ -4,6 +4,8 @@
  * existing en/hr localization pattern used by coaches export.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export const COACH_WORK_HOURS_LOCALES = ["en", "hr"] as const;
 export type CoachWorkHoursLocale = (typeof COACH_WORK_HOURS_LOCALES)[number];
 export const COACH_WORK_HOURS_DEFAULT_LOCALE: CoachWorkHoursLocale = "en";
@@ -147,7 +149,19 @@ const HR: CoachWorkHoursMessages = {
 };
 
 export function coachWorkHoursMessages(
-  locale: CoachWorkHoursLocale = COACH_WORK_HOURS_DEFAULT_LOCALE
+  locale: CoachWorkHoursLocale = COACH_WORK_HOURS_DEFAULT_LOCALE,
+  terminology?: string | null
 ): CoachWorkHoursMessages {
-  return locale === "hr" ? HR : EN;
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    coach: staff.singular,
+    reviewTitle: staff.reviewTitle,
+    reviewDescription:
+      locale === "hr"
+        ? `Pregledajte automatski evidentirani rad ${staff.genitivePlural} iz evidencije dolazaka. Izmjerena vremena ostaju u povijesti kada ih voditelj ispravi.`
+        : `Review automatically recorded ${staff.singularLower} work from Attendance. Measured times stay in the audit history when a manager corrects them.`,
+  };
 }

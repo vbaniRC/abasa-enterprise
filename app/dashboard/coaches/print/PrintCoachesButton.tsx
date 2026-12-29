@@ -1,9 +1,11 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { coachesExportMessages } from "@/app/dashboard/coaches/_lib/coaches-export-i18n";
 
 export function PrintCoachesButton() {
-  const messages = coachesExportMessages();
+  const staff = useCoachTerminology();
+  const messages = coachesExportMessages("en", staff.key);
 
   return (
     <button

@@ -6,12 +6,12 @@ import { CoachLicenseOverview } from "@/app/dashboard/coaches/_components/CoachL
 import { listCoachDirectory } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { listCoachLicenses } from "@/app/dashboard/coaches/_lib/coach-licenses-actions";
 import { coachLicenseMessages } from "@/app/dashboard/coaches/_lib/coach-licenses-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachLicenseMessages();
 
 type PageProps = {
   searchParams?: Record<string, string | string[] | undefined>;
@@ -22,6 +22,9 @@ function paramValue(value: string | string[] | undefined) {
 }
 
 export default async function CoachLicensesPage({ searchParams }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachLicenseMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const filters = {
     coachId: paramValue(searchParams?.coach),
     status: paramValue(searchParams?.status) || "all",
@@ -47,11 +50,11 @@ export default async function CoachLicensesPage({ searchParams }: PageProps) {
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref="/dashboard/coaches"
-      backLabel="Back to coaches"
+      backLabel={staff.back}
       action={
         <Link href="#add-license" className={ui.btnPrimary}>
           {copy.add}

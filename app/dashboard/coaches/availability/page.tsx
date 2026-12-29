@@ -2,14 +2,14 @@ import { ModuleCard, ModuleShell } from "@/app/dashboard/_components/ModuleShell
 import { CoachAvailabilityOverview } from "@/app/dashboard/coaches/_components/CoachAvailabilityOverview";
 import { listCoachAvailabilityOverview } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 import { COACH_AVAILABILITY_PAGE_SIZE } from "@/app/dashboard/coaches/_lib/coach-availability";
 import { listCoachDirectory } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachAvailabilityMessages();
 
 type PageProps = {
   searchParams?: Record<string, string | string[] | undefined>;
@@ -20,6 +20,9 @@ function paramValue(value: string | string[] | undefined) {
 }
 
 export default async function CoachAvailabilityPage({ searchParams }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachAvailabilityMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const filters = {
     coachId: paramValue(searchParams?.coach),
     date: paramValue(searchParams?.date),
@@ -42,11 +45,11 @@ export default async function CoachAvailabilityPage({ searchParams }: PageProps)
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref="/dashboard/coaches"
-      backLabel="Back to coaches"
+      backLabel={staff.back}
     >
       {!overview.ok ? (
         <ModuleCard title={copy.title}>
