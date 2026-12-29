@@ -12,8 +12,24 @@ export default async function NewDraftPage() {
   const copy = communicationsMessages("en");
 
   if (!branding.ok) {
+    if ("code" in branding && branding.code === "no_club") {
+      return (
+        <ModuleShell
+          eyebrow={copy.eyebrow}
+          title={copy.draftsTitle}
+          description={copy.noClub}
+        >
+          <></>
+        </ModuleShell>
+      );
+    }
+
     return (
-      <ModuleShell eyebrow={copy.eyebrow} title={copy.draftsTitle} description={copy.noClub}>
+      <ModuleShell
+        eyebrow={copy.eyebrow}
+        title={copy.draftsTitle}
+        description={copy.description}
+      >
         <ModuleAlert tone="danger">{copy.errorLoad}</ModuleAlert>
       </ModuleShell>
     );

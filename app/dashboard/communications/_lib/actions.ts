@@ -10,7 +10,10 @@ import {
 } from "@/app/dashboard/communications/_lib/validation";
 import { sanitizeCommunicationHtml } from "@/app/dashboard/communications/_lib/sanitize";
 import { renderPreviewPlaceholders } from "@/app/dashboard/communications/_lib/placeholders";
-import { getMembersAuthClient } from "@/app/dashboard/members/_lib/server";
+import {
+  getMembersAdminClient,
+  getMembersAuthClient,
+} from "@/app/dashboard/members/_lib/server";
 
 const EMAILING_PATH = "/dashboard/communications/emailing";
 
@@ -143,8 +146,9 @@ export async function loadCommunicationBranding(): Promise<
     return { ok: false, code: "no_club" };
   }
 
-  const client = authClient();
-  const clubQuery = await client
+  // public.club has no authenticated SELECT policy. Read the session club only,
+  // after the manager gate, with the server-only service-role client.
+  const clubQuery = await getMembersAdminClient()
     .from("club")
     .select("name, logo_url, sluzbeni_email")
     .eq("id", access.clubId)
@@ -154,6 +158,7 @@ export async function loadCommunicationBranding(): Promise<
     return { ok: false, code: "load_failed" };
   }
 
+  const client = authClient();
   const settings = await client.rpc("get_communication_sender_settings");
   const settingsData =
     !settings.error && settings.data && typeof settings.data === "object"
