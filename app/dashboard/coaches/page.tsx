@@ -72,6 +72,9 @@ export default async function CoachesPage({ searchParams }: PageProps) {
             <Link href="/dashboard/coaches/reports" className={ui.link}>
               Reports
             </Link>
+            <Link href="/dashboard/coaches/licenses" className={ui.link}>
+              Licenses
+            </Link>
           </p>
           <CoachesDirectoryFilters
             filters={directory.filters}
