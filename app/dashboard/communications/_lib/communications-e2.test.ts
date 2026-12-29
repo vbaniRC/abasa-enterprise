@@ -20,7 +20,10 @@ import {
   editorFingerprint,
   validateCommunicationContent,
 } from "@/app/dashboard/communications/_lib/validation";
-import { navKeysForAccess } from "@/app/dashboard/_lib/authz-shared";
+import {
+  isClubManagerProfile,
+  navKeysForAccess,
+} from "@/app/dashboard/_lib/authz-shared";
 
 function source(path: string) {
   return readFileSync(resolve(path), "utf8");
@@ -183,7 +186,7 @@ pass("E2 UI stays manager gated, localized, and non-sending", () => {
   assert.match(actions, /requireCommunicationsManager/);
   assert.match(actions, /getMembersAuthClient/);
   assert.match(actions, /sanitizeCommunicationHtml/);
-  assert.doesNotMatch(actions, /getMembersAdminClient/);
+  assert.match(actions, /getMembersAdminClient/);
   assert.doesNotMatch(actions, /p_club_id/);
   assert.doesNotMatch(actions, /resend-adapter/);
   assert.doesNotMatch(actions, /api\.resend\.com/);
@@ -210,4 +213,91 @@ pass("E2 UI stays manager gated, localized, and non-sending", () => {
   assert.match(migration, /private.can_manage_club|require_communication_manager/);
   assert.doesNotMatch(migration, /communication_recipients/);
   assert.doesNotMatch(migration, /record_communication_delivery_event/);
+});
+
+pass("OWNER, ADMINISTRATOR, and OWNER + COACH stay authorized; coach and member do not", () => {
+  assert.equal(isClubManagerProfile({ role: "owner", is_owner: true }), true);
+  assert.equal(isClubManagerProfile({ role: "admin", is_owner: false }), true);
+  assert.equal(isClubManagerProfile({ role: "coach", is_owner: true }), true);
+  assert.equal(isClubManagerProfile({ role: "coach", is_owner: false }), false);
+  assert.equal(isClubManagerProfile({ role: "member", is_owner: false }), false);
+  assert.equal(
+    navKeysForAccess({
+      canManageClub: true,
+      role: "coach",
+      coachAccess: true,
+    }).includes("communications"),
+    true
+  );
+  assert.equal(
+    navKeysForAccess({ canManageClub: false, role: "coach" }).includes("communications"),
+    false
+  );
+  assert.equal(
+    navKeysForAccess({ canManageClub: false, role: "member" }).includes("communications"),
+    false
+  );
+});
+
+pass("branding loader uses the session club through the service-role client", () => {
+  const actions = source("app/dashboard/communications/_lib/actions.ts");
+  const loader = actions.slice(
+    actions.indexOf("export async function loadCommunicationBranding"),
+    actions.indexOf("export async function listCommunicationTemplates")
+  );
+
+  assert.match(loader, /requireCommunicationsManager\(\)/);
+  assert.ok(
+    loader.indexOf("requireCommunicationsManager()") <
+      loader.indexOf("getMembersAdminClient()")
+  );
+  assert.match(loader, /if \(!access\.clubId\)/);
+  assert.match(loader, /code: "no_club"/);
+  assert.match(loader, /getMembersAdminClient\(\)/);
+  assert.match(loader, /\.from\("club"\)/);
+  assert.match(loader, /\.eq\("id", access\.clubId\)/);
+  assert.match(loader, /code: "load_failed"/);
+  assert.match(loader, /authClient\(\)\.rpc\("get_communication_sender_settings"\)|client\.rpc\("get_communication_sender_settings"\)/);
+  assert.doesNotMatch(loader, /authClient\(\)[\s\S]*\.from\("club"\)/);
+  assert.doesNotMatch(loader, /p_club_id|clubId:/);
+  assert.doesNotMatch(actions, /loadCommunicationBranding\([^)]+/);
+});
+
+pass("create pages show one branding error and edit routes keep the shared loader", () => {
+  const templateNew = source("app/dashboard/communications/emailing/templates/new/page.tsx");
+  const draftNew = source("app/dashboard/communications/emailing/drafts/new/page.tsx");
+  const templateEdit = source("app/dashboard/communications/emailing/templates/[id]/page.tsx");
+  const draftEdit = source("app/dashboard/communications/emailing/drafts/[id]/page.tsx");
+  const templatePreview = source(
+    "app/dashboard/communications/emailing/templates/[id]/preview/page.tsx"
+  );
+  const draftPreview = source(
+    "app/dashboard/communications/emailing/drafts/[id]/preview/page.tsx"
+  );
+  const listPage = source("app/dashboard/communications/emailing/page.tsx");
+
+  for (const page of [templateNew, draftNew]) {
+    assert.match(page, /loadCommunicationBranding\(\)/);
+    assert.match(page, /branding\.code === "no_club"/);
+    const noClubBranch = page.slice(
+      page.indexOf("branding.code === \"no_club\""),
+      page.indexOf("copy.errorLoad")
+    );
+    assert.match(noClubBranch, /copy\.noClub/);
+    assert.doesNotMatch(noClubBranch, /copy\.errorLoad/);
+    assert.match(page, /copy\.errorLoad/);
+    assert.doesNotMatch(
+      page.slice(page.indexOf("copy.errorLoad") - 180, page.indexOf("copy.errorLoad") + 40),
+      /copy\.noClub/
+    );
+  }
+
+  for (const page of [templateEdit, draftEdit, templatePreview, draftPreview]) {
+    assert.match(page, /loadCommunicationBranding\(\)/);
+    assert.match(page, /requireCommunicationsManager\(\)/);
+  }
+
+  assert.match(listPage, /listCommunicationTemplates\(\)/);
+  assert.match(listPage, /listCommunicationDrafts\(\)/);
+  assert.doesNotMatch(listPage, /loadCommunicationBranding/);
 });
