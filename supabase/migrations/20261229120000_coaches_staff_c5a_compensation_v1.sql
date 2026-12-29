@@ -646,6 +646,7 @@ declare
   v_club uuid;
   v_row public.coach_compensation_agreements%rowtype;
   v_previous public.coach_compensation_agreements%rowtype;
+  v_next public.coach_compensation_agreements%rowtype;
   v_today date;
   v_before jsonb;
   v_previous_before jsonb;
@@ -725,14 +726,35 @@ begin
   if found and v_previous.effective_end = v_row.effective_start - 1 then
     v_previous_before := private.coach_compensation_snapshot(v_previous);
 
+    select * into v_next
+    from public.coach_compensation_agreements as a
+    where a.club_id = v_club
+      and a.coach_id = v_row.coach_id
+      and a.voided_at is null
+      and a.id <> v_row.id
+      and a.effective_start > v_row.effective_start
+    order by a.effective_start asc, a.id asc
+    limit 1
+    for update;
+
     begin
-      update public.coach_compensation_agreements
-      set effective_end = null,
-          superseded_by_agreement_id = null,
-          updated_at = now(),
-          updated_by = v_uid
-      where id = v_previous.id
-      returning * into v_previous;
+      if v_next.id is not null then
+        update public.coach_compensation_agreements
+        set effective_end = v_next.effective_start - 1,
+            superseded_by_agreement_id = v_next.id,
+            updated_at = now(),
+            updated_by = v_uid
+        where id = v_previous.id
+        returning * into v_previous;
+      else
+        update public.coach_compensation_agreements
+        set effective_end = null,
+            superseded_by_agreement_id = null,
+            updated_at = now(),
+            updated_by = v_uid
+        where id = v_previous.id
+        returning * into v_previous;
+      end if;
     exception
       when exclusion_violation then
         raise exception 'Voiding this agreement would overlap another compensation period.';

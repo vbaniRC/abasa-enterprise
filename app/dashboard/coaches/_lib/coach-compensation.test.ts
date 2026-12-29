@@ -7,6 +7,7 @@ import {
   formatAgreementRates,
   nextScheduledAgreement,
   parseCompensationAgreement,
+  scheduledAgreements,
 } from "@/app/dashboard/coaches/_lib/coach-compensation";
 import { parseDecimalToMinor } from "@/app/dashboard/payments/_lib/money";
 
@@ -223,6 +224,13 @@ pass("next scheduled agreement is the earliest future start", () => {
     { status: "scheduled", effectiveStart: "2027-01-15" },
   ]);
   assert.equal(next?.effectiveStart, "2027-01-15");
+  assert.deepEqual(
+    scheduledAgreements([
+      { status: "scheduled", effectiveStart: "2027-02-01" },
+      { status: "scheduled", effectiveStart: "2027-01-15" },
+    ]).map((agreement) => agreement.effectiveStart),
+    ["2027-01-15", "2027-02-01"]
+  );
 });
 
 pass("end action is offered only for an open active agreement", () => {

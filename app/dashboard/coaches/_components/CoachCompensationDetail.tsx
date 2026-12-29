@@ -5,7 +5,7 @@ import {
   canEndAgreement,
   formatAgreementRates,
   modelLabel,
-  nextScheduledAgreement,
+  scheduledAgreements,
 } from "@/app/dashboard/coaches/_lib/coach-compensation";
 import type {
   CompensationAgreementView,
@@ -55,7 +55,7 @@ export function CoachCompensationDetail({
   }
 
   const current = agreements?.find((agreement) => agreement.status === "active") ?? null;
-  const scheduled = nextScheduledAgreement(agreements ?? []);
+  const scheduled = scheduledAgreements(agreements ?? []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -69,12 +69,12 @@ export function CoachCompensationDetail({
         ) : (
           <p className="text-sm text-content-muted">{copy.notConfiguredHint}</p>
         )}
-        {scheduled ? (
-          <p className="mt-2 text-sm text-content">
-            {statusLabel(scheduled.status)} · {modelLabel(scheduled.model)} ·{" "}
-            {formatAgreementRates(scheduled)} · {periodLabel(scheduled)}
+        {scheduled.map((agreement) => (
+          <p key={agreement.id} className="mt-2 text-sm text-content">
+            {statusLabel(agreement.status)} · {modelLabel(agreement.model)} ·{" "}
+            {formatAgreementRates(agreement)} · {periodLabel(agreement)}
           </p>
-        ) : null}
+        ))}
       </ModuleCard>
 
       <ModuleCard title={copy.configuration}>
@@ -83,7 +83,10 @@ export function CoachCompensationDetail({
           today={today}
           defaultCurrency={defaultCurrency ?? null}
           activeAgreementId={canEndAgreement(current) ? current?.id ?? null : null}
-          scheduledAgreementId={scheduled?.id ?? null}
+          scheduledAgreements={scheduled.map((agreement) => ({
+            id: agreement.id,
+            effectiveStart: agreement.effectiveStart,
+          }))}
         />
       </ModuleCard>
 

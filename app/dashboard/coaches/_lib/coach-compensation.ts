@@ -203,15 +203,18 @@ export function modelLabel(model: string) {
   return model;
 }
 
+export function scheduledAgreements<T extends { status: string; effectiveStart: string }>(
+  agreements: T[]
+) {
+  return agreements
+    .filter((agreement) => agreement.status === "scheduled")
+    .sort((left, right) => left.effectiveStart.localeCompare(right.effectiveStart));
+}
+
 export function nextScheduledAgreement<T extends { status: string; effectiveStart: string }>(
   agreements: T[]
 ) {
-  return (
-    agreements
-      .filter((agreement) => agreement.status === "scheduled")
-      .sort((left, right) => left.effectiveStart.localeCompare(right.effectiveStart))[0] ??
-    null
-  );
+  return scheduledAgreements(agreements)[0] ?? null;
 }
 
 export function canEndAgreement(agreement: {

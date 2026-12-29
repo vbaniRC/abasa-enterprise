@@ -29,13 +29,13 @@ export function CoachCompensationForm({
   today,
   defaultCurrency,
   activeAgreementId,
-  scheduledAgreementId,
+  scheduledAgreements,
 }: {
   coachId: string;
   today: string;
   defaultCurrency: string | null;
   activeAgreementId: string | null;
-  scheduledAgreementId: string | null;
+  scheduledAgreements: Array<{ id: string; effectiveStart: string }>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -250,15 +250,15 @@ export function CoachCompensationForm({
         </form>
       ) : null}
 
-      {scheduledAgreementId ? (
-        <form action={submitVoid}>
+      {scheduledAgreements.map((agreement) => (
+        <form key={agreement.id} action={submitVoid}>
           <input type="hidden" name="coachId" value={coachId} />
-          <input type="hidden" name="agreementId" value={scheduledAgreementId} />
+          <input type="hidden" name="agreementId" value={agreement.id} />
           <button type="submit" className={ui.btnDanger} disabled={pending}>
-            {copy.voidScheduled}
+            {copy.voidScheduled} · {agreement.effectiveStart}
           </button>
         </form>
-      ) : null}
+      ))}
     </div>
   );
 }

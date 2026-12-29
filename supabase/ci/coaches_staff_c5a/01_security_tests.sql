@@ -114,6 +114,7 @@ declare
   v_club_b_coach uuid := '10000000-0000-4000-8000-000000000008';
   v_result jsonb;
   v_id uuid;
+  v_later uuid;
   v_prev uuid;
   v_count integer;
   v_rate numeric;
@@ -296,6 +297,47 @@ begin
   );
   if coalesce(v_result->>'ok', 'false') <> 'true' then
     raise exception 'Combined three-component schedule failed: %', v_result;
+  end if;
+  v_id := (v_result->>'agreement_id')::uuid;
+
+  v_result := private.c5a_create(
+    v_owner, v_ana, 'hourly', 'EUR', null, 1800, null, v_today + 40, null, 'later'
+  );
+  if coalesce(v_result->>'ok', 'false') <> 'true' then
+    raise exception 'Later scheduled agreement failed: %', v_result;
+  end if;
+  v_later := (v_result->>'agreement_id')::uuid;
+
+  v_result := private.c5a_void(v_owner, v_id);
+  if coalesce(v_result->>'ok', 'false') <> 'true' then
+    raise exception 'Voiding the earlier scheduled agreement failed: %', v_result;
+  end if;
+
+  if not exists (
+    select 1
+    from public.coach_compensation_agreements
+    where coach_id = v_ana
+      and voided_at is null
+      and effective_start <= v_today
+      and effective_end = (v_today + 39)
+  ) then
+    raise exception 'Voiding the earlier scheduled agreement did not bridge coverage to the later agreement';
+  end if;
+
+  v_result := private.c5a_void(v_owner, v_later);
+  if coalesce(v_result->>'ok', 'false') <> 'true' then
+    raise exception 'Voiding the later scheduled agreement failed: %', v_result;
+  end if;
+
+  if not exists (
+    select 1
+    from public.coach_compensation_agreements
+    where coach_id = v_ana
+      and voided_at is null
+      and effective_start <= v_today
+      and effective_end is null
+  ) then
+    raise exception 'Voiding the later scheduled agreement did not restore open coverage';
   end if;
 
   -- End current agreement

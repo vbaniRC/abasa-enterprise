@@ -47,6 +47,7 @@ pass("C5a stores rates and does not calculate or pay compensation", () => {
   assert.doesNotMatch(form, /payroll|Stripe|invoice/i);
   assert.match(form, /confirmCreate/);
   assert.match(form, /disabled=\{pending\}/);
+  assert.match(form, /scheduledAgreements\.map/);
   assert.match(migration, /coach_compensation_agreements_no_overlap/);
   assert.match(migration, /for update/);
   assert.match(migration, /security definer/i);
