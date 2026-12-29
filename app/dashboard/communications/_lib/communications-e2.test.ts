@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import {
+  communicationsMessages,
+  resolveCommunicationsLocale,
+} from "@/app/dashboard/communications/_lib/i18n";
+import {
+  findUnknownPlaceholders,
+  renderPreviewPlaceholders,
+} from "@/app/dashboard/communications/_lib/placeholders";
+import {
+  communicationHtmlToText,
+  isSafeCommunicationHref,
+  sanitizeCommunicationHtml,
+} from "@/app/dashboard/communications/_lib/sanitize";
+import {
+  duplicateTemplateName,
+  editorFingerprint,
+  validateCommunicationContent,
+} from "@/app/dashboard/communications/_lib/validation";
+import { navKeysForAccess } from "@/app/dashboard/_lib/authz-shared";
+
+function source(path: string) {
+  return readFileSync(resolve(path), "utf8");
+}
+
+function pass(label: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${label}`);
+}
+
+pass("sanitizer keeps safe formatting and drops scripts", () => {
+  const clean = sanitizeCommunicationHtml(
+    '<p>Hello <strong>club</strong></p><script>alert(1)</script><p onclick="alert(1)">Safe</p>'
+  );
+  assert.match(clean, /<strong>club<\/strong>/);
+  assert.doesNotMatch(clean, /script/i);
+  assert.doesNotMatch(clean, /onclick/i);
+  assert.match(clean, /Safe/);
+});
+
+pass("dangerous links are rejected", () => {
+  assert.equal(isSafeCommunicationHref("javascript:alert(1)"), false);
+  assert.equal(isSafeCommunicationHref("data:text/html,hi"), false);
+  assert.equal(isSafeCommunicationHref("https://abasa.example/path"), true);
+  const clean = sanitizeCommunicationHtml(
+    '<a href="javascript:alert(1)">Bad</a><a href="https://abasa.example">Good</a>'
+  );
+  assert.doesNotMatch(clean, /javascript:/i);
+  assert.match(clean, /https:\/\/abasa.example/);
+});
+
+pass("preview rendering uses only sanitized html", () => {
+  const preview = sanitizeCommunicationHtml(
+    '<iframe src="https://evil.example"></iframe><p>Visible</p>'
+  );
+  assert.doesNotMatch(preview, /iframe/i);
+  assert.match(preview, /Visible/);
+});
+
+pass("plain text conversion preserves a delivery path", () => {
+  assert.equal(
+    communicationHtmlToText("<p>Hello</p><ul><li>One</li></ul>"),
+    "Hello\n- One"
+  );
+});
+
+pass("unknown placeholders are rejected and known ones render as samples", () => {
+  assert.deepEqual(findUnknownPlaceholders("Hello {{member_first_name}}"), []);
+  assert.deepEqual(findUnknownPlaceholders("Hello {{secret_token}}"), ["secret_token"]);
+  assert.equal(
+    renderPreviewPlaceholders("{{club_name}} / {{member_first_name}}", "Aura"),
+    "Aura / Ana"
+  );
+});
+
+pass("template validation covers name, subject, category, and placeholders", () => {
+  assert.equal(
+    validateCommunicationContent({
+      name: " ",
+      category: "operational",
+      subject: "Hello",
+      htmlBody: "<p>Hi</p>",
+      brandingEnabled: true,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateCommunicationContent({
+      name: "Welcome",
+      category: "billing",
+      subject: "Hello",
+      htmlBody: "<p>Hi</p>",
+      brandingEnabled: true,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateCommunicationContent({
+      name: "Welcome",
+      category: "financial",
+      subject: "Hello {{club_name}}",
+      htmlBody: "<p>Hi</p>",
+      brandingEnabled: true,
+    }).ok,
+    true
+  );
+  const unknown = validateCommunicationContent({
+    name: "Welcome",
+    category: "marketing",
+    subject: "Hello",
+    htmlBody: "<p>{{password}}</p>",
+    brandingEnabled: true,
+  });
+  assert.equal(unknown.ok, false);
+});
+
+pass("duplicate names stay distinguishable and snapshots compare cleanly", () => {
+  assert.equal(duplicateTemplateName("Welcome"), "Welcome (copy)");
+  assert.notEqual(
+    editorFingerprint({
+      name: "A",
+      category: "operational",
+      subject: "One",
+      htmlBody: "<p>A</p>",
+      brandingEnabled: true,
+    }),
+    editorFingerprint({
+      name: "A",
+      category: "operational",
+      subject: "Two",
+      htmlBody: "<p>A</p>",
+      brandingEnabled: true,
+    })
+  );
+});
+
+pass("HR and EN catalogs cover the Emailing interface", () => {
+  const en = communicationsMessages("en");
+  const hr = communicationsMessages("hr");
+  assert.equal(resolveCommunicationsLocale("hr-HR"), "hr");
+  for (const key of Object.keys(en) as Array<keyof typeof en>) {
+    assert.ok(en[key]);
+    assert.ok(hr[key]);
+  }
+  assert.notEqual(en.tabTemplates, hr.tabTemplates);
+});
+
+pass("manager navigation includes Communications and coaches do not", () => {
+  assert.ok(
+    navKeysForAccess({ canManageClub: true, role: "admin" }).includes("communications")
+  );
+  assert.ok(
+    navKeysForAccess({
+      canManageClub: true,
+      role: "owner",
+      coachAccess: true,
+    }).includes("communications")
+  );
+  assert.equal(
+    navKeysForAccess({ canManageClub: false, role: "coach" }).includes("communications"),
+    false
+  );
+});
+
+pass("E2 UI stays manager gated, localized, and non-sending", () => {
+  const layout = source("app/dashboard/communications/layout.tsx");
+  const actions = source("app/dashboard/communications/_lib/actions.ts");
+  const workspace = source("app/dashboard/communications/_components/EmailingWorkspace.tsx");
+  const editor = source("app/dashboard/communications/_components/CommunicationEditor.tsx");
+  const preview = source("app/dashboard/communications/_components/EmailPreview.tsx");
+  const migration = source(
+    "supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql"
+  );
+
+  assert.match(layout, /ManagerOnlyGate/);
+  assert.match(actions, /requireCommunicationsManager/);
+  assert.match(actions, /getMembersAuthClient/);
+  assert.match(actions, /sanitizeCommunicationHtml/);
+  assert.doesNotMatch(actions, /getMembersAdminClient/);
+  assert.doesNotMatch(actions, /p_club_id/);
+  assert.doesNotMatch(actions, /resend-adapter/);
+  assert.doesNotMatch(actions, /api\.resend\.com/);
+  assert.match(workspace, /copy.tabCompose/);
+  assert.match(workspace, /copy.tabSent/);
+  assert.match(workspace, /copy.composeBody/);
+  assert.match(workspace, /copy.sentBody/);
+  assert.doesNotMatch(workspace, /Send email/);
+  assert.match(editor, /unsavedTitle/);
+  assert.match(editor, /beforeunload/);
+  assert.match(preview, /sanitizeCommunicationHtml/);
+  assert.match(preview, /previewSample/);
+  assert.match(migration, /update_communication_template/);
+  assert.match(migration, /delete_communication_draft/);
+  assert.match(migration, /private.can_manage_club|require_communication_manager/);
+  assert.doesNotMatch(migration, /communication_recipients/);
+  assert.doesNotMatch(migration, /record_communication_delivery_event/);
+});

@@ -1355,6 +1355,45 @@ export type Database = {
         }
         Returns: Json
       }
+      update_communication_template: {
+        Args: {
+          p_template_id: string
+          p_name: string
+          p_category: string
+          p_subject: string
+          p_html_body: string
+          p_text_body: string
+          p_branding_enabled: boolean
+        }
+        Returns: Json
+      }
+      delete_communication_template: {
+        Args: { p_template_id: string }
+        Returns: Json
+      }
+      update_communication_draft: {
+        Args: {
+          p_draft_id: string
+          p_category: string
+          p_subject: string
+          p_html_body: string
+          p_text_body: string
+          p_branding_enabled: boolean
+        }
+        Returns: Json
+      }
+      delete_communication_draft: {
+        Args: { p_draft_id: string }
+        Returns: Json
+      }
+      set_communication_template_branding: {
+        Args: { p_template_id: string; p_branding_enabled: boolean }
+        Returns: Json
+      }
+      set_communication_draft_branding: {
+        Args: { p_draft_id: string; p_branding_enabled: boolean }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

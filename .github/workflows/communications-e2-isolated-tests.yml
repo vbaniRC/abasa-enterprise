@@ -1,0 +1,86 @@
+name: Communications E2 isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261229235900_communications_e1_foundation_v1.sql"
+      - "supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql"
+      - "supabase/ci/communications_e1/**"
+      - "supabase/ci/communications_e2/**"
+      - "scripts/ci-communications-e1-isolated.sh"
+      - "scripts/ci-communications-e2-isolated.sh"
+      - "lib/communications/**"
+      - "app/api/send-email/**"
+      - "app/dashboard/communications/**"
+      - "app/dashboard/_lib/authz-shared.ts"
+      - "app/dashboard/_lib/authz.test.ts"
+      - "components/Sidebar.tsx"
+      - ".github/workflows/communications-e2-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: communications-e2-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-e2:
+    name: Isolated local Communications E2 checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      DATABASE_URL: ""
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: e2
+          POSTGRES_DB: abasa_e2
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run isolated Communications E2 suite
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:e2@127.0.0.1:5432/abasa_e2
+        run: |
+          chmod +x scripts/ci-communications-e2-isolated.sh
+          scripts/ci-communications-e2-isolated.sh

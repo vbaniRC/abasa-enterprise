@@ -1,0 +1,289 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import { ConfirmDialog } from "@/app/dashboard/communications/_components/ConfirmDialog";
+import { EmailPreview } from "@/app/dashboard/communications/_components/EmailPreview";
+import { LocaleSwitch } from "@/app/dashboard/communications/_components/LocaleSwitch";
+import { RichTextEditor } from "@/app/dashboard/communications/_components/RichTextEditor";
+import {
+  createCommunicationDraftAction,
+  createCommunicationTemplateAction,
+  updateCommunicationDraftAction,
+  updateCommunicationTemplateAction,
+  type CommunicationBranding,
+} from "@/app/dashboard/communications/_lib/actions";
+import {
+  communicationsErrorMessage,
+  communicationsMessages,
+  resolveCommunicationsLocale,
+  type CommunicationsLocale,
+} from "@/app/dashboard/communications/_lib/i18n";
+import { editorFingerprint } from "@/app/dashboard/communications/_lib/validation";
+
+const LOCALE_KEY = "abasa-communications-locale";
+
+export function CommunicationEditor({
+  kind,
+  recordId,
+  branding,
+  initial,
+}: {
+  kind: "template" | "draft";
+  recordId?: string;
+  branding: CommunicationBranding;
+  initial: {
+    name: string;
+    category: string;
+    subject: string;
+    htmlBody: string;
+    brandingEnabled: boolean;
+  };
+}) {
+  const router = useRouter();
+  const [locale, setLocale] = useState<CommunicationsLocale>("en");
+  const [name, setName] = useState(initial.name);
+  const [category, setCategory] = useState(initial.category);
+  const [subject, setSubject] = useState(initial.subject);
+  const [htmlBody, setHtmlBody] = useState(initial.htmlBody);
+  const [brandingEnabled, setBrandingEnabled] = useState(initial.brandingEnabled);
+  const [savedFingerprint, setSavedFingerprint] = useState(
+    editorFingerprint(initial)
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+
+  const copy = communicationsMessages(locale);
+  const dirty = useMemo(
+    () =>
+      editorFingerprint({
+        name,
+        category,
+        subject,
+        htmlBody,
+        brandingEnabled,
+      }) !== savedFingerprint,
+    [name, category, subject, htmlBody, brandingEnabled, savedFingerprint]
+  );
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(LOCALE_KEY);
+    if (stored) setLocale(resolveCommunicationsLocale(stored));
+  }, []);
+
+  useEffect(() => {
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result =
+        kind === "template"
+          ? recordId
+            ? await updateCommunicationTemplateAction({
+                templateId: recordId,
+                name,
+                category,
+                subject,
+                htmlBody,
+                brandingEnabled,
+              })
+            : await createCommunicationTemplateAction({
+                name,
+                category,
+                subject,
+                htmlBody,
+                brandingEnabled,
+              })
+          : recordId
+            ? await updateCommunicationDraftAction({
+                draftId: recordId,
+                category,
+                subject,
+                htmlBody,
+                brandingEnabled,
+              })
+            : await createCommunicationDraftAction({
+                category,
+                subject,
+                htmlBody,
+                brandingEnabled,
+              });
+
+      if (!result.ok) {
+        setError(communicationsErrorMessage("code" in result ? result.code : undefined, locale));
+        return;
+      }
+
+      setSavedFingerprint(
+        editorFingerprint({ name, category, subject, htmlBody, brandingEnabled })
+      );
+      setNotice(copy.saved);
+      if (!recordId) {
+        const nextId =
+          "templateId" in result
+            ? result.templateId
+            : "draftId" in result
+              ? result.draftId
+              : null;
+        if (nextId) {
+          router.push(
+            kind === "template"
+              ? `/dashboard/communications/emailing/templates/${nextId}`
+              : `/dashboard/communications/emailing/drafts/${nextId}`
+          );
+        }
+      } else {
+        router.refresh();
+      }
+    } catch {
+      setError(copy.errorSave);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModuleShell
+      eyebrow={copy.eyebrow}
+      title={kind === "template" ? copy.templatesTitle : copy.draftsTitle}
+      description={copy.previewNoSend}
+      backHref="/dashboard/communications/emailing"
+      backLabel={copy.back}
+      action={
+        <LocaleSwitch
+          locale={locale}
+          copy={copy}
+          onChange={(next) => {
+            setLocale(next);
+            window.localStorage.setItem(LOCALE_KEY, next);
+          }}
+        />
+      }
+    >
+      {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
+      {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
+      <ModuleCard>
+        <div className="grid gap-4">
+          {kind === "template" ? (
+            <label className={ui.label}>
+              {copy.name}
+              <input
+                className={ui.input}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <label className={ui.label}>
+            {copy.subject}
+            <input
+              className={ui.input}
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+            />
+          </label>
+          <label className={ui.label}>
+            {copy.category}
+            <select
+              className={ui.input}
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              <option value="operational">{copy.operational}</option>
+              <option value="financial">{copy.financial}</option>
+              <option value="marketing">{copy.marketing}</option>
+            </select>
+          </label>
+          <label className="flex items-start gap-3 text-sm text-content">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={brandingEnabled}
+              onChange={(event) => setBrandingEnabled(event.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-heading">{copy.branding}</span>
+              <span className="mt-1 block text-content-muted">{copy.brandingHelp}</span>
+            </span>
+          </label>
+          <div>
+            <p id="communication-body-label" className={ui.label}>
+              {copy.body}
+            </p>
+            <RichTextEditor
+              value={htmlBody}
+              onChange={setHtmlBody}
+              copy={copy}
+              labelledBy="communication-body-label"
+            />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void save()}>
+              {copy.save}
+            </button>
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              onClick={() => setShowPreview((current) => !current)}
+            >
+              {copy.preview}
+            </button>
+            <Link
+              href="/dashboard/communications/emailing"
+              className={ui.btnSecondary}
+              onClick={(event) => {
+                if (!dirty) return;
+                event.preventDefault();
+                setLeaveOpen(true);
+              }}
+            >
+              {copy.cancel}
+            </Link>
+          </div>
+        </div>
+      </ModuleCard>
+      {showPreview ? (
+        <ModuleCard title={copy.previewTitle}>
+          <EmailPreview
+            subject={subject}
+            htmlBody={htmlBody}
+            brandingEnabled={brandingEnabled}
+            branding={branding}
+            copy={copy}
+          />
+        </ModuleCard>
+      ) : null}
+      {leaveOpen ? (
+        <ConfirmDialog
+          title={copy.unsavedTitle}
+          body={copy.unsavedBody}
+          confirmLabel={copy.leave}
+          cancelLabel={copy.stay}
+          onCancel={() => setLeaveOpen(false)}
+          onConfirm={() => router.push("/dashboard/communications/emailing")}
+        />
+      ) : null}
+    </ModuleShell>
+  );
+}

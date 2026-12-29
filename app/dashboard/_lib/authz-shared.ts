@@ -15,6 +15,7 @@ export type NavLinkKey =
   | "coaches"
   | "attendance"
   | "payments"
+  | "communications"
   | "settings"
   | "profile"
   | "access"
@@ -88,6 +89,7 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
       "coaches",
       "attendance",
       "payments",
+      "communications",
       "settings",
       "logout",
     ];
