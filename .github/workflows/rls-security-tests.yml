@@ -140,6 +140,8 @@ jobs:
           npx --yes tsx app/dashboard/coaches/_lib/coach-c5b-ui.contract.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-compensation-approval.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-c5c-ui.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-reports.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-c6-ui.contract.test.ts
           npx --yes tsx --test app/dashboard/coaches/_lib/coach-profile-assignments.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-delete.test.ts
           npx --yes tsx app/dashboard/_lib/authz.test.ts
