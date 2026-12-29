@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -36,10 +35,12 @@ export function CommunicationEditor({
   recordId,
   branding,
   initial,
+  initialWarning,
 }: {
   kind: "template" | "draft";
   recordId?: string;
   branding: CommunicationBranding;
+  initialWarning?: "branding" | null;
   initial: {
     name: string;
     category: string;
@@ -64,6 +65,7 @@ export function CommunicationEditor({
   const [showPreview, setShowPreview] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState("/dashboard/communications/emailing");
+  const [warningActive, setWarningActive] = useState(initialWarning === "branding");
 
   const copy = communicationsMessages(locale);
   const dirty = useMemo(
@@ -82,6 +84,12 @@ export function CommunicationEditor({
     const stored = window.localStorage.getItem(LOCALE_KEY);
     if (stored) setLocale(resolveCommunicationsLocale(stored));
   }, []);
+
+  useEffect(() => {
+    if (warningActive) {
+      setError(communicationsMessages(locale).warningBrandingKept);
+    }
+  }, [warningActive, locale]);
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -160,11 +168,11 @@ export function CommunicationEditor({
             : "draftId" in result && result.draftId
               ? result.draftId
               : null;
-        if (existingId) {
+        if (existingId && "code" in result && result.code === "branding_kept") {
           router.push(
             kind === "template"
-              ? `/dashboard/communications/emailing/templates/${existingId}`
-              : `/dashboard/communications/emailing/drafts/${existingId}`
+              ? `/dashboard/communications/emailing/templates/${existingId}?warning=branding`
+              : `/dashboard/communications/emailing/drafts/${existingId}?warning=branding`
           );
         }
         return;
@@ -173,7 +181,16 @@ export function CommunicationEditor({
       setSavedFingerprint(
         editorFingerprint({ name, category, subject, htmlBody, brandingEnabled })
       );
+      setWarningActive(false);
+      setError(null);
       setNotice(copy.saved);
+      if (recordId && warningActive) {
+        router.replace(
+          kind === "template"
+            ? `/dashboard/communications/emailing/templates/${recordId}`
+            : `/dashboard/communications/emailing/drafts/${recordId}`
+        );
+      }
       if (!recordId) {
         const nextId =
           "templateId" in result
@@ -284,17 +301,21 @@ export function CommunicationEditor({
             >
               {copy.preview}
             </button>
-            <Link
-              href="/dashboard/communications/emailing"
+            <button
+              type="button"
               className={ui.btnSecondary}
-              onClick={(event) => {
-                if (!dirty) return;
-                event.preventDefault();
+              onClick={() => {
+                const destination = "/dashboard/communications/emailing";
+                if (!dirty) {
+                  router.push(destination);
+                  return;
+                }
+                setPendingHref(destination);
                 setLeaveOpen(true);
               }}
             >
               {copy.cancel}
-            </Link>
+            </button>
           </div>
         </div>
       </ModuleCard>
@@ -315,7 +336,10 @@ export function CommunicationEditor({
           body={copy.unsavedBody}
           confirmLabel={copy.leave}
           cancelLabel={copy.stay}
-          onCancel={() => setLeaveOpen(false)}
+          onCancel={() => {
+            setLeaveOpen(false);
+            setPendingHref("/dashboard/communications/emailing");
+          }}
           onConfirm={() => router.push(pendingHref)}
         />
       ) : null}

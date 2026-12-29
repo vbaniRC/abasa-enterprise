@@ -195,7 +195,10 @@ pass("E2 UI stays manager gated, localized, and non-sending", () => {
   assert.match(editor, /unsavedTitle/);
   assert.match(editor, /beforeunload/);
   assert.match(editor, /onDocumentClick/);
-  assert.match(actions, /schemaMissing\(query\.error\.message\)/);
+  assert.match(actions, /missingBrandingColumn\(query\.error\.message\)/);
+  assert.match(actions, /branding_kept/);
+  assert.match(editor, /warning=branding/);
+  assert.match(editor, /setPendingHref\(destination\)/);
   assert.match(actions, /delete_communication_template/);
   assert.match(actions, /brandingEnabled/);
   assert.match(preview, /sanitizeCommunicationHtml/);

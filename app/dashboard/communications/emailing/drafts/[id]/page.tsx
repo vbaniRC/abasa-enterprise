@@ -11,8 +11,10 @@ export const dynamic = "force-dynamic";
 
 export default async function EditDraftPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams?: Record<string, string | string[] | undefined>;
 }) {
   await requireCommunicationsManager();
   const [draft, branding] = await Promise.all([
@@ -29,6 +31,13 @@ export default async function EditDraftPage({
       kind="draft"
       recordId={draft.draft.id}
       branding={branding.branding}
+      initialWarning={
+        (Array.isArray(searchParams?.warning)
+          ? searchParams?.warning[0]
+          : searchParams?.warning) === "branding"
+          ? "branding"
+          : null
+      }
       initial={{
         name: "",
         category: draft.draft.category,

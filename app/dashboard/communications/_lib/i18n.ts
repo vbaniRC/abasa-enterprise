@@ -74,6 +74,8 @@ const EN = {
   errorUnsafeLink: "Links must use http, https, or mailto.",
   errorSchema:
     "Template and draft editing needs the Communications E2 database update. It has not been applied.",
+  warningBrandingKept:
+    "The record was saved, but organization branding stayed on because that choice could not be stored.",
   saved: "Saved.",
   deleted: "Deleted.",
   duplicated: "Template duplicated.",
@@ -184,6 +186,8 @@ const HR: typeof EN = {
   errorUnsafeLink: "Poveznice moraju koristiti http, https ili mailto.",
   errorSchema:
     "Uređivanje predložaka i skica zahtijeva ažuriranje baze za Komunikacije E2. Ono još nije primijenjeno.",
+  warningBrandingKept:
+    "Zapis je spremljen, ali brendiranje organizacije je ostalo uključeno jer se taj odabir nije mogao spremiti.",
   saved: "Spremljeno.",
   deleted: "Izbrisano.",
   duplicated: "Predložak je dupliciran.",
@@ -258,6 +262,8 @@ export function communicationsErrorMessage(
       return copy.errorPlaceholder;
     case "schema":
       return copy.errorSchema;
+    case "branding_kept":
+      return copy.warningBrandingKept;
     default:
       return copy.errorSave;
   }

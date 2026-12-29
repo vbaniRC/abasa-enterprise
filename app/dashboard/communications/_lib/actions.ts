@@ -81,12 +81,15 @@ function asCategory(value: unknown): CommunicationCategory {
 function schemaMissing(message: string | undefined) {
   return Boolean(
     message &&
-      (/branding_enabled/i.test(message) ||
-        /update_communication_/i.test(message) ||
+      (/update_communication_/i.test(message) ||
         /delete_communication_/i.test(message) ||
         /set_communication_/i.test(message) ||
         /schema cache/i.test(message))
   );
+}
+
+function missingBrandingColumn(message: string | undefined) {
+  return Boolean(message && /branding_enabled/i.test(message));
 }
 
 function mapTemplate(row: Record<string, unknown>): CommunicationTemplateRecord {
@@ -186,7 +189,7 @@ export async function listCommunicationTemplates() {
     .order("updated_at", { ascending: false });
 
   if (query.error) {
-    if (schemaMissing(query.error.message)) {
+    if (missingBrandingColumn(query.error.message)) {
       const fallback = await client
         .from("communication_templates")
         .select("id, name, category, subject, html_body, text_body, updated_at")
@@ -223,7 +226,7 @@ export async function listCommunicationDrafts() {
     .order("updated_at", { ascending: false });
 
   if (query.error) {
-    if (schemaMissing(query.error.message)) {
+    if (missingBrandingColumn(query.error.message)) {
       const fallback = await client
         .from("communication_drafts")
         .select(
@@ -260,7 +263,7 @@ export async function getCommunicationTemplate(templateId: string) {
     .eq("id", templateId)
     .maybeSingle();
 
-  if (query.error && schemaMissing(query.error.message)) {
+  if (query.error && missingBrandingColumn(query.error.message)) {
     const fallback = await client
       .from("communication_templates")
       .select("id, name, category, subject, html_body, text_body, updated_at")
@@ -295,7 +298,7 @@ export async function getCommunicationDraft(draftId: string) {
     .eq("id", draftId)
     .maybeSingle();
 
-  if (query.error && schemaMissing(query.error.message)) {
+  if (query.error && missingBrandingColumn(query.error.message)) {
     const fallback = await client
       .from("communication_drafts")
       .select("id, template_id, category, subject, html_body, text_body, updated_at")
@@ -352,7 +355,7 @@ export async function createCommunicationTemplateAction(input: {
       if (!removed.ok) {
         return {
           ok: false as const,
-          code: branded.code,
+          code: "branding_kept",
           templateId: created.result.template_id,
         };
       }
@@ -470,7 +473,7 @@ export async function createCommunicationDraftAction(input: {
       if (!removed.ok) {
         return {
           ok: false as const,
-          code: branded.code,
+          code: "branding_kept",
           draftId: created.result.draft_id,
         };
       }

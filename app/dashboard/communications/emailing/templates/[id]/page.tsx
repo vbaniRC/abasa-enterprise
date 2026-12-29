@@ -11,8 +11,10 @@ export const dynamic = "force-dynamic";
 
 export default async function EditTemplatePage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams?: Record<string, string | string[] | undefined>;
 }) {
   await requireCommunicationsManager();
   const [template, branding] = await Promise.all([
@@ -29,6 +31,13 @@ export default async function EditTemplatePage({
       kind="template"
       recordId={template.template.id}
       branding={branding.branding}
+      initialWarning={
+        (Array.isArray(searchParams?.warning)
+          ? searchParams?.warning[0]
+          : searchParams?.warning) === "branding"
+          ? "branding"
+          : null
+      }
       initial={{
         name: template.template.name,
         category: template.template.category,
