@@ -260,6 +260,21 @@ export async function getCommunicationTemplate(templateId: string) {
     .eq("id", templateId)
     .maybeSingle();
 
+  if (query.error && schemaMissing(query.error.message)) {
+    const fallback = await client
+      .from("communication_templates")
+      .select("id, name, category, subject, html_body, text_body, updated_at")
+      .eq("id", templateId)
+      .maybeSingle();
+    if (fallback.error || !fallback.data) {
+      return { ok: false as const, code: "not_found" };
+    }
+    return {
+      ok: true as const,
+      template: mapTemplate(fallback.data as Record<string, unknown>),
+    };
+  }
+
   if (query.error || !query.data) {
     return { ok: false as const, code: "not_found" };
   }
@@ -279,6 +294,21 @@ export async function getCommunicationDraft(draftId: string) {
     )
     .eq("id", draftId)
     .maybeSingle();
+
+  if (query.error && schemaMissing(query.error.message)) {
+    const fallback = await client
+      .from("communication_drafts")
+      .select("id, template_id, category, subject, html_body, text_body, updated_at")
+      .eq("id", draftId)
+      .maybeSingle();
+    if (fallback.error || !fallback.data) {
+      return { ok: false as const, code: "not_found" };
+    }
+    return {
+      ok: true as const,
+      draft: mapDraft(fallback.data as Record<string, unknown>),
+    };
+  }
 
   if (query.error || !query.data) {
     return { ok: false as const, code: "not_found" };
@@ -310,12 +340,24 @@ export async function createCommunicationTemplateAction(input: {
     return { ok: false as const, code: created.ok ? "save_failed" : created.code };
   }
 
-  const branded = await rpc("set_communication_template_branding", {
-    p_template_id: created.result.template_id,
-    p_branding_enabled: validated.value.brandingEnabled,
-  });
-  if (!branded.ok) {
-    return branded;
+  if (!validated.value.brandingEnabled) {
+    const branded = await rpc("set_communication_template_branding", {
+      p_template_id: created.result.template_id,
+      p_branding_enabled: false,
+    });
+    if (!branded.ok) {
+      const removed = await rpc("delete_communication_template", {
+        p_template_id: created.result.template_id,
+      });
+      if (!removed.ok) {
+        return {
+          ok: false as const,
+          code: branded.code,
+          templateId: created.result.template_id,
+        };
+      }
+      return branded;
+    }
   }
 
   revalidatePath(EMAILING_PATH);
@@ -416,12 +458,24 @@ export async function createCommunicationDraftAction(input: {
     return { ok: false as const, code: created.ok ? "save_failed" : created.code };
   }
 
-  const branded = await rpc("set_communication_draft_branding", {
-    p_draft_id: created.result.draft_id,
-    p_branding_enabled: validated.value.brandingEnabled,
-  });
-  if (!branded.ok) {
-    return branded;
+  if (!validated.value.brandingEnabled) {
+    const branded = await rpc("set_communication_draft_branding", {
+      p_draft_id: created.result.draft_id,
+      p_branding_enabled: false,
+    });
+    if (!branded.ok) {
+      const removed = await rpc("delete_communication_draft", {
+        p_draft_id: created.result.draft_id,
+      });
+      if (!removed.ok) {
+        return {
+          ok: false as const,
+          code: branded.code,
+          draftId: created.result.draft_id,
+        };
+      }
+      return branded;
+    }
   }
 
   revalidatePath(EMAILING_PATH);

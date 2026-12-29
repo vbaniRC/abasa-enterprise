@@ -74,6 +74,10 @@ pass("unknown placeholders are rejected and known ones render as samples", () =>
     renderPreviewPlaceholders("{{club_name}} / {{member_first_name}}", "Aura"),
     "Aura / Ana"
   );
+  assert.equal(
+    renderPreviewPlaceholders("{{__defineGetter__}}", "Aura"),
+    "{{__defineGetter__}}"
+  );
 });
 
 pass("template validation covers name, subject, category, and placeholders", () => {
@@ -190,6 +194,10 @@ pass("E2 UI stays manager gated, localized, and non-sending", () => {
   assert.doesNotMatch(workspace, /Send email/);
   assert.match(editor, /unsavedTitle/);
   assert.match(editor, /beforeunload/);
+  assert.match(editor, /onDocumentClick/);
+  assert.match(actions, /schemaMissing\(query\.error\.message\)/);
+  assert.match(actions, /delete_communication_template/);
+  assert.match(actions, /brandingEnabled/);
   assert.match(preview, /sanitizeCommunicationHtml/);
   assert.match(preview, /previewSample/);
   assert.match(migration, /update_communication_template/);

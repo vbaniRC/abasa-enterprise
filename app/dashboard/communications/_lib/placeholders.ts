@@ -43,8 +43,9 @@ export function renderPreviewPlaceholders(
     if (key === "club_name") {
       return clubName;
     }
-    if (key in SAMPLE_PREVIEW_VALUES) {
-      return SAMPLE_PREVIEW_VALUES[key as keyof typeof SAMPLE_PREVIEW_VALUES];
+    if (Object.prototype.hasOwnProperty.call(SAMPLE_PREVIEW_VALUES, key)) {
+      const sample = SAMPLE_PREVIEW_VALUES[key as keyof typeof SAMPLE_PREVIEW_VALUES];
+      return typeof sample === "string" ? sample : full;
     }
     return full;
   });

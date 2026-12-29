@@ -63,6 +63,7 @@ export function CommunicationEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState("/dashboard/communications/emailing");
 
   const copy = communicationsMessages(locale);
   const dirty = useMemo(
@@ -88,8 +89,29 @@ export function CommunicationEditor({
       event.preventDefault();
       event.returnValue = "";
     }
+    function onDocumentClick(event: MouseEvent) {
+      if (!dirty || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest("a[href]");
+      if (!(link instanceof HTMLAnchorElement)) return;
+      if (link.target && link.target !== "_self") return;
+      const next = new URL(link.href, window.location.href);
+      if (next.origin !== window.location.origin) return;
+      if (next.pathname === window.location.pathname && next.search === window.location.search) {
+        return;
+      }
+      event.preventDefault();
+      setPendingHref(`${next.pathname}${next.search}${next.hash}`);
+      setLeaveOpen(true);
+    }
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onDocumentClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onDocumentClick, true);
+    };
   }, [dirty]);
 
   async function save() {
@@ -132,6 +154,19 @@ export function CommunicationEditor({
 
       if (!result.ok) {
         setError(communicationsErrorMessage("code" in result ? result.code : undefined, locale));
+        const existingId =
+          "templateId" in result && result.templateId
+            ? result.templateId
+            : "draftId" in result && result.draftId
+              ? result.draftId
+              : null;
+        if (existingId) {
+          router.push(
+            kind === "template"
+              ? `/dashboard/communications/emailing/templates/${existingId}`
+              : `/dashboard/communications/emailing/drafts/${existingId}`
+          );
+        }
         return;
       }
 
@@ -281,7 +316,7 @@ export function CommunicationEditor({
           confirmLabel={copy.leave}
           cancelLabel={copy.stay}
           onCancel={() => setLeaveOpen(false)}
-          onConfirm={() => router.push("/dashboard/communications/emailing")}
+          onConfirm={() => router.push(pendingHref)}
         />
       ) : null}
     </ModuleShell>
