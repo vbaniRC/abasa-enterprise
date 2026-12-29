@@ -41,7 +41,16 @@ export function CoachReportsPanel(props: {
   );
   const [year, setYear] = useState(String(props.year));
   const [month, setMonth] = useState(String(props.month));
-  const [coach, setCoach] = useState(props.initialCoach || "all");
+  const [coach, setCoach] = useState(() => {
+    const initial = props.initialCoach || "all";
+    if (
+      props.initialReport === "individual-work-hours" &&
+      (initial === "all" || !initial)
+    ) {
+      return props.coaches[0]?.id || "";
+    }
+    return initial;
+  });
   const [status, setStatus] = useState(props.initialStatus || "all");
   const [compensationStatus, setCompensationStatus] = useState(
     props.initialCompensationStatus || "all"
@@ -79,8 +88,23 @@ export function CoachReportsPanel(props: {
       params.set("format", format);
       const response = await fetch(`/dashboard/coaches/reports/export?${params.toString()}`, {
         cache: "no-store",
+        redirect: "manual",
       });
-      if (!response.ok) {
+      const contentType = response.headers.get("Content-Type") || "";
+      const expectedType =
+        format === "xlsx"
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "application/pdf";
+      if (
+        response.type === "opaqueredirect" ||
+        response.redirected ||
+        response.status === 401 ||
+        response.status === 0
+      ) {
+        setMessage(copy.exportSessionExpired);
+        return;
+      }
+      if (!response.ok || !contentType.includes(expectedType)) {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
         setMessage(payload?.error || copy.exportFailed);
         return;
@@ -117,7 +141,13 @@ export function CoachReportsPanel(props: {
           <select
             className={ui.input}
             value={report}
-            onChange={(event) => setReport(event.target.value as CoachReportKind)}
+            onChange={(event) => {
+              const next = event.target.value as CoachReportKind;
+              setReport(next);
+              if (next === "individual-work-hours" && (coach === "all" || !coach)) {
+                setCoach(props.coaches[0]?.id || "");
+              }
+            }}
           >
             {COACH_REPORT_KINDS.map((kind) => (
               <option key={kind} value={kind}>

@@ -29,6 +29,7 @@ export type CoachReportMessages = {
   exportExcel: string;
   exporting: string;
   exportFailed: string;
+  exportSessionExpired: string;
   exportReady: string;
   chooseCoach: string;
   empty: string;
@@ -124,6 +125,7 @@ const EN: CoachReportMessages = {
   exportExcel: "Export Excel",
   exporting: "Preparing export…",
   exportFailed: "The export could not be prepared.",
+  exportSessionExpired: "Sign in again to export reports.",
   exportReady: "Export downloaded.",
   chooseCoach: "Select a coach for the individual work-hours report.",
   empty: "No records match the selected filters.",
@@ -222,6 +224,7 @@ const HR: CoachReportMessages = {
   exportExcel: "Izvezi Excel",
   exporting: "Priprema izvoza…",
   exportFailed: "Izvoz nije moguće pripremiti.",
+  exportSessionExpired: "Prijavite se ponovno za izvoz izvještaja.",
   exportReady: "Izvoz je preuzet.",
   chooseCoach: "Odaberite trenera za pojedinačni izvještaj radnih sati.",
   empty: "Nema zapisa za odabrane filtre.",

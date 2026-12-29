@@ -44,6 +44,13 @@ pass("C6 reports are manager gated, club scoped, and read-only", () => {
   assert.match(panel, /copy.exportPdf/);
   assert.match(panel, /copy.exportExcel/);
   assert.match(panel, /disabled=\{busy !== null\}/);
+  assert.match(panel, /individual-work-hours/);
+  assert.match(panel, /props\.coaches\[0\]/);
+  assert.match(panel, /redirect: "manual"/);
+  assert.match(panel, /application\/pdf/);
+  assert.match(route, /status: 401/);
+  assert.match(actions, /COACH_REPORT_EXPORT_ROW_LIMIT/);
+  assert.match(actions, /peek/);
 });
 
 pass("C6 does not add a migration or change payment write gates", () => {

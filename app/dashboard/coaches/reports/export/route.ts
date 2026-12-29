@@ -4,6 +4,7 @@ import {
   allowsClubManagerAccess,
 } from "@/app/dashboard/_lib/authz-shared";
 import { getDashboardAccess } from "@/app/dashboard/_lib/authz";
+import { getMembersAuthClient } from "@/app/dashboard/members/_lib/server";
 import { buildCoachReportDocument } from "@/app/dashboard/coaches/_lib/coach-reports-actions";
 import { coachReportFilename } from "@/app/dashboard/coaches/_lib/coach-reports";
 import { buildCoachReportPdf } from "@/app/dashboard/coaches/_lib/coach-reports-pdf";
@@ -17,6 +18,20 @@ function param(url: URL, key: string) {
 }
 
 export async function GET(request: Request) {
+  const supabase = getMembersAuthClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json(
+      { error: "Sign in again to export reports." },
+      {
+        status: 401,
+        headers: { "Cache-Control": "private, no-store" },
+      }
+    );
+  }
+
   const access = await getDashboardAccess();
   if (!allowsClubManagerAccess(access) || !access.clubId) {
     return NextResponse.json(

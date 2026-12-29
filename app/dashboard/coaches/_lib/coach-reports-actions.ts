@@ -99,10 +99,19 @@ async function loadPagedRows(
     }
     if (batch.length < PAGE_SIZE) return { ok: true, rows };
   }
-  return {
-    ok: false,
-    message: "This export exceeds the bounded load limit. Narrow the filters and try again.",
-  };
+  const peek = await run(
+    COACH_REPORT_EXPORT_ROW_LIMIT,
+    COACH_REPORT_EXPORT_ROW_LIMIT
+  );
+  if (peek.error) return { ok: false, message: peek.error.message };
+  const extra = (peek.data ?? []) as Array<Record<string, unknown>>;
+  if (extra.length > 0 || rows.length > COACH_REPORT_EXPORT_ROW_LIMIT) {
+    return {
+      ok: false,
+      message: "This export exceeds the safe row limit. Narrow the filters and try again.",
+    };
+  }
+  return { ok: true, rows };
 }
 
 async function loadClubTimeZone(client: UntypedClient) {
