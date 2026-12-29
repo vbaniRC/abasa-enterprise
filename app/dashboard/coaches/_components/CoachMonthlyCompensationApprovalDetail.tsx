@@ -6,7 +6,10 @@ import { useState, useTransition } from "react";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
 import { formatMinorAmount, modelLabel } from "@/app/dashboard/coaches/_lib/coach-compensation";
-import { compensationApprovalHref } from "@/app/dashboard/coaches/_lib/coach-compensation-approval";
+import {
+  compensationApprovalDetailHref,
+  compensationApprovalHref,
+} from "@/app/dashboard/coaches/_lib/coach-compensation-approval";
 import {
   approveCompensationDraftAction,
   rejectCompensationDraftAction,
@@ -49,7 +52,7 @@ export function CoachMonthlyCompensationApprovalDetail({
       const result = await action();
       setMessage(result.message);
       if (result.ok && result.recordId && result.recordId !== detail.id) {
-        router.push(`/dashboard/coaches/compensation/approval/${result.recordId}`);
+        router.push(compensationApprovalDetailHref(result.recordId, workspace.filters));
       }
       router.refresh();
     });
@@ -220,10 +223,10 @@ export function CoachMonthlyCompensationApprovalDetail({
         <ul className="text-sm">
           {detail.history.map((item) => (
             <li key={item.id}>
-              <Link href={`/dashboard/coaches/compensation/approval/${item.id}`} className={ui.link}>
+              <Link href={compensationApprovalDetailHref(item.id, workspace.filters)} className={ui.link}>
                 Version {item.version}
               </Link>{" "}
-              · {item.status} · {formatMinorAmount(item.totalMinor, detail.currency)}
+              · {item.status} · {formatMinorAmount(item.totalMinor, item.currency || detail.currency)}
             </li>
           ))}
         </ul>

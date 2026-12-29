@@ -117,6 +117,7 @@ export type CompensationApprovalDetail = {
     version: number;
     status: CompensationRecordStatus;
     totalMinor: number;
+    currency: string;
     createdAt: string;
   }>;
   audit: CompensationApprovalAuditRow[];
@@ -487,25 +488,28 @@ export async function getMonthlyCompensationApproval(input: {
     const approved = records.find((row) => row.status === "approved") ?? null;
     const draft = records.find((row) => row.status === "draft") ?? null;
     const latest = records[0] ?? null;
-    const status = (active?.status as CompensationRecordStatus | undefined) ?? "none";
+    const historical =
+      filters.status === "rejected" || filters.status === "superseded"
+        ? records.find((row) => row.status === filters.status) ?? null
+        : null;
+    const shown = historical ?? active ?? latest;
+    const status = historical
+      ? (historical.status as CompensationRecordStatus)
+      : ((active?.status as CompensationRecordStatus | undefined) ?? "none");
     return {
       coachId: coach.id,
       coachName: coach.name,
-      recordId: typeof (active ?? latest)?.id === "string" ? String((active ?? latest)?.id) : null,
-      model: typeof (active ?? latest)?.compensation_model === "string"
-        ? String((active ?? latest)?.compensation_model)
-        : null,
-      currency: typeof (active ?? latest)?.currency === "string" ? String((active ?? latest)?.currency) : null,
-      status: filters.status === "rejected" || filters.status === "superseded"
-        ? ((records.find((row) => row.status === filters.status)?.status as CompensationRecordStatus | undefined) ?? "none")
-        : status,
+      recordId: typeof shown?.id === "string" ? String(shown.id) : null,
+      model: typeof shown?.compensation_model === "string" ? String(shown.compensation_model) : null,
+      currency: typeof shown?.currency === "string" ? String(shown.currency) : null,
+      status,
       draftMinor: draft ? safeMinor(draft.total_minor) : null,
       approvedMinor: approved ? safeMinor(approved.total_minor) : null,
       lastAction:
         typeof latest?.status === "string"
           ? `${latest.status}${latest.approved_at || latest.rejected_at || latest.superseded_at || latest.created_at ? "" : ""}`
           : null,
-      version: typeof (active ?? latest)?.version === "number" ? Number((active ?? latest)?.version) : null,
+      version: typeof shown?.version === "number" ? Number(shown.version) : null,
     };
   });
 
@@ -520,7 +524,24 @@ export async function getMonthlyCompensationApproval(input: {
   });
 
   const summary = summarizeCompensationApproval(
-    allRows.filter((row) => !filters.coachId || row.coachId === filters.coachId)
+    loaded.sources.coaches
+      .filter((coach) => !filters.coachId || coach.id === filters.coachId)
+      .map((coach) => {
+        const records = recordsByCoach.get(coach.id) ?? [];
+        const draft = records.find((row) => row.status === "draft") ?? null;
+        const approved = records.find((row) => row.status === "approved") ?? null;
+        return {
+          status: draft ? "draft" : approved ? "approved" : "none",
+          currency:
+            typeof (draft ?? approved)?.currency === "string"
+              ? String((draft ?? approved)?.currency)
+              : null,
+          draftCurrency: typeof draft?.currency === "string" ? String(draft.currency) : null,
+          approvedCurrency: typeof approved?.currency === "string" ? String(approved.currency) : null,
+          draftMinor: draft ? safeMinor(draft.total_minor) : null,
+          approvedMinor: approved ? safeMinor(approved.total_minor) : null,
+        };
+      })
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / COMPENSATION_APPROVAL_PAGE_SIZE));
   const page = Math.min(filters.page, pageCount);
@@ -673,7 +694,7 @@ export async function getCompensationApprovalDetail(
 
   const historyQuery = await client
     .from("coach_compensation_records")
-    .select("id, version, status, total_minor, created_at")
+    .select("id, version, status, total_minor, currency, created_at")
     .eq("club_id", access.clubId)
     .eq("coach_id", coachId)
     .eq("reporting_year", year)
@@ -681,18 +702,21 @@ export async function getCompensationApprovalDetail(
     .order("version", { ascending: true })
     .order("id", { ascending: true });
 
-  const auditQuery = await client
-    .from("coach_compensation_record_audit")
-    .select("id, action, previous_status, new_status, reason, actor_id, created_at, related_record_id, record_id")
-    .eq("club_id", access.clubId)
-    .eq("coach_id", coachId)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(COMPENSATION_APPROVAL_AUDIT_LIMIT);
-
-  const historyIds = new Set(
-    ((historyQuery.data ?? []) as Array<Record<string, unknown>>).map((item) => String(item.id))
+  const historyIds = ((historyQuery.data ?? []) as Array<Record<string, unknown>>).map((item) =>
+    String(item.id)
   );
+
+  const auditQuery =
+    historyIds.length === 0
+      ? { data: [], error: null }
+      : await client
+          .from("coach_compensation_record_audit")
+          .select("id, action, previous_status, new_status, reason, actor_id, created_at, related_record_id, record_id")
+          .eq("club_id", access.clubId)
+          .in("record_id", historyIds)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(COMPENSATION_APPROVAL_AUDIT_LIMIT);
 
   return {
     available: true,
@@ -736,10 +760,10 @@ export async function getCompensationApprovalDetail(
         version: Number(item.version),
         status: item.status as CompensationRecordStatus,
         totalMinor: Number(item.total_minor),
+        currency: String(item.currency ?? ""),
         createdAt: String(item.created_at ?? ""),
       })),
       audit: ((auditQuery.data ?? []) as Array<Record<string, unknown>>)
-        .filter((item) => historyIds.has(String(item.record_id)))
         .map((item) => ({
           id: String(item.id),
           action: String(item.action ?? ""),

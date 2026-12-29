@@ -380,6 +380,8 @@ export function summarizeCompensationApproval(
     currency: string | null;
     draftMinor: number | null;
     approvedMinor: number | null;
+    draftCurrency?: string | null;
+    approvedCurrency?: string | null;
   }>
 ): CompensationApprovalSummary {
   const draftTotals = new Map<string, number>();
@@ -388,18 +390,18 @@ export function summarizeCompensationApproval(
   let approvedCount = 0;
 
   for (const row of rows) {
-    if (row.status === "draft") draftCount += 1;
-    if (row.status === "approved") approvedCount += 1;
-    if (row.currency && row.draftMinor !== null && row.status === "draft") {
-      draftTotals.set(row.currency, (draftTotals.get(row.currency) ?? 0) + row.draftMinor);
+    const draftCurrency = row.draftCurrency ?? row.currency;
+    const approvedCurrency = row.approvedCurrency ?? row.currency;
+    if (row.draftMinor !== null) draftCount += 1;
+    if (row.approvedMinor !== null) approvedCount += 1;
+    if (draftCurrency && row.draftMinor !== null) {
+      draftTotals.set(draftCurrency, (draftTotals.get(draftCurrency) ?? 0) + row.draftMinor);
     }
-    if (row.currency && row.approvedMinor !== null && (row.status === "approved" || row.approvedMinor !== null)) {
-      if (row.status === "approved") {
-        approvedTotals.set(
-          row.currency,
-          (approvedTotals.get(row.currency) ?? 0) + row.approvedMinor
-        );
-      }
+    if (approvedCurrency && row.approvedMinor !== null) {
+      approvedTotals.set(
+        approvedCurrency,
+        (approvedTotals.get(approvedCurrency) ?? 0) + row.approvedMinor
+      );
     }
   }
 

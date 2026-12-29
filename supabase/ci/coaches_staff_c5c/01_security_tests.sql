@@ -104,6 +104,40 @@ exception
 end;
 $$;
 
+insert into public.coach_compensation_agreements (
+  id, club_id, coach_id, compensation_model, currency,
+  monthly_amount_minor, hourly_rate_minor, per_training_rate_minor,
+  effective_start, effective_end, created_by, updated_by
+) values
+  (
+    '20000000-0000-4000-8000-000000000004',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '10000000-0000-4000-8000-000000000004',
+    'hourly', 'EUR', null, 2000, null,
+    '2026-03-01', '2026-03-31',
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000001'
+  ),
+  (
+    '20000000-0000-4000-8000-000000000006',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '10000000-0000-4000-8000-000000000006',
+    'hourly', 'EUR', null, 2000, null,
+    '2026-03-01', '2026-03-31',
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000001'
+  ),
+  (
+    '20000000-0000-4000-8000-000000000003',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '10000000-0000-4000-8000-000000000003',
+    'hourly', 'EUR', null, 2000, null,
+    '2026-04-01', '2026-04-30',
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000001'
+  )
+on conflict (id) do nothing;
+
 do $$
 declare
   v_owner uuid := '00000000-0000-4000-8000-000000000001';
@@ -141,6 +175,13 @@ begin
   );
   if coalesce((v_result->>'ok')::boolean, false) then
     raise exception 'rejected work record must not be an eligible draft source';
+  end if;
+
+  v_result := private.c5c_generate(
+    v_owner, v_boris, 9999, v_fp, '["40000000-0000-4000-8000-000000000002"]'::jsonb
+  );
+  if coalesce((v_result->>'ok')::boolean, false) or v_result->>'code' is distinct from 'amount_mismatch' then
+    raise exception 'forged draft amount should fail: %', v_result;
   end if;
 
   v_result := private.c5c_generate(
@@ -211,6 +252,10 @@ begin
         raise;
       end if;
   end;
+
+  update public.coach_work_records
+  set duration_minutes = 45, updated_at = now()
+  where id = '40000000-0000-4000-8000-000000000002';
 
   perform private.c5c_as(v_admin);
   set local role authenticated;
@@ -290,6 +335,19 @@ begin
       and duration_minutes = 4
   ) then
     raise exception 'rejected verification record was modified';
+  end if;
+
+  if exists (
+    select 1
+    from pg_indexes
+    where schemaname = 'public'
+      and indexname in (
+        'coach_compensation_records_one_draft_idx',
+        'coach_compensation_records_one_approved_idx'
+      )
+      and indexdef like '%currency%'
+  ) then
+    raise exception 'active compensation uniqueness must not be split by currency';
   end if;
 end;
 $$;

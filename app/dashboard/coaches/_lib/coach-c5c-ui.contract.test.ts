@@ -47,6 +47,10 @@ pass("C5c does not trust browser amounts or pay compensation", () => {
   assert.match(migration, /self_approval/);
   assert.match(migration, /Independent approval is required/);
   assert.match(migration, /coach_compensation_records_one_draft_idx/);
+  assert.match(migration, /coach_compensation_record_authoritative_amount/);
+  assert.match(migration, /amount_mismatch/);
+  assert.match(migration, /extensions\.digest/);
+  assert.match(migration, /public\.digest/);
   assert.match(migration, /append-only/);
   assert.match(migration, /Compensation snapshot values are immutable/);
   assert.match(migration, /security definer/);

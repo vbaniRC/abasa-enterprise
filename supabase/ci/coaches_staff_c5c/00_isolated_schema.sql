@@ -155,6 +155,9 @@ insert into public.training_sessions (id, club_id, session_date, status) values
   ('30000000-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-03-04', 'scheduled')
 on conflict (id) do nothing;
 
+-- Agreements are inserted after the C5a migration by the security tests.
+-- The rejected four-minute verification record stays rejected.
+
 insert into public.coach_work_records (
   id, club_id, coach_id, training_session_id, work_date, duration_minutes, work_type, status
 ) values

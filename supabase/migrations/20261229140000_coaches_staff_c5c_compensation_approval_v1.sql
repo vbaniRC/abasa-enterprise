@@ -12,16 +12,19 @@
 --   approved -> superseded, only when a replacement draft is approved
 -- Rejected and superseded rows stay in history and do not block a later draft.
 -- At most one draft and one approved row may exist for the same club, coach,
--- reporting month, and currency. A correction keeps the approved row in place
--- and adds a replacement draft. Approving that replacement supersedes the
--- original without rewriting its snapshot or approval metadata.
+-- and reporting month. Currency is part of the snapshot, not a second active
+-- slot. A correction keeps the approved row in place and adds a replacement
+-- draft. Approving that replacement supersedes the original without rewriting
+-- its snapshot or approval metadata.
 --
 -- Self-approval is rejected when coaches.profile_id equals auth.uid().
 -- There is no override when the club has only one manager.
 --
 -- Amounts remain bigint minor units. The browser never supplies the payable
--- total. Approval recomputes a source token from live agreements, work
--- records, and sessions and refuses a stale draft.
+-- total. Draft and correction RPCs recompute the C5b amount from live
+-- agreements, approved work records, and sessions, and reject a mismatch.
+-- Approval recomputes a source token and the live amount, and refuses a stale
+-- draft.
 --
 -- Rollback consideration: drop the C5c functions, audit table, and record
 -- table. C4a work records, C5a agreements, and C5b preview behavior are not
@@ -120,12 +123,14 @@ create table if not exists public.coach_compensation_records (
     )
 );
 
-create unique index if not exists coach_compensation_records_one_draft_idx
-  on public.coach_compensation_records (club_id, coach_id, reporting_year, reporting_month, currency)
+drop index if exists public.coach_compensation_records_one_draft_idx;
+create unique index coach_compensation_records_one_draft_idx
+  on public.coach_compensation_records (club_id, coach_id, reporting_year, reporting_month)
   where status = 'draft';
 
-create unique index if not exists coach_compensation_records_one_approved_idx
-  on public.coach_compensation_records (club_id, coach_id, reporting_year, reporting_month, currency)
+drop index if exists public.coach_compensation_records_one_approved_idx;
+create unique index coach_compensation_records_one_approved_idx
+  on public.coach_compensation_records (club_id, coach_id, reporting_year, reporting_month)
   where status = 'approved';
 
 create index if not exists coach_compensation_records_club_period_idx
@@ -350,7 +355,21 @@ begin
   )
   into v_payload;
 
-  return encode(public.digest(convert_to(coalesce(v_payload, ''), 'UTF8'), 'sha256'), 'hex');
+  if to_regprocedure('extensions.digest(bytea,text)') is not null then
+    execute 'select encode(extensions.digest($1, $2), ''hex'')'
+      into v_payload
+      using convert_to(coalesce(v_payload, ''), 'UTF8'), 'sha256';
+    return v_payload;
+  end if;
+
+  if to_regprocedure('public.digest(bytea,text)') is not null then
+    execute 'select encode(public.digest($1, $2), ''hex'')'
+      into v_payload
+      using convert_to(coalesce(v_payload, ''), 'UTF8'), 'sha256';
+    return v_payload;
+  end if;
+
+  raise exception 'pgcrypto digest is not available.';
 end;
 $$;
 
@@ -622,6 +641,530 @@ create policy coach_compensation_record_audit_select
   to authenticated
   using (private.coach_compensation_record_is_manager(club_id));
 
+create or replace function private.coach_compensation_record_round_half_away(
+  p_numerator bigint,
+  p_denominator bigint
+)
+returns bigint
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p_denominator is null or p_denominator = 0 then
+    raise exception 'Denominator must be a non-zero integer.';
+  end if;
+  if p_numerator < 0 or p_denominator < 0 then
+    raise exception 'Compensation rounding expects non-negative amounts.';
+  end if;
+  return (p_numerator + (p_denominator / 2)) / p_denominator;
+end;
+$$;
+
+create or replace function private.coach_compensation_record_authoritative_amount(
+  p_club_id uuid,
+  p_coach_id uuid,
+  p_year integer,
+  p_month integer
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_start date;
+  v_end date;
+  v_days integer;
+  v_day date;
+  v_cover_count integer;
+  v_agreement public.coach_compensation_agreements%rowtype;
+  v_live_count integer := 0;
+  v_used_ids uuid[] := '{}';
+  v_currencies text[] := '{}';
+  v_models text[] := '{}';
+  v_conflict boolean := false;
+  v_review boolean := false;
+  v_missing boolean := false;
+  v_needs_fixed boolean := false;
+  v_needs_hourly boolean := false;
+  v_needs_training boolean := false;
+  v_fixed bigint := 0;
+  v_hourly bigint := 0;
+  v_training bigint := 0;
+  v_segment_start integer;
+  v_segment_agreement uuid;
+  v_covered integer;
+  v_index integer;
+  v_record record;
+  v_session_count integer;
+  v_first_session_record uuid;
+  v_minutes integer;
+  v_bucket_minutes integer;
+  v_counted uuid[] := '{}';
+  v_approved_count integer := 0;
+  v_currency text;
+  v_model text;
+  v_status text;
+  v_cover_id uuid;
+  v_hourly_agreement uuid;
+  v_hourly_rate bigint;
+  v_cover_ids uuid[] := '{}';
+begin
+  select b.start_date, b.end_exclusive
+    into v_start, v_end
+  from private.coach_compensation_record_month_bounds(p_year, p_month) as b;
+  v_days := (v_end - v_start);
+
+  select count(*) into v_live_count
+  from public.coach_compensation_agreements as a
+  where a.club_id = p_club_id
+    and a.coach_id = p_coach_id
+    and a.voided_at is null
+    and a.effective_start < v_end
+    and (a.effective_end is null or a.effective_end >= v_start);
+
+  v_day := v_start;
+  while v_day < v_end loop
+    select count(*) into v_cover_count
+    from public.coach_compensation_agreements as a
+    where a.club_id = p_club_id
+      and a.coach_id = p_coach_id
+      and a.voided_at is null
+      and a.effective_start <= v_day
+      and (a.effective_end is null or a.effective_end >= v_day);
+
+    if v_cover_count > 1 then
+      v_conflict := true;
+      v_cover_ids := v_cover_ids || null;
+    elsif v_cover_count = 0 then
+      v_cover_ids := v_cover_ids || null;
+    else
+      select a.* into v_agreement
+      from public.coach_compensation_agreements as a
+      where a.club_id = p_club_id
+        and a.coach_id = p_coach_id
+        and a.voided_at is null
+        and a.effective_start <= v_day
+        and (a.effective_end is null or a.effective_end >= v_day);
+      v_cover_ids := v_cover_ids || v_agreement.id;
+      if not v_agreement.id = any (v_used_ids) then
+        v_used_ids := v_used_ids || v_agreement.id;
+        if not v_agreement.currency = any (v_currencies) then
+          v_currencies := v_currencies || v_agreement.currency;
+        end if;
+        if not v_agreement.compensation_model = any (v_models) then
+          v_models := v_models || v_agreement.compensation_model;
+        end if;
+        if v_agreement.compensation_model not in ('fixed_monthly', 'hourly', 'per_training', 'combined')
+           or v_agreement.currency !~ '^[A-Z]{3}$'
+           or (
+             v_agreement.compensation_model = 'fixed_monthly'
+             and not (
+               v_agreement.monthly_amount_minor is not null
+               and v_agreement.hourly_rate_minor is null
+               and v_agreement.per_training_rate_minor is null
+             )
+           )
+           or (
+             v_agreement.compensation_model = 'hourly'
+             and not (
+               v_agreement.hourly_rate_minor is not null
+               and v_agreement.monthly_amount_minor is null
+               and v_agreement.per_training_rate_minor is null
+             )
+           )
+           or (
+             v_agreement.compensation_model = 'per_training'
+             and not (
+               v_agreement.per_training_rate_minor is not null
+               and v_agreement.monthly_amount_minor is null
+               and v_agreement.hourly_rate_minor is null
+             )
+           )
+           or (
+             v_agreement.compensation_model = 'combined'
+             and (
+               (v_agreement.monthly_amount_minor is not null)::integer
+               + (v_agreement.hourly_rate_minor is not null)::integer
+               + (v_agreement.per_training_rate_minor is not null)::integer
+             ) < 2
+           )
+           or coalesce(v_agreement.monthly_amount_minor, 1) <= 0
+           or coalesce(v_agreement.hourly_rate_minor, 1) <= 0
+           or coalesce(v_agreement.per_training_rate_minor, 1) <= 0
+           or coalesce(v_agreement.monthly_amount_minor, 0) > 9007199254740991
+           or coalesce(v_agreement.hourly_rate_minor, 0) > 9007199254740991
+           or coalesce(v_agreement.per_training_rate_minor, 0) > 9007199254740991 then
+          v_conflict := true;
+        end if;
+        if v_agreement.monthly_amount_minor is not null then
+          v_needs_fixed := true;
+        end if;
+        if v_agreement.hourly_rate_minor is not null then
+          v_needs_hourly := true;
+        end if;
+        if v_agreement.per_training_rate_minor is not null then
+          v_needs_training := true;
+        end if;
+      end if;
+    end if;
+    v_day := v_day + 1;
+  end loop;
+
+  if v_live_count = 0 and not v_conflict then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_agreement',
+      'message', 'No compensation agreement covers this month.'
+    );
+  end if;
+
+  if array_length(v_currencies, 1) > 1 then
+    v_conflict := true;
+  end if;
+
+  if v_needs_fixed and not v_conflict then
+    foreach v_cover_id in array v_cover_ids loop
+      if v_cover_id is null then
+        v_missing := true;
+      end if;
+    end loop;
+  end if;
+
+  if v_needs_fixed and not v_conflict then
+    v_index := 1;
+    while v_index <= v_days loop
+      v_segment_agreement := v_cover_ids[v_index];
+      if v_segment_agreement is null then
+        v_index := v_index + 1;
+        continue;
+      end if;
+      select a.* into v_agreement
+      from public.coach_compensation_agreements as a
+      where a.id = v_segment_agreement;
+      if v_agreement.monthly_amount_minor is null then
+        v_index := v_index + 1;
+        continue;
+      end if;
+      v_segment_start := v_index;
+      while v_index < v_days and v_cover_ids[v_index + 1] is not distinct from v_segment_agreement loop
+        v_index := v_index + 1;
+      end loop;
+      v_covered := v_index - v_segment_start + 1;
+      v_fixed := v_fixed + private.coach_compensation_record_round_half_away(
+        v_agreement.monthly_amount_minor * v_covered,
+        v_days
+      );
+      v_index := v_index + 1;
+    end loop;
+  end if;
+
+  for v_record in
+    select
+      r.id,
+      r.duration_minutes,
+      r.work_type,
+      r.training_session_id,
+      case
+        when r.training_session_id is not null and s.session_date is not null then s.session_date
+        else r.work_date
+      end as reporting_date,
+      s.status as session_status,
+      s.cancelled_at
+    from public.coach_work_records as r
+    left join public.training_sessions as s
+      on s.id = r.training_session_id
+     and s.club_id = r.club_id
+    where r.club_id = p_club_id
+      and r.coach_id = p_coach_id
+      and r.status = 'approved'
+      and (
+        case
+          when r.training_session_id is not null and s.session_date is not null then s.session_date
+          else r.work_date
+        end
+      ) >= v_start
+      and (
+        case
+          when r.training_session_id is not null and s.session_date is not null then s.session_date
+          else r.work_date
+        end
+      ) < v_end
+    order by
+      case
+        when r.training_session_id is not null and s.session_date is not null then s.session_date
+        else r.work_date
+      end,
+      r.id
+  loop
+    v_approved_count := v_approved_count + 1;
+    if v_record.duration_minutes is null or v_record.duration_minutes <= 0 then
+      v_review := true;
+      continue;
+    end if;
+    v_minutes := v_record.duration_minutes;
+
+    if v_record.training_session_id is not null then
+      select count(*), min(r2.id)
+        into v_session_count, v_first_session_record
+      from public.coach_work_records as r2
+      left join public.training_sessions as s2
+        on s2.id = r2.training_session_id
+       and s2.club_id = r2.club_id
+      where r2.club_id = p_club_id
+        and r2.coach_id = p_coach_id
+        and r2.status = 'approved'
+        and r2.training_session_id = v_record.training_session_id
+        and (
+          case
+            when r2.training_session_id is not null and s2.session_date is not null then s2.session_date
+            else r2.work_date
+          end
+        ) >= v_start
+        and (
+          case
+            when r2.training_session_id is not null and s2.session_date is not null then s2.session_date
+            else r2.work_date
+          end
+        ) < v_end;
+      if v_session_count > 1 then
+        v_review := true;
+        if v_first_session_record is distinct from v_record.id then
+          continue;
+        end if;
+      end if;
+    end if;
+
+    select count(*) into v_cover_count
+    from public.coach_compensation_agreements as a
+    where a.club_id = p_club_id
+      and a.coach_id = p_coach_id
+      and a.voided_at is null
+      and a.effective_start <= v_record.reporting_date
+      and (a.effective_end is null or a.effective_end >= v_record.reporting_date);
+
+    if v_cover_count > 1 then
+      v_conflict := true;
+      continue;
+    end if;
+    if v_cover_count = 0 then
+      if v_needs_hourly or v_needs_training or v_live_count > 0 then
+        v_missing := true;
+      end if;
+      continue;
+    end if;
+
+    select a.* into v_agreement
+    from public.coach_compensation_agreements as a
+    where a.club_id = p_club_id
+      and a.coach_id = p_coach_id
+      and a.voided_at is null
+      and a.effective_start <= v_record.reporting_date
+      and (a.effective_end is null or a.effective_end >= v_record.reporting_date);
+
+    if v_agreement.hourly_rate_minor is not null then
+      null;
+    end if;
+
+    if v_agreement.per_training_rate_minor is not null then
+      if v_record.work_type = 'TRAINING' or v_record.training_session_id is not null then
+        if v_record.training_session_id is null then
+          v_review := true;
+        elsif v_record.training_session_id = any (v_counted) then
+          null;
+        elsif v_record.session_status is null
+           or (
+             v_record.cancelled_at is null
+             and v_record.session_status is distinct from 'scheduled'
+             and v_record.session_status is distinct from 'cancelled'
+           ) then
+          v_review := true;
+        elsif v_record.cancelled_at is not null or v_record.session_status = 'cancelled' then
+          null;
+        else
+          v_counted := v_counted || v_record.training_session_id;
+          v_training := v_training + v_agreement.per_training_rate_minor;
+        end if;
+      end if;
+    end if;
+  end loop;
+
+  if not v_conflict then
+    for v_hourly_agreement, v_hourly_rate, v_bucket_minutes in
+      select a.id, a.hourly_rate_minor, sum(src.duration_minutes)::integer
+      from (
+        select
+          r.id,
+          r.duration_minutes,
+          r.training_session_id,
+          case
+            when r.training_session_id is not null and s.session_date is not null then s.session_date
+            else r.work_date
+          end as reporting_date
+        from public.coach_work_records as r
+        left join public.training_sessions as s
+          on s.id = r.training_session_id
+         and s.club_id = r.club_id
+        where r.club_id = p_club_id
+          and r.coach_id = p_coach_id
+          and r.status = 'approved'
+          and r.duration_minutes is not null
+          and r.duration_minutes > 0
+      ) as src
+      join public.coach_compensation_agreements as a
+        on a.club_id = p_club_id
+       and a.coach_id = p_coach_id
+       and a.voided_at is null
+       and a.hourly_rate_minor is not null
+       and a.effective_start <= src.reporting_date
+       and (a.effective_end is null or a.effective_end >= src.reporting_date)
+      where src.reporting_date >= v_start
+        and src.reporting_date < v_end
+        and (
+          src.training_session_id is null
+          or src.id = (
+            select r3.id
+            from public.coach_work_records as r3
+            left join public.training_sessions as s3
+              on s3.id = r3.training_session_id
+             and s3.club_id = r3.club_id
+            where r3.club_id = p_club_id
+              and r3.coach_id = p_coach_id
+              and r3.status = 'approved'
+              and r3.training_session_id = src.training_session_id
+              and (
+                case
+                  when r3.training_session_id is not null and s3.session_date is not null then s3.session_date
+                  else r3.work_date
+                end
+              ) >= v_start
+              and (
+                case
+                  when r3.training_session_id is not null and s3.session_date is not null then s3.session_date
+                  else r3.work_date
+                end
+              ) < v_end
+            order by r3.id
+            limit 1
+          )
+        )
+        and (
+          select count(*)
+          from public.coach_compensation_agreements as ax
+          where ax.club_id = p_club_id
+            and ax.coach_id = p_coach_id
+            and ax.voided_at is null
+            and ax.effective_start <= src.reporting_date
+            and (ax.effective_end is null or ax.effective_end >= src.reporting_date)
+        ) = 1
+      group by a.id, a.hourly_rate_minor
+    loop
+      v_hourly := v_hourly + private.coach_compensation_record_round_half_away(
+        v_bucket_minutes::bigint * v_hourly_rate,
+        60
+      );
+    end loop;
+  end if;
+
+  if v_conflict then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'configuration_conflict',
+      'message', 'Compensation configuration conflict. A draft cannot be generated.'
+    );
+  end if;
+  if v_review then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'review_required',
+      'message', 'This calculation requires review before a draft can be generated.'
+    );
+  end if;
+  if v_missing then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'missing_agreement_coverage',
+      'message', 'Agreement coverage is incomplete. A draft cannot be generated.'
+    );
+  end if;
+
+  v_currency := v_currencies[1];
+  v_model := case when array_length(v_models, 1) = 1 then v_models[1] else 'combined' end;
+  if v_currency is null or v_model is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'no_agreement',
+      'message', 'No compensation agreement covers this month.'
+    );
+  end if;
+
+  if not v_needs_fixed and (v_needs_hourly or v_needs_training) and v_approved_count = 0 then
+    v_status := 'no_eligible_approved_work';
+  else
+    v_status := 'calculated';
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'status', v_status,
+    'currency', v_currency,
+    'model', v_model,
+    'fixed_minor', case when v_needs_fixed then v_fixed else null end,
+    'hourly_minor', case when v_needs_hourly then v_hourly else null end,
+    'per_training_minor', case when v_needs_training then v_training else null end,
+    'total_minor',
+      coalesce(case when v_needs_fixed then v_fixed else 0 end, 0)
+      + coalesce(case when v_needs_hourly then v_hourly else 0 end, 0)
+      + coalesce(case when v_needs_training then v_training else 0 end, 0)
+  );
+end;
+$$;
+
+create or replace function private.coach_compensation_record_amount_matches(
+  p_club_id uuid,
+  p_coach_id uuid,
+  p_year integer,
+  p_month integer,
+  p_currency text,
+  p_model text,
+  p_fixed bigint,
+  p_hourly bigint,
+  p_training bigint,
+  p_total bigint
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_amount jsonb;
+begin
+  v_amount := private.coach_compensation_record_authoritative_amount(
+    p_club_id, p_coach_id, p_year, p_month
+  );
+  if coalesce((v_amount->>'ok')::boolean, false) is not true then
+    return v_amount;
+  end if;
+  if v_amount->>'currency' is distinct from p_currency
+     or v_amount->>'model' is distinct from p_model
+     or (v_amount->>'fixed_minor')::bigint is distinct from p_fixed
+     or (v_amount->>'hourly_minor')::bigint is distinct from p_hourly
+     or (v_amount->>'per_training_minor')::bigint is distinct from p_training
+     or (v_amount->>'total_minor')::bigint is distinct from p_total then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'amount_mismatch',
+      'message', 'The submitted compensation amount does not match the live calculation.'
+    );
+  end if;
+  return v_amount;
+end;
+$$;
+
 create or replace function public.generate_coach_compensation_draft(
   p_coach_id uuid,
   p_reporting_year integer,
@@ -649,6 +1192,7 @@ declare
   v_created public.coach_compensation_records%rowtype;
   v_token text;
   v_version integer := 1;
+  v_amount jsonb;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Authentication is required.');
@@ -704,7 +1248,7 @@ begin
 
   perform pg_advisory_xact_lock(
     hashtext(v_club::text),
-    hashtext(p_coach_id::text || ':' || p_reporting_year::text || ':' || p_reporting_month::text || ':' || p_currency)
+    hashtext(p_coach_id::text || ':' || p_reporting_year::text || ':' || p_reporting_month::text)
   );
 
   perform private.coach_compensation_record_lock_sources(
@@ -715,13 +1259,24 @@ begin
     return jsonb_build_object('ok', false, 'code', 'ineligible_sources', 'message', 'Draft sources are not eligible approved compensation inputs.');
   end if;
 
+  v_amount := private.coach_compensation_record_amount_matches(
+    v_club, p_coach_id, p_reporting_year, p_reporting_month,
+    p_currency, p_compensation_model, p_fixed_minor, p_hourly_minor, p_per_training_minor, p_total_minor
+  );
+  if coalesce((v_amount->>'ok')::boolean, false) is not true then
+    return jsonb_build_object(
+      'ok', false,
+      'code', coalesce(v_amount->>'code', 'amount_mismatch'),
+      'message', coalesce(v_amount->>'message', 'The submitted compensation amount does not match the live calculation.')
+    );
+  end if;
+
   select * into v_approved
   from public.coach_compensation_records as r
   where r.club_id = v_club
     and r.coach_id = p_coach_id
     and r.reporting_year = p_reporting_year
     and r.reporting_month = p_reporting_month
-    and r.currency = p_currency
     and r.status = 'approved'
   for update;
 
@@ -740,7 +1295,6 @@ begin
     and r.coach_id = p_coach_id
     and r.reporting_year = p_reporting_year
     and r.reporting_month = p_reporting_month
-    and r.currency = p_currency
     and r.status = 'draft'
   for update;
 
@@ -767,8 +1321,7 @@ begin
   where r.club_id = v_club
     and r.coach_id = p_coach_id
     and r.reporting_year = p_reporting_year
-    and r.reporting_month = p_reporting_month
-    and r.currency = p_currency;
+    and r.reporting_month = p_reporting_month;
 
   v_token := private.coach_compensation_record_source_token(
     v_club, p_coach_id, p_reporting_year, p_reporting_month
@@ -829,6 +1382,30 @@ begin
     return jsonb_build_object('ok', false, 'code', 'reason_required', 'message', 'A rejection reason is required.');
   end if;
 
+  select r.coach_id into v_row.coach_id
+  from public.coach_compensation_records as r
+  where r.id = p_record_id
+    and r.club_id = v_club;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Compensation record was not found.');
+  end if;
+
+  perform 1
+  from public.coaches as c
+  where c.id = v_row.coach_id
+    and c.club_id = v_club
+  for update;
+
+  perform pg_advisory_xact_lock(
+    hashtext(v_club::text),
+    hashtext(v_row.coach_id::text || ':' || (
+      select r.reporting_year::text || ':' || r.reporting_month::text
+      from public.coach_compensation_records as r
+      where r.id = p_record_id
+    ))
+  );
+
   select * into v_row
   from public.coach_compensation_records as r
   where r.id = p_record_id
@@ -879,6 +1456,7 @@ declare
   v_original public.coach_compensation_records%rowtype;
   v_beneficiary uuid;
   v_token text;
+  v_amount jsonb;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Authentication is required.');
@@ -892,11 +1470,11 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Compensation approval is restricted to club managers.');
   end if;
 
-  select * into v_row
+  select r.coach_id, r.reporting_year, r.reporting_month
+    into v_row.coach_id, v_row.reporting_year, v_row.reporting_month
   from public.coach_compensation_records as r
   where r.id = p_record_id
-    and r.club_id = v_club
-  for update;
+    and r.club_id = v_club;
 
   if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Compensation record was not found.');
@@ -910,13 +1488,18 @@ begin
 
   perform pg_advisory_xact_lock(
     hashtext(v_club::text),
-    hashtext(v_row.coach_id::text || ':' || v_row.reporting_year::text || ':' || v_row.reporting_month::text || ':' || v_row.currency)
+    hashtext(v_row.coach_id::text || ':' || v_row.reporting_year::text || ':' || v_row.reporting_month::text)
   );
 
   select * into v_row
   from public.coach_compensation_records as r
   where r.id = p_record_id
+    and r.club_id = v_club
   for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Compensation record was not found.');
+  end if;
 
   if v_row.status <> 'draft' then
     return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only a draft can be approved.');
@@ -941,7 +1524,14 @@ begin
 
   if p_expected_fingerprint is distinct from v_row.calculation_fingerprint
      or v_token is distinct from v_row.source_token
-     or not private.coach_compensation_record_sources_eligible(v_club, v_row.coach_id, v_row.snapshot) then
+     or not private.coach_compensation_record_sources_eligible(v_club, v_row.coach_id, v_row.snapshot)
+     or coalesce((
+       private.coach_compensation_record_amount_matches(
+         v_club, v_row.coach_id, v_row.reporting_year, v_row.reporting_month,
+         v_row.currency, v_row.compensation_model, v_row.fixed_minor, v_row.hourly_minor,
+         v_row.per_training_minor, v_row.total_minor
+       )->>'ok'
+     )::boolean, false) is not true then
     perform private.coach_compensation_record_write_audit(
       v_club, v_row.id, v_row.coach_id, v_uid, 'stale_approval_rejected', 'draft', 'draft',
       'Calculation sources changed. Generate a new draft.', v_row.supersedes_record_id
@@ -1027,6 +1617,7 @@ declare
   v_created public.coach_compensation_records%rowtype;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   v_token text;
+  v_amount jsonb;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Authentication is required.');
@@ -1048,18 +1639,14 @@ begin
     return jsonb_build_object('ok', false, 'code', 'reason_required', 'message', 'A correction reason is required.');
   end if;
 
-  select * into v_original
+  select r.coach_id, r.reporting_year, r.reporting_month, r.status
+    into v_original.coach_id, v_original.reporting_year, v_original.reporting_month, v_original.status
   from public.coach_compensation_records as r
   where r.id = p_record_id
-    and r.club_id = v_club
-  for update;
+    and r.club_id = v_club;
 
   if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Compensation record was not found.');
-  end if;
-
-  if v_original.status <> 'approved' then
-    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only approved compensation can be corrected.');
   end if;
 
   perform 1
@@ -1070,11 +1657,21 @@ begin
 
   perform pg_advisory_xact_lock(
     hashtext(v_club::text),
-    hashtext(v_original.coach_id::text || ':' || v_original.reporting_year::text || ':' || v_original.reporting_month::text || ':' || v_original.currency)
+    hashtext(v_original.coach_id::text || ':' || v_original.reporting_year::text || ':' || v_original.reporting_month::text)
   );
 
-  if p_currency is distinct from v_original.currency then
-    return jsonb_build_object('ok', false, 'code', 'invalid_currency', 'message', 'A correction cannot change the approved currency.');
+  select * into v_original
+  from public.coach_compensation_records as r
+  where r.id = p_record_id
+    and r.club_id = v_club
+  for update;
+
+  if not found or v_original.status <> 'approved' then
+    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only approved compensation can be corrected.');
+  end if;
+
+  if p_currency is null or p_currency !~ '^[A-Z]{3}$' then
+    return jsonb_build_object('ok', false, 'code', 'invalid_currency', 'message', 'Currency must be a 3-letter ISO code.');
   end if;
 
   if not private.coach_compensation_record_snapshot_valid(
@@ -1092,13 +1689,24 @@ begin
     return jsonb_build_object('ok', false, 'code', 'ineligible_sources', 'message', 'Correction sources are not eligible approved compensation inputs.');
   end if;
 
+  v_amount := private.coach_compensation_record_amount_matches(
+    v_club, v_original.coach_id, v_original.reporting_year, v_original.reporting_month,
+    p_currency, p_compensation_model, p_fixed_minor, p_hourly_minor, p_per_training_minor, p_total_minor
+  );
+  if coalesce((v_amount->>'ok')::boolean, false) is not true then
+    return jsonb_build_object(
+      'ok', false,
+      'code', coalesce(v_amount->>'code', 'amount_mismatch'),
+      'message', coalesce(v_amount->>'message', 'The submitted compensation amount does not match the live calculation.')
+    );
+  end if;
+
   select * into v_existing
   from public.coach_compensation_records as r
   where r.club_id = v_club
     and r.coach_id = v_original.coach_id
     and r.reporting_year = v_original.reporting_year
     and r.reporting_month = v_original.reporting_month
-    and r.currency = v_original.currency
     and r.status = 'draft'
   for update;
 
@@ -1115,6 +1723,13 @@ begin
     v_club, v_original.coach_id, v_original.reporting_year, v_original.reporting_month
   );
 
+  select coalesce(max(r.version), 0) + 1 into v_original.version
+  from public.coach_compensation_records as r
+  where r.club_id = v_club
+    and r.coach_id = v_original.coach_id
+    and r.reporting_year = v_original.reporting_year
+    and r.reporting_month = v_original.reporting_month;
+
   begin
     insert into public.coach_compensation_records (
       club_id, coach_id, reporting_year, reporting_month, currency, compensation_model,
@@ -1123,7 +1738,7 @@ begin
       supersedes_record_id, correction_reason
     ) values (
       v_club, v_original.coach_id, v_original.reporting_year, v_original.reporting_month,
-      v_original.currency, p_compensation_model, 'draft', v_original.version + 1,
+      p_currency, p_compensation_model, 'draft', v_original.version,
       p_snapshot, p_calculation_fingerprint, v_token,
       p_fixed_minor, p_hourly_minor, p_per_training_minor, p_total_minor, v_uid,
       v_original.id, v_reason
@@ -1153,6 +1768,9 @@ revoke all on function private.coach_compensation_record_lock_sources(uuid, uuid
 revoke all on function private.coach_compensation_record_source_token(uuid, uuid, integer, integer) from public, anon, authenticated;
 revoke all on function private.coach_compensation_record_snapshot_valid(jsonb, uuid, integer, integer, text, text, bigint) from public, anon, authenticated;
 revoke all on function private.coach_compensation_record_sources_eligible(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke all on function private.coach_compensation_record_round_half_away(bigint, bigint) from public, anon, authenticated;
+revoke all on function private.coach_compensation_record_authoritative_amount(uuid, uuid, integer, integer) from public, anon, authenticated;
+revoke all on function private.coach_compensation_record_amount_matches(uuid, uuid, integer, integer, text, text, bigint, bigint, bigint, bigint) from public, anon, authenticated;
 revoke all on function private.coach_compensation_record_beneficiary_profile(uuid) from public, anon, authenticated;
 revoke all on function private.coach_compensation_record_write_audit(uuid, uuid, uuid, uuid, text, text, text, text, uuid) from public, anon, authenticated;
 revoke all on function private.coach_compensation_records_guard() from public, anon, authenticated;
