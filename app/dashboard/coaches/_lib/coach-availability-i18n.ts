@@ -18,6 +18,8 @@ export type CoachAvailabilityMessages = {
   substitutions: string;
   conflicts: string;
   empty: string;
+  emptySessions: string;
+  emptyConflicts: string;
   editWeekly: string;
   addUnavailability: string;
   cancelUnavailability: string;
@@ -61,6 +63,8 @@ const EN: CoachAvailabilityMessages = {
   substitutions: "Active substitutions",
   conflicts: "Conflict warnings",
   empty: "No coaches match these filters.",
+  emptySessions: "No scheduled training sessions.",
+  emptyConflicts: "No conflict warnings.",
   editWeekly: "Edit Weekly Availability",
   addUnavailability: "Add Unavailability",
   cancelUnavailability: "Cancel Unavailability",
@@ -105,6 +109,8 @@ const HR: CoachAvailabilityMessages = {
   substitutions: "Aktivne zamjene",
   conflicts: "Upozorenja o sukobu",
   empty: "Nema trenera za ove filtre.",
+  emptySessions: "Nema zakazanih treninga.",
+  emptyConflicts: "Nema upozorenja o sukobu.",
   editWeekly: "Uredi tjednu dostupnost",
   addUnavailability: "Dodaj nedostupnost",
   cancelUnavailability: "Otkaži nedostupnost",

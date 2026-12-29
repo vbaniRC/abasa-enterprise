@@ -8,7 +8,11 @@ import {
   createCoachUnavailabilityAction,
   saveCoachWeeklyAvailabilityAction,
 } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
-import { formatClubDateTime, scheduleForDate } from "@/app/dashboard/coaches/_lib/coach-availability";
+import {
+  clubLocalDate,
+  formatClubDateTime,
+  scheduleForDate,
+} from "@/app/dashboard/coaches/_lib/coach-availability";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
 
 const copy = coachAvailabilityMessages();
@@ -31,8 +35,8 @@ type ScheduleDraft = {
   intervals: Array<{ weekday: number; start_time: string; end_time: string }>;
 };
 
-function initialSchedule(schedules: ScheduleDraft[]) {
-  const today = new Date().toISOString().slice(0, 10);
+function initialSchedule(schedules: ScheduleDraft[], timezone: string) {
+  const today = clubLocalDate(timezone);
   return (
     scheduleForDate(schedules, today) ??
     schedules.find((schedule) => !schedule.superseded_at) ??
@@ -59,7 +63,7 @@ export function CoachAvailabilityEditor({
     cancelled_at: string | null;
   }>;
 }) {
-  const current = initialSchedule(schedules);
+  const current = initialSchedule(schedules, timezone);
   const saving = useRef(false);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);

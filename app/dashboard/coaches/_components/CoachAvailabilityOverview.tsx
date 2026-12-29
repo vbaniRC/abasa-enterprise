@@ -29,6 +29,7 @@ type OverviewRow = {
     category: string;
     starts_at: string;
     ends_at: string;
+    full_day?: boolean;
     cancelled_at: string | null;
   }>;
   sessions: Array<{
@@ -183,7 +184,7 @@ export function CoachAvailabilityOverview({
                         .filter((item) => !item.cancelled_at)
                         .map((item) => (
                           <li key={item.id}>
-                            {neutralUnavailabilityLabel(item.category)} · {formatClubDateTime(item.starts_at, timezone)} – {formatClubDateTime(item.ends_at, timezone)}
+                            {neutralUnavailabilityLabel(item.category)} · {formatClubDateTime(item.starts_at, timezone, { fullDay: item.full_day })} – {formatClubDateTime(item.ends_at, timezone, { fullDay: item.full_day, end: true })}
                           </li>
                         ))}
                     </ul>

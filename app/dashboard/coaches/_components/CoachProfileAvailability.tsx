@@ -48,11 +48,6 @@ export async function CoachProfileAvailability({ coachId }: { coachId: string })
   const conflicts = sessions.filter(
     (session) => session.evaluation?.status === "conflict"
   );
-  const otherWarnings = sessions.filter(
-    (session) =>
-      session.evaluation?.status === "unavailable" ||
-      session.evaluation?.status === "not_configured"
-  );
 
   return (
     <ModuleCard title={copy.title}>
@@ -73,7 +68,7 @@ export async function CoachProfileAvailability({ coachId }: { coachId: string })
       <div className="mt-6 space-y-3">
         <p className="text-sm font-semibold text-heading">{copy.conflicts}</p>
         {conflicts.length === 0 ? (
-          <p className="text-sm text-content-muted">{copy.empty}</p>
+          <p className="text-sm text-content-muted">{copy.emptyConflicts}</p>
         ) : (
           conflicts.map((session) => (
             <p key={session.id} className="text-sm text-content-muted">
@@ -88,14 +83,18 @@ export async function CoachProfileAvailability({ coachId }: { coachId: string })
       </div>
       <div className="mt-6 space-y-3">
         <p className="text-sm font-semibold text-heading">{copy.sessions}</p>
-        {otherWarnings.length === 0 ? (
-          <p className="text-sm text-content-muted">{copy.empty}</p>
+        {sessions.length === 0 ? (
+          <p className="text-sm text-content-muted">{copy.emptySessions}</p>
         ) : (
-          otherWarnings.map((session) => (
+          sessions.map((session) => (
             <p key={session.id} className="text-sm text-content-muted">
               {session.session_date} {session.start_time.slice(0, 5)}–{session.end_time.slice(0, 5)} ·{" "}
               {availabilityStatusLabel(
-                session.evaluation?.status === "unavailable" ? "unavailable" : "not_configured"
+                session.evaluation?.status === "conflict" ||
+                  session.evaluation?.status === "unavailable" ||
+                  session.evaluation?.status === "not_configured"
+                  ? session.evaluation.status
+                  : "available"
               )}
               {session.evaluation?.reasons?.length
                 ? ` · ${session.evaluation.reasons.map((reason) => reason.label).join("; ")}`

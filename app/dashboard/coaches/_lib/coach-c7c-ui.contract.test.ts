@@ -29,11 +29,15 @@ pass("C7c availability UI is manager gated and advisory", () => {
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /Cancel Unavailability|copy.cancelUnavailability/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /schedules/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /formatClubDateTime/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /clubLocalDate/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /copy.cancelled/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityOverview.tsx"), /scheduleForDate/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityOverview.tsx"), /status === "conflict"/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityOverview.tsx"), /fullDay: item.full_day/);
   assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /History|copy.history/);
   assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /status === "conflict"/);
+  assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /copy.emptySessions/);
+  assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /sessions.map/);
   assert.match(assign, /setFingerprint\(null\)/);
   assert.match(substitute, /setFingerprint\(null\)/);
   assert.match(actions, /requireClubManager/);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  clubLocalDate,
   evaluateCoachAvailability,
   formatClubDateTime,
   rangesOverlap,
@@ -191,6 +192,17 @@ pass("club timezone formatting keeps a full-day end on the local date", () => {
   assert.match(start, /22/);
   assert.match(end, /22/);
   assert.doesNotMatch(end, /23/);
+});
+
+pass("club local date follows the club timezone across UTC midnight", () => {
+  assert.equal(
+    clubLocalDate("Europe/Zagreb", new Date("2026-12-28T23:30:00.000Z")),
+    "2026-12-29"
+  );
+  assert.equal(
+    clubLocalDate("UTC", new Date("2026-12-28T23:30:00.000Z")),
+    "2026-12-28"
+  );
 });
 
 pass("a midweek schedule change applies only from its effective date", () => {
