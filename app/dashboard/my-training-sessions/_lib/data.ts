@@ -9,6 +9,10 @@ import {
 } from "@/app/dashboard/members/_lib/server";
 import { isoWeekdayFromDateString } from "@/app/dashboard/training-sessions/_lib/date";
 import { computeAttendanceCounts } from "@/app/dashboard/training-sessions/_lib/attendance";
+import {
+  mapSubstitutionState,
+  type SessionSubstitutionState,
+} from "@/app/dashboard/training-sessions/_lib/substitutions";
 import type {
   TrainingSessionAttendanceState,
   TrainingSessionDetail,
@@ -130,8 +134,26 @@ export async function getMyAssignedTrainingSessions(options?: {
     throw new Error("Unable to load coach session assignments.");
   }
 
-  const sessionIds = ((assignments ?? []) as Array<{ session_id: string }>).map(
-    (row) => row.session_id
+  const { data: substitutions, error: substitutionError } = await supabase
+    .from("coach_training_substitutions")
+    .select("training_session_id")
+    .eq("substitute_profile_id", coach.profile.id)
+    .eq("club_id", coach.clubId)
+    .eq("status", "active");
+
+  if (substitutionError && !/coach_training_substitutions/i.test(substitutionError.message)) {
+    throw new Error("Unable to load coach substitutions.");
+  }
+
+  const sessionIds = Array.from(
+    new Set([
+      ...((assignments ?? []) as Array<{ session_id: string }>).map(
+        (row) => row.session_id
+      ),
+      ...((substitutions ?? []) as Array<{ training_session_id: string }>).map(
+        (row) => row.training_session_id
+      ),
+    ])
   );
   if (sessionIds.length === 0) {
     return {
@@ -195,7 +217,22 @@ export async function getMyAssignedTrainingSessionById(
   }
 
   if (!assignment) {
-    return null;
+    const { data: substitution, error: substitutionError } = await supabase
+      .from("coach_training_substitutions")
+      .select("id")
+      .eq("training_session_id", parsed.data)
+      .eq("substitute_profile_id", coach.profile.id)
+      .eq("club_id", coach.clubId)
+      .eq("status", "active")
+      .maybeSingle();
+
+    if (substitutionError && !/coach_training_substitutions/i.test(substitutionError.message)) {
+      throw new Error("Unable to verify coach substitution.");
+    }
+
+    if (!substitution) {
+      return null;
+    }
   }
 
   const { data, error } = await supabase
@@ -328,4 +365,26 @@ export async function getMyAssignedSessionAttendance(
     members,
     counts,
   };
+}
+
+export async function getMySessionSubstitutionState(
+  sessionId: string
+): Promise<SessionSubstitutionState | null> {
+  const parsed = sessionIdSchema.safeParse(sessionId);
+  if (!parsed.success) {
+    return null;
+  }
+
+  await requireClubCoach();
+  const supabase = getMembersAuthClient();
+  const { data, error } = await supabase.rpc(
+    "get_training_session_substitution_state",
+    { p_session_id: parsed.data } as never
+  );
+
+  if (error) {
+    return null;
+  }
+
+  return mapSubstitutionState(data);
 }

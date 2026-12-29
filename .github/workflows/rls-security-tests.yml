@@ -31,6 +31,10 @@ name: RLS security tests
       - "app/dashboard/parents/_lib/parent-management-actions.ts"
       - "app/dashboard/parents/_components/ParentImportWizard.tsx"
       - "app/dashboard/coaches/**"
+      - "app/dashboard/training-sessions/**"
+      - "app/dashboard/my-training-sessions/**"
+      - "supabase/ci/coaches_staff_c7a/**"
+      - "scripts/ci-coaches-c7a-isolated.sh"
       - "app/dashboard/members/_components/MemberActionsMenu.tsx"
       - "app/dashboard/members/_components/MemberAssignCoachAction.tsx"
       - "app/dashboard/_lib/authz.ts"
@@ -142,6 +146,8 @@ jobs:
           npx --yes tsx app/dashboard/coaches/_lib/coach-c5c-ui.contract.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-reports.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-c6-ui.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-substitutions.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-c7a-ui.contract.test.ts
           npx --yes tsx --test app/dashboard/coaches/_lib/coach-profile-assignments.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-delete.test.ts
           npx --yes tsx app/dashboard/_lib/authz.test.ts
