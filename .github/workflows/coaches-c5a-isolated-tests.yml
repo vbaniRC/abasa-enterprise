@@ -1,0 +1,71 @@
+name: Coaches C5a isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261229120000_coaches_staff_c5a_compensation_v1.sql"
+      - "supabase/ci/coaches_staff_c5a/**"
+      - "scripts/ci-coaches-c5a-isolated.sh"
+      - "app/dashboard/coaches/**"
+      - "app/dashboard/payments/_lib/money.ts"
+      - "schema.sql"
+      - ".github/workflows/coaches-c5a-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaches-c5a-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-c5a:
+    name: Isolated local C5a compensation checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      DATABASE_URL: ""
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: c5a
+          POSTGRES_DB: abasa_c5a
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run isolated C5a security suite
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:c5a@127.0.0.1:5432/abasa_c5a
+        run: |
+          chmod +x scripts/ci-coaches-c5a-isolated.sh
+          scripts/ci-coaches-c5a-isolated.sh

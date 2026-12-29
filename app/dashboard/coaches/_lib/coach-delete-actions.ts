@@ -113,6 +113,37 @@ async function loadCoachForDelete(clubId: string, coachId: string) {
   return { error: false as const, coach: (data as CoachDeleteRow | null) ?? null };
 }
 
+async function countCompensationAgreements(coachId: string, clubId: string) {
+  const admin = getMembersAdminClient() as unknown as {
+    from: (table: string) => {
+      select: (
+        columns: string,
+        options: { count: "exact"; head: true }
+      ) => {
+        eq: (column: string, value: string) => {
+          eq: (
+            column: string,
+            value: string
+          ) => Promise<{ count: number | null; error: { message: string } | null }>;
+        };
+      };
+    };
+  };
+  const { count, error } = await admin
+    .from("coach_compensation_agreements")
+    .select("id", { count: "exact", head: true })
+    .eq("coach_id", coachId)
+    .eq("club_id", clubId);
+
+  if (error && /coach_compensation_agreements|schema cache|does not exist/i.test(error.message)) {
+    return 0;
+  }
+  if (error) {
+    return null;
+  }
+  return count ?? 0;
+}
+
 async function inspectCoachDeleteDependencies(
   coach: CoachDeleteRow
 ): Promise<CoachDeleteDependencies | null> {
@@ -123,6 +154,7 @@ async function inspectCoachDeleteDependencies(
     attendanceRecords,
     notifications,
     trainingAssignments,
+    compensationAgreements,
   ] = await Promise.all([
     countRows("schedule", "coach_id", coach.id),
     countRows("schedule_acceptance", "coach_id", coach.id),
@@ -132,6 +164,7 @@ async function inspectCoachDeleteDependencies(
     coach.profile_id
       ? countRows("training_session_coaches", "profile_id", coach.profile_id)
       : Promise.resolve(0),
+    countCompensationAgreements(coach.id, coach.club_id),
   ]);
 
   if (
@@ -140,7 +173,8 @@ async function inspectCoachDeleteDependencies(
     locationLinks == null ||
     attendanceRecords == null ||
     notifications == null ||
-    trainingAssignments == null
+    trainingAssignments == null ||
+    compensationAgreements == null
   ) {
     return null;
   }
@@ -157,7 +191,8 @@ async function inspectCoachDeleteDependencies(
     compensationPresent: Boolean(
       (coach.oib && coach.oib.trim()) ||
         (coach.iban && coach.iban.trim()) ||
-        coach.cijena_po_satu != null
+        coach.cijena_po_satu != null ||
+        compensationAgreements > 0
     ),
   };
 }
