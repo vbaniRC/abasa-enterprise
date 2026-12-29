@@ -7,6 +7,7 @@ import {
   compensationPreviewDetailHref,
   compensationPreviewHref,
   daysInCalendarMonth,
+  parseCompensationPreviewDetailPage,
   paginateCompensationPreviewDetail,
   parseCompensationPreviewFilters,
   roundHalfAwayFromZero,
@@ -864,12 +865,15 @@ pass("detail links keep the selected month and overview filters", () => {
     status: "missing_agreement_coverage",
     page: 2,
   });
-  const detailHref = compensationPreviewDetailHref(COACH, selected);
+  const detailHref = compensationPreviewDetailHref(COACH, selected, 3);
   assert.match(detailHref, /year=2026/);
   assert.match(detailHref, /month=3/);
   assert.match(detailHref, /coach=coach-1/);
   assert.match(detailHref, /status=missing_agreement_coverage/);
   assert.match(detailHref, /page=2/);
+  assert.match(detailHref, /detailPage=3/);
+  assert.equal(parseCompensationPreviewDetailPage("3"), 3);
+  assert.equal(parseCompensationPreviewDetailPage(undefined), 1);
   assert.equal(
     compensationPreviewHref(selected),
     "/dashboard/coaches/compensation/monthly?year=2026&month=3&coach=coach-1&status=missing_agreement_coverage&page=2"

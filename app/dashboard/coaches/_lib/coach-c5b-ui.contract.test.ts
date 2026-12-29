@@ -28,6 +28,8 @@ pass("monthly compensation preview is manager gated and club scoped", () => {
   assert.match(detail, /CoachMonthlyCompensationDetail/);
   assert.match(detail, /compensationPreviewHref/);
   assert.match(detail, /parseCompensationPreviewFilters/);
+  assert.match(detail, /detailPage/);
+  assert.match(detail, /overviewFilters/);
   assert.doesNotMatch(
     detail,
     /backHref="\/dashboard\/coaches\/compensation\/monthly"/

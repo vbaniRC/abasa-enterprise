@@ -304,7 +304,8 @@ export function compensationPreviewHref(filters: CompensationPreviewFilters) {
 
 export function compensationPreviewDetailHref(
   coachId: string,
-  filters: CompensationPreviewFilters
+  filters: CompensationPreviewFilters,
+  detailPage = 1
 ) {
   const params = new URLSearchParams();
   params.set("year", String(filters.year));
@@ -314,7 +315,21 @@ export function compensationPreviewDetailHref(
   if (filters.page > 1) {
     params.set("page", String(filters.page));
   }
+  if (detailPage > 1) {
+    params.set("detailPage", String(detailPage));
+  }
   return `/dashboard/coaches/compensation/monthly/${coachId}?${params.toString()}`;
+}
+
+export function parseCompensationPreviewDetailPage(value: string | undefined) {
+  if (!value || !/^\d+$/.test(value.trim())) {
+    return 1;
+  }
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10000) {
+    return 1;
+  }
+  return parsed;
 }
 
 function parseBoundedInt(value: string | undefined, min: number, max: number) {

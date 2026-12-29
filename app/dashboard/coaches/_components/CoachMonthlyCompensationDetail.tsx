@@ -8,6 +8,7 @@ import {
 import type { CompensationPreviewDetailWorkspace } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-actions";
 import {
   compensationPreviewDetailHref,
+  type CompensationPreviewFilters,
   type CompensationPreviewStatus,
 } from "@/app/dashboard/coaches/_lib/coach-compensation-preview";
 import { coachCompensationPreviewMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-i18n";
@@ -33,8 +34,10 @@ function amountLabel(minor: number | null, currency: string | null) {
 
 export function CoachMonthlyCompensationDetail({
   workspace,
+  overviewFilters,
 }: {
   workspace: CompensationPreviewDetailWorkspace;
+  overviewFilters: CompensationPreviewFilters;
 }) {
   if (!workspace.available || !workspace.detail) {
     return (
@@ -250,10 +253,11 @@ export function CoachMonthlyCompensationDetail({
           <div className="mt-4 flex items-center gap-4 text-sm">
             {filters.page > 1 ? (
               <Link
-                href={compensationPreviewDetailHref(preview.coachId, {
-                  ...filters,
-                  page: filters.page - 1,
-                })}
+                href={compensationPreviewDetailHref(
+                  preview.coachId,
+                  overviewFilters,
+                  filters.page - 1
+                )}
                 className={ui.link}
               >
                 {copy.previousPage}
@@ -264,10 +268,11 @@ export function CoachMonthlyCompensationDetail({
             </span>
             {filters.page < workspace.detail.pageCount ? (
               <Link
-                href={compensationPreviewDetailHref(preview.coachId, {
-                  ...filters,
-                  page: filters.page + 1,
-                })}
+                href={compensationPreviewDetailHref(
+                  preview.coachId,
+                  overviewFilters,
+                  filters.page + 1
+                )}
                 className={ui.link}
               >
                 {copy.nextPage}

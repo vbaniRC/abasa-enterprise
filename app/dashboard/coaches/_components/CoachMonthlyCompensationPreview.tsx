@@ -221,10 +221,7 @@ export function CoachMonthlyCompensationPreview({
                     <td className={ui.td}>{statusLabel(coach.status)}</td>
                     <td className={ui.td}>
                       <Link
-                        href={compensationPreviewDetailHref(coach.coachId, {
-                          ...filters,
-                          page: 1,
-                        })}
+                        href={compensationPreviewDetailHref(coach.coachId, filters)}
                         className={ui.link}
                       >
                         {copy.viewDetails}

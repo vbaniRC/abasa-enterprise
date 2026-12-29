@@ -25,22 +25,21 @@ export default async function MonthlyCompensationPreviewDetailPage({
   params,
   searchParams,
 }: PageProps) {
-  const workspace = await getCoachMonthlyCompensationPreview(params.coachId, {
+  const overviewFilters = {
     year: paramValue(searchParams?.year),
     month: paramValue(searchParams?.month),
+    coach: paramValue(searchParams?.coach),
+    status: paramValue(searchParams?.status),
     page: paramValue(searchParams?.page),
+  };
+  const workspace = await getCoachMonthlyCompensationPreview(params.coachId, {
+    year: overviewFilters.year,
+    month: overviewFilters.month,
+    page: paramValue(searchParams?.detailPage),
   });
-  const backHref = compensationPreviewHref(
-    parseCompensationPreviewFilters(
-      {
-        year: paramValue(searchParams?.year),
-        month: paramValue(searchParams?.month),
-        coach: paramValue(searchParams?.coach),
-        status: paramValue(searchParams?.status),
-        page: paramValue(searchParams?.page),
-      },
-      workspace.timeZone
-    )
+  const parsedOverviewFilters = parseCompensationPreviewFilters(
+    overviewFilters,
+    workspace.timeZone
   );
 
   return (
@@ -48,10 +47,13 @@ export default async function MonthlyCompensationPreviewDetailPage({
       eyebrow="Coaches & Staff"
       title={copy.title}
       description={copy.description}
-      backHref={backHref}
+      backHref={compensationPreviewHref(parsedOverviewFilters)}
       backLabel="Back to monthly preview"
     >
-      <CoachMonthlyCompensationDetail workspace={workspace} />
+      <CoachMonthlyCompensationDetail
+        workspace={workspace}
+        overviewFilters={parsedOverviewFilters}
+      />
     </ModuleShell>
   );
 }
