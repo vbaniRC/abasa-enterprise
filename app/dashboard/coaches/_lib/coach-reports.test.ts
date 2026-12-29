@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import ExcelJS from "exceljs";
+import { PDFDocument } from "pdf-lib";
 
 import {
   allowsClubManagerAccess,
@@ -493,6 +494,8 @@ async function main() {
     });
     const bytes = await buildCoachReportPdf(document, "hr");
     assert.equal(Buffer.from(bytes).subarray(0, 4).toString(), "%PDF");
+    const loaded = await PDFDocument.load(bytes);
+    assert.ok(loaded.getPageCount() >= 2);
     const dir = mkdtempSync(join(tmpdir(), "abasa-c6-"));
     const pdfPath = join(dir, "report.pdf");
     writeFileSync(pdfPath, bytes);
