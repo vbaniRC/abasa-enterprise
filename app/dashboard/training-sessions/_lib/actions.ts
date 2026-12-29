@@ -994,3 +994,121 @@ export async function revokeTrainingSessionCoachAction(
   revalidatePath("/dashboard/my-training-sessions");
   return { ok: true, message: "Coach assignment revoked." };
 }
+
+const coachIdSchema = z.string().uuid("Invalid coach.");
+const substitutionReasonSchema = z
+  .string()
+  .trim()
+  .min(3, "Enter a reason of at least 3 characters.")
+  .max(500, "Reason must be 500 characters or fewer.");
+
+export async function assignTrainingSessionSubstituteAction(
+  sessionId: string,
+  originalCoachId: string,
+  substituteCoachId: string,
+  reason: string
+): Promise<TrainingSessionActionResult> {
+  const parsedSession = sessionIdSchema.safeParse(sessionId);
+  const parsedOriginal = coachIdSchema.safeParse(originalCoachId);
+  const parsedSubstitute = coachIdSchema.safeParse(substituteCoachId);
+  const parsedReason = substitutionReasonSchema.safeParse(reason);
+  if (
+    !parsedSession.success ||
+    !parsedOriginal.success ||
+    !parsedSubstitute.success ||
+    !parsedReason.success
+  ) {
+    return {
+      ok: false,
+      message:
+        parsedReason.success === false
+          ? parsedReason.error.issues[0]?.message ?? "Invalid substitution."
+          : "Invalid session or coach.",
+    };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "assign_training_session_substitute",
+    {
+      p_session_id: parsedSession.data,
+      p_original_coach_id: parsedOriginal.data,
+      p_substitute_coach_id: parsedSubstitute.data,
+      p_reason: parsedReason.data,
+    } as never
+  );
+
+  if (error) {
+    console.error("[training-sessions] assign substitute rpc failed", {
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to assign a substitute." };
+  }
+
+  const payload = data as { ok?: boolean; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to assign a substitute.",
+    };
+  }
+
+  revalidatePath(`/dashboard/training-sessions/${parsedSession.data}`);
+  revalidatePath("/dashboard/my-training-sessions");
+  return { ok: true, message: "Substitute assigned." };
+}
+
+export async function cancelTrainingSessionSubstituteAction(
+  sessionId: string,
+  reason: string
+): Promise<TrainingSessionActionResult> {
+  const parsedSession = sessionIdSchema.safeParse(sessionId);
+  const parsedReason = substitutionReasonSchema.safeParse(reason);
+  if (!parsedSession.success || !parsedReason.success) {
+    return {
+      ok: false,
+      message:
+        parsedReason.success === false
+          ? parsedReason.error.issues[0]?.message ?? "Invalid cancellation."
+          : "Invalid training session.",
+    };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "cancel_training_session_substitute",
+    {
+      p_session_id: parsedSession.data,
+      p_reason: parsedReason.data,
+    } as never
+  );
+
+  if (error) {
+    console.error("[training-sessions] cancel substitute rpc failed", {
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to cancel the substitute." };
+  }
+
+  const payload = data as { ok?: boolean; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to cancel the substitute.",
+    };
+  }
+
+  revalidatePath(`/dashboard/training-sessions/${parsedSession.data}`);
+  revalidatePath("/dashboard/my-training-sessions");
+  return { ok: true, message: "Substitute cancelled." };
+}

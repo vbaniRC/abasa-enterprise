@@ -13,6 +13,27 @@ import {
   getMembersAuthClient,
   getMembersAdminClient,
 } from "@/app/dashboard/members/_lib/server";
+import {
+  mapSubstitutionState,
+  type SessionSubstituteCandidate,
+  type SessionSubstitutionState,
+} from "@/app/dashboard/training-sessions/_lib/substitutions";
+import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
+import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
+import {
+  computeAttendanceCounts,
+  statusForMember,
+} from "@/app/dashboard/training-sessions/_lib/attendance";
+import { isoWeekdayFromDateString } from "@/app/dashboard/training-sessions/_lib/date";
+import type {
+  AttendanceSessionListItem,
+  ScheduleSessionSource,
+  TrainingSessionAttendanceState,
+  TrainingSessionDetail,
+  TrainingSessionListItem,
+  TrainingSessionRosterState,
+  TrainingSessionStatus,
+} from "@/app/dashboard/training-sessions/_lib/types";
 
 async function requireTrainingSessionsManagerClub() {
   const access = await requireClubManager();
@@ -135,22 +156,62 @@ export async function getSessionCoachAssignments(
 
   return { assignments: mappedAssignments, candidates };
 }
-import { formatScheduleTime } from "@/app/dashboard/schedules/_lib/time";
-import { isWeekday } from "@/app/dashboard/schedules/_lib/weekday";
-import {
-  computeAttendanceCounts,
-  statusForMember,
-} from "@/app/dashboard/training-sessions/_lib/attendance";
-import { isoWeekdayFromDateString } from "@/app/dashboard/training-sessions/_lib/date";
-import type {
-  AttendanceSessionListItem,
-  ScheduleSessionSource,
-  TrainingSessionAttendanceState,
-  TrainingSessionDetail,
-  TrainingSessionListItem,
-  TrainingSessionRosterState,
-  TrainingSessionStatus,
-} from "@/app/dashboard/training-sessions/_lib/types";
+
+export async function getSessionSubstitutionState(sessionId: string): Promise<{
+  state: SessionSubstitutionState | null;
+  candidates: SessionSubstituteCandidate[];
+}> {
+  const parsed = sessionIdSchema.safeParse(sessionId);
+  if (!parsed.success) {
+    return { state: null, candidates: [] };
+  }
+
+  const access = await getDashboardAccess();
+  if (!access.clubId) {
+    return { state: null, candidates: [] };
+  }
+
+  const supabase = getMembersAuthClient();
+  const { data, error } = await supabase.rpc(
+    "get_training_session_substitution_state",
+    { p_session_id: parsed.data } as never
+  );
+
+  if (error) {
+    return { state: null, candidates: [] };
+  }
+
+  const state = mapSubstitutionState(data);
+  if (!state?.can_manage) {
+    return { state, candidates: [] };
+  }
+
+  const { data: coaches, error: coachError } = await supabase
+    .from("coaches")
+    .select("id, first_name, last_name, active, profile_id")
+    .eq("club_id", access.clubId)
+    .eq("active", true)
+    .order("last_name", { ascending: true })
+    .order("first_name", { ascending: true });
+
+  if (coachError) {
+    return { state, candidates: [] };
+  }
+
+  const candidates = ((coaches ?? []) as Array<{
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    profile_id: string | null;
+  }>)
+    .filter((coach) => Boolean(coach.profile_id))
+    .map((coach) => ({
+      id: coach.id,
+      name: `${coach.first_name ?? ""} ${coach.last_name ?? ""}`.trim() || "Coach",
+    }));
+
+  return { state, candidates };
+}
 
 const sessionIdSchema = z.string().uuid();
 const scheduleIdSchema = z.string().uuid();

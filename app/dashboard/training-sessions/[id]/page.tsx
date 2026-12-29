@@ -9,6 +9,7 @@ import {
 } from "@/app/dashboard/_components/ModuleShell";
 import { SessionAttendancePanel } from "@/app/dashboard/training-sessions/_components/SessionAttendancePanel";
 import { SessionCoachAssignmentsPanel } from "@/app/dashboard/training-sessions/_components/SessionCoachAssignmentsPanel";
+import { SessionSubstitutionPanel } from "@/app/dashboard/training-sessions/_components/SessionSubstitutionPanel";
 import { SessionNotesForm } from "@/app/dashboard/training-sessions/_components/SessionNotesForm";
 import { SessionRosterPanel } from "@/app/dashboard/training-sessions/_components/SessionRosterPanel";
 import { SessionStatusActions } from "@/app/dashboard/training-sessions/_components/SessionStatusActions";
@@ -17,12 +18,17 @@ import {
   canManageTrainingSessions,
   getClubTrainingSessionById,
   getSessionCoachAssignments,
+  getSessionSubstitutionState,
   getTrainingSessionAttendance,
   getTrainingSessionRoster,
   isValidTrainingSessionId,
   type SessionCoachAssignmentRow,
   type SessionCoachCandidate,
 } from "@/app/dashboard/training-sessions/_lib/data";
+import type {
+  SessionSubstituteCandidate,
+  SessionSubstitutionState,
+} from "@/app/dashboard/training-sessions/_lib/substitutions";
 import type {
   TrainingSessionAttendanceState,
   TrainingSessionDetail,
@@ -63,6 +69,8 @@ export default async function TrainingSessionDetailsPage({
   let attendance: TrainingSessionAttendanceState | null = null;
   let assignments: SessionCoachAssignmentRow[] = [];
   let candidates: SessionCoachCandidate[] = [];
+  let substitution: SessionSubstitutionState | null = null;
+  let substituteCandidates: SessionSubstituteCandidate[] = [];
   let canManage = false;
   let loadError: string | null = null;
 
@@ -70,18 +78,26 @@ export default async function TrainingSessionDetailsPage({
     const result = await getClubTrainingSessionById(params.id);
     session = result?.session ?? null;
     if (session) {
-      const [rosterResult, attendanceResult, manageResult, coachResult] =
-        await Promise.all([
+      const [
+        rosterResult,
+        attendanceResult,
+        manageResult,
+        coachResult,
+        substitutionResult,
+      ] = await Promise.all([
           getTrainingSessionRoster(params.id),
           getTrainingSessionAttendance(params.id),
           canManageTrainingSessions(),
           getSessionCoachAssignments(params.id),
+          getSessionSubstitutionState(params.id),
         ]);
       roster = rosterResult;
       attendance = attendanceResult;
       canManage = manageResult;
       assignments = coachResult?.assignments ?? [];
       candidates = coachResult?.candidates ?? [];
+      substitution = substitutionResult.state;
+      substituteCandidates = substitutionResult.candidates;
     }
   } catch {
     loadError = "Unable to load this training session.";
@@ -211,6 +227,23 @@ export default async function TrainingSessionDetailsPage({
             attendance={attendance}
             canManage={canManage}
             canReopen={canManage}
+          />
+        </ModuleCard>
+      ) : null}
+
+      {session && canManage && substitution ? (
+        <ModuleCard
+          title="Coach substitution"
+          description="Assign a substitute without changing the original coach assignment."
+        >
+          <SessionSubstitutionPanel
+            sessionId={session.id}
+            sessionLabel={`${formatIsoDateDisplay(session.session_date)} · ${formatScheduleTimeRange(
+              session.start_time,
+              session.end_time
+            )}`}
+            state={substitution}
+            candidates={substituteCandidates}
           />
         </ModuleCard>
       ) : null}

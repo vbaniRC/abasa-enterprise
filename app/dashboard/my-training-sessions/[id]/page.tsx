@@ -10,7 +10,12 @@ import { SessionAttendancePanel } from "@/app/dashboard/training-sessions/_compo
 import {
   getMyAssignedSessionAttendance,
   getMyAssignedTrainingSessionById,
+  getMySessionSubstitutionState,
 } from "@/app/dashboard/my-training-sessions/_lib/data";
+import {
+  effectiveCoachLabel,
+  originalCoachLabel,
+} from "@/app/dashboard/training-sessions/_lib/substitutions";
 import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/date";
 import { formatScheduleTimeRange } from "@/app/dashboard/schedules/_lib/time";
 import { weekdayLabel } from "@/app/dashboard/schedules/_lib/weekday";
@@ -58,12 +63,16 @@ export default async function MyTrainingSessionDetailsPage({
   const attendance = session
     ? await getMyAssignedSessionAttendance(session.id).catch(() => null)
     : null;
+  const substitution = session
+    ? await getMySessionSubstitutionState(session.id).catch(() => null)
+    : null;
 
   const canRecord =
     Boolean(session) &&
     session?.status === "scheduled" &&
     Boolean(session?.roster_prepared_at) &&
-    Boolean(attendance?.prepared);
+    Boolean(attendance?.prepared) &&
+    (substitution ? substitution.can_conduct : true);
 
   const title = session
     ? `${formatIsoDateDisplay(session.session_date)} · ${weekdayLabel(
@@ -110,6 +119,27 @@ export default async function MyTrainingSessionDetailsPage({
           </div>
         )}
       </ModuleCard>
+
+      {session && substitution?.active ? (
+        <ModuleCard title="Coach substitution">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <MetadataRow
+              label="Original Coach"
+              value={originalCoachLabel(substitution)}
+            />
+            <MetadataRow
+              label="Effective Coach"
+              value={effectiveCoachLabel(substitution)}
+            />
+          </div>
+          {!substitution.can_conduct ? (
+            <p className="mt-4 text-sm text-content-muted">
+              A substitute is conducting this session. Attendance stays with the
+              effective coach.
+            </p>
+          ) : null}
+        </ModuleCard>
+      ) : null}
 
       {session && attendance ? (
         <ModuleCard
