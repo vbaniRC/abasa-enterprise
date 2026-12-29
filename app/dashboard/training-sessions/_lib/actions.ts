@@ -914,9 +914,29 @@ export async function reopenTrainingSessionAttendanceAction(
 const profileIdSchema = z.string().uuid("Invalid coach profile.");
 const assignmentIdSchema = z.string().uuid("Invalid assignment.");
 
+function availabilityWarningResult(payload: {
+  message?: string;
+  code?: string;
+  stale?: boolean;
+  evaluation?: {
+    fingerprint?: string;
+    reasons?: Array<{ code?: string; label?: string }>;
+  };
+}): TrainingSessionActionResult {
+  return {
+    ok: false,
+    code: payload.code,
+    stale: payload.stale === true,
+    fingerprint: payload.evaluation?.fingerprint,
+    reasons: payload.evaluation?.reasons ?? [],
+    message: payload.message ?? "Review the availability warning before saving.",
+  };
+}
+
 export async function assignTrainingSessionCoachAction(
   sessionId: string,
-  profileId: string
+  profileId: string,
+  availabilityAck?: string | null
 ): Promise<TrainingSessionActionResult> {
   const parsedSession = sessionIdSchema.safeParse(sessionId);
   const parsedProfile = profileIdSchema.safeParse(profileId);
@@ -933,6 +953,7 @@ export async function assignTrainingSessionCoachAction(
   const { data, error } = await userClient.rpc("assign_training_session_coach", {
     p_session_id: parsedSession.data,
     p_profile_id: parsedProfile.data,
+    p_availability_ack: availabilityAck || null,
   } as never);
 
   if (error) {
@@ -942,8 +963,20 @@ export async function assignTrainingSessionCoachAction(
     return { ok: false, message: "Unable to assign coach." };
   }
 
-  const payload = data as { ok?: boolean; code?: string; message?: string } | null;
+  const payload = data as {
+    ok?: boolean;
+    code?: string;
+    message?: string;
+    stale?: boolean;
+    evaluation?: {
+      fingerprint?: string;
+      reasons?: Array<{ code?: string; label?: string }>;
+    };
+  } | null;
   if (!payload?.ok) {
+    if (payload?.code === "availability_warning") {
+      return availabilityWarningResult(payload);
+    }
     return {
       ok: false,
       message: payload?.message ?? "Unable to assign coach.",
@@ -1006,7 +1039,8 @@ export async function assignTrainingSessionSubstituteAction(
   sessionId: string,
   originalCoachId: string,
   substituteCoachId: string,
-  reason: string
+  reason: string,
+  availabilityAck?: string | null
 ): Promise<TrainingSessionActionResult> {
   const parsedSession = sessionIdSchema.safeParse(sessionId);
   const parsedOriginal = coachIdSchema.safeParse(originalCoachId);
@@ -1040,6 +1074,7 @@ export async function assignTrainingSessionSubstituteAction(
       p_original_coach_id: parsedOriginal.data,
       p_substitute_coach_id: parsedSubstitute.data,
       p_reason: parsedReason.data,
+      p_availability_ack: availabilityAck || null,
     } as never
   );
 
@@ -1050,8 +1085,20 @@ export async function assignTrainingSessionSubstituteAction(
     return { ok: false, message: "Unable to assign a substitute." };
   }
 
-  const payload = data as { ok?: boolean; message?: string } | null;
+  const payload = data as {
+    ok?: boolean;
+    code?: string;
+    message?: string;
+    stale?: boolean;
+    evaluation?: {
+      fingerprint?: string;
+      reasons?: Array<{ code?: string; label?: string }>;
+    };
+  } | null;
   if (!payload?.ok) {
+    if (payload?.code === "availability_warning") {
+      return availabilityWarningResult(payload);
+    }
     return {
       ok: false,
       message: payload?.message ?? "Unable to assign a substitute.",

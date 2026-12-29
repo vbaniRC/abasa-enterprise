@@ -3,6 +3,10 @@ export type TrainingSessionStatus = "scheduled" | "cancelled";
 export type TrainingSessionActionResult = {
   ok: boolean;
   message: string;
+  code?: string;
+  stale?: boolean;
+  fingerprint?: string;
+  reasons?: Array<{ code?: string; label?: string }>;
 };
 
 export type TrainingSessionListItem = {

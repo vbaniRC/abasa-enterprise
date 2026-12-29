@@ -4,6 +4,7 @@ import { CoachIdentityPanel } from "@/app/dashboard/coaches/_components/CoachIde
 import { CoachPhotoUpload } from "@/app/dashboard/coaches/_components/CoachPhotoUpload";
 import { CoachProfileHeader } from "@/app/dashboard/coaches/_components/CoachProfileHeader";
 import { CoachRowActions } from "@/app/dashboard/coaches/_components/CoachRowActions";
+import { CoachProfileAvailability } from "@/app/dashboard/coaches/_components/CoachProfileAvailability";
 import { CoachProfileLicenses } from "@/app/dashboard/coaches/_components/CoachProfileLicenses";
 import { CoachTrainingAssignments } from "@/app/dashboard/coaches/_components/CoachTrainingAssignments";
 import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-actions";
@@ -78,6 +79,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
             canWrite={result.canWrite}
           />
           <CoachProfileLicenses coachId={result.coach.id} />
+          <CoachProfileAvailability coachId={result.coach.id} />
           <CoachTrainingAssignments
             coachId={result.coach.id}
             programsLabel={result.coach.programsLabel}

@@ -37,6 +37,8 @@ name: RLS security tests
       - "scripts/ci-coaches-c7a-isolated.sh"
       - "supabase/ci/coaches_staff_c7b/**"
       - "scripts/ci-coaches-c7b-isolated.sh"
+      - "supabase/ci/coaches_staff_c7c/**"
+      - "scripts/ci-coaches-c7c-isolated.sh"
       - "app/dashboard/members/_components/MemberActionsMenu.tsx"
       - "app/dashboard/members/_components/MemberAssignCoachAction.tsx"
       - "app/dashboard/_lib/authz.ts"
@@ -152,6 +154,8 @@ jobs:
           npx --yes tsx app/dashboard/coaches/_lib/coach-c7a-ui.contract.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-licenses.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-c7b-ui.contract.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-availability.test.ts
+          npx --yes tsx app/dashboard/coaches/_lib/coach-c7c-ui.contract.test.ts
           npx --yes tsx --test app/dashboard/coaches/_lib/coach-profile-assignments.test.ts
           npx --yes tsx app/dashboard/coaches/_lib/coach-delete.test.ts
           npx --yes tsx app/dashboard/_lib/authz.test.ts
