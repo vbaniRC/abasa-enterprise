@@ -444,6 +444,103 @@ begin
   end if;
   raise notice 'PASS coach identity rpc hides payroll HR columns';
 
+  -- Same-minute close must not lock attendance or submit a zero-duration draft.
+  insert into public.training_sessions (id, club_id, session_date, start_time, end_time, status)
+  values (
+    '20000000-0000-4000-8000-000000000003',
+    v_club_a,
+    '2026-12-21',
+    '18:00',
+    '19:30',
+    'scheduled'
+  );
+  insert into public.training_session_coaches (id, club_id, session_id, profile_id, revoked_at)
+  values (
+    '30000000-0000-4000-8000-000000000013',
+    v_club_a,
+    '20000000-0000-4000-8000-000000000003',
+    v_coach_a,
+    null
+  );
+  perform private.c4a_present(
+    v_coach_a,
+    '20000000-0000-4000-8000-000000000003',
+    v_club_a,
+    1
+  );
+  v_result := private.c4a_close(v_coach_a, '20000000-0000-4000-8000-000000000003');
+  if coalesce(v_result->>'ok', 'false') = 'true' then
+    raise exception 'CASE_TOO_SOON_FAIL same-minute close succeeded: %', v_result;
+  end if;
+  if (select attendance_closed_at from public.training_sessions where id = '20000000-0000-4000-8000-000000000003') is not null then
+    raise exception 'CASE_TOO_SOON_FAIL attendance closed before duration was valid';
+  end if;
+  if (select status from public.coach_work_records where training_session_id = '20000000-0000-4000-8000-000000000003') <> 'draft' then
+    raise exception 'CASE_TOO_SOON_FAIL timer left a non-draft state';
+  end if;
+  update public.coach_work_records
+  set started_at = now() - interval '5 minutes',
+      measured_started_at = now() - interval '5 minutes'
+  where training_session_id = '20000000-0000-4000-8000-000000000003';
+  v_result := private.c4a_close(v_coach_a, '20000000-0000-4000-8000-000000000003');
+  if coalesce(v_result->>'ok', 'false') <> 'true'
+     or (select status from public.coach_work_records where training_session_id = '20000000-0000-4000-8000-000000000003') <> 'submitted' then
+    raise exception 'CASE_TOO_SOON_FAIL retry close did not submit: %', v_result;
+  end if;
+  raise notice 'PASS same-minute close stays retryable and does not lock attendance';
+
+  -- Over-limit timers close attendance, stay draft, and can be corrected by a manager.
+  insert into public.training_sessions (id, club_id, session_date, start_time, end_time, status)
+  values (
+    '20000000-0000-4000-8000-000000000004',
+    v_club_a,
+    '2026-12-22',
+    '18:00',
+    '19:30',
+    'scheduled'
+  );
+  insert into public.training_session_coaches (id, club_id, session_id, profile_id, revoked_at)
+  values (
+    '30000000-0000-4000-8000-000000000014',
+    v_club_a,
+    '20000000-0000-4000-8000-000000000004',
+    v_coach_a,
+    null
+  );
+  perform private.c4a_present(
+    v_coach_a,
+    '20000000-0000-4000-8000-000000000004',
+    v_club_a,
+    1
+  );
+  update public.coach_work_records
+  set started_at = now() - interval '25 hours',
+      measured_started_at = now() - interval '25 hours'
+  where training_session_id = '20000000-0000-4000-8000-000000000004';
+  v_result := private.c4a_close(v_coach_a, '20000000-0000-4000-8000-000000000004');
+  if coalesce(v_result->>'ok', 'false') <> 'true'
+     or (select attendance_closed_at from public.training_sessions where id = '20000000-0000-4000-8000-000000000004') is null
+     or (select status from public.coach_work_records where training_session_id = '20000000-0000-4000-8000-000000000004') <> 'draft' then
+    raise exception 'CASE_OVERLIMIT_FAIL %', v_result;
+  end if;
+  select id, measured_started_at into v_record, v_measured
+  from public.coach_work_records
+  where training_session_id = '20000000-0000-4000-8000-000000000004';
+  perform private.c4a_as(v_admin);
+  set local role authenticated;
+  v_result := public.correct_approved_coach_work_record(
+    v_record, '2026-12-22', '18:00', '19:30', null, 'Corrected over-limit timer'
+  );
+  reset role;
+  if coalesce(v_result->>'ok', 'false') <> 'true'
+     or (v_result->'record'->>'status') <> 'submitted' then
+    raise exception 'CASE_OVERLIMIT_FAIL draft correction failed: %', v_result;
+  end if;
+  if (select measured_started_at from public.coach_work_records where id = v_record) is distinct from v_measured then
+    raise exception 'CASE_OVERLIMIT_FAIL measured start was replaced';
+  end if;
+  raise notice 'PASS over-limit draft can be corrected without replacing measured start';
+
   raise notice 'CI_COACHES_C4A_SQL_OK';
 end;
 $$;

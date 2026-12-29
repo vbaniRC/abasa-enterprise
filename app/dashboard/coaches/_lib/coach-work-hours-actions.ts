@@ -180,20 +180,35 @@ export async function getClubSubmittedWorkHours(): Promise<CoachWorkWorkspace> {
   }
 
   const timeZone = await loadClubTimeZone(client);
-  const { data, error } = await client
+  const submittedQuery = await client
     .from("coach_work_records")
     .select("*")
     .eq("club_id", access.clubId)
-    .in("status", ["draft", "submitted", "approved", "rejected"])
+    .eq("status", "submitted")
+    .order("submitted_at", { ascending: true })
+    .limit(COACH_WORK_REVIEW_LIMIT);
+
+  if (submittedQuery.error) {
+    return { ...empty, message: "Work records could not be loaded." };
+  }
+
+  const otherQuery = await client
+    .from("coach_work_records")
+    .select("*")
+    .eq("club_id", access.clubId)
+    .in("status", ["draft", "approved", "rejected"])
     .order("work_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(COACH_WORK_REVIEW_LIMIT);
 
-  if (error) {
+  if (otherQuery.error) {
     return { ...empty, message: "Work records could not be loaded." };
   }
 
-  const records = ((data ?? []) as Array<Record<string, unknown>>)
+  const records = ([
+    ...((submittedQuery.data ?? []) as Array<Record<string, unknown>>),
+    ...((otherQuery.data ?? []) as Array<Record<string, unknown>>),
+  ])
     .map(mapRecord)
     .filter((row): row is CoachWorkRecord => Boolean(row));
 

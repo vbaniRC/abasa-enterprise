@@ -147,6 +147,7 @@ export function CoachWorkReviewPanel({
           isManager: true,
         });
         const canCorrect =
+          record.status === "draft" ||
           record.status === "submitted" ||
           record.status === "approved" ||
           record.status === "rejected";

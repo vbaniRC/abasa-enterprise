@@ -76,6 +76,8 @@ pass("C4a writes use authenticated RPCs and coaches cannot read work records", (
   assert.match(actions, /get_coach_work_club_timezone/);
   assert.match(actions, /approve_coach_work_record/);
   assert.match(actions, /correct_approved_coach_work_record/);
+  assert.match(actions, /\.eq\("status", "submitted"\)/);
+  assert.match(actions, /\.in\("status", \["draft", "approved", "rejected"\]\)/);
   assert.match(migration, /security definer/i);
   assert.doesNotMatch(migration, /create policy coaches_select_own_linked/);
   assert.match(migration, /return v_is_manager;/);

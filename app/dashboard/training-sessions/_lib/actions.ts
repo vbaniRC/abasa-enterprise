@@ -869,7 +869,7 @@ export async function closeTrainingSessionAttendanceAction(
   }
 
   revalidateAttendancePaths(parsedId.data);
-  return { ok: true, message: "Training closed." };
+  return { ok: true, message: payload.message ?? "Training closed." };
 }
 
 export async function reopenTrainingSessionAttendanceAction(

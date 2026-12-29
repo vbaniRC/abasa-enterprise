@@ -1014,8 +1014,12 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Work record was not found');
   end if;
 
-  if v_existing.status not in ('submitted', 'approved', 'rejected') then
-    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only submitted, approved, or rejected work can be corrected');
+  if v_existing.status not in ('draft', 'submitted', 'approved', 'rejected') then
+    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only draft, submitted, approved, or rejected work can be corrected');
+  end if;
+
+  if v_existing.status = 'draft' and v_existing.measured_started_at is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only automatically measured draft work can be corrected');
   end if;
 
   if v_existing.work_type = 'OTHER' and (v_description is null or length(v_description) < 3) then
@@ -1044,7 +1048,18 @@ begin
     ended_at = v_ended,
     duration_minutes = v_duration,
     description = coalesce(v_description, v_existing.description),
-    status = case when v_existing.status = 'rejected' then 'submitted' else v_existing.status end,
+    status = case
+      when v_existing.status in ('rejected', 'draft') then 'submitted'
+      else v_existing.status
+    end,
+    submitted_at = case
+      when v_existing.status = 'draft' then coalesce(v_existing.submitted_at, now())
+      else v_existing.submitted_at
+    end,
+    submitted_by = case
+      when v_existing.status = 'draft' then coalesce(v_existing.submitted_by, v_existing.created_by)
+      else v_existing.submitted_by
+    end,
     rejected_at = case when v_existing.status = 'rejected' then null else v_existing.rejected_at end,
     rejected_by = case when v_existing.status = 'rejected' then null else v_existing.rejected_by end,
     rejection_reason = case when v_existing.status = 'rejected' then null else v_existing.rejection_reason end,
@@ -1391,14 +1406,38 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'You cannot close this training session');
   end if;
 
+  -- Only the coach who performs Close Training can finalize their own timer.
+  -- A manager close does not invent end timestamps for other coaches.
+  if v_coach_id is not null then
+    select * into v_row
+    from public.coach_work_records as r
+    where r.coach_id = v_coach_id
+      and r.training_session_id = p_session_id
+    for update;
+
+    if found and v_row.status = 'draft' and v_row.ended_at is null then
+      v_duration := floor(extract(epoch from (v_now - v_row.started_at)) / 60)::integer;
+
+      -- A close in the same minute cannot produce a valid duration.
+      -- Keep attendance open so Close Training can be retried.
+      if v_duration <= 0 and v_session.attendance_closed_at is null then
+        return jsonb_build_object(
+          'ok', false,
+          'code', 'too_soon',
+          'closed', false,
+          'work_submitted', false,
+          'message', 'Training cannot be closed yet. Try Close Training again shortly.'
+        );
+      end if;
+    end if;
+  end if;
+
   if v_session.attendance_closed_at is null then
     update public.training_sessions
     set attendance_closed_at = v_now
     where id = v_session.id;
   end if;
 
-  -- Only the coach who performs Close Training can finalize their own timer.
-  -- A manager close does not invent end timestamps for other coaches.
   if v_coach_id is not null then
     select * into v_row
     from public.coach_work_records as r
@@ -1411,11 +1450,13 @@ begin
         v_duration := private.coach_work_duration_minutes(v_row.started_at, v_now);
       exception
         when others then
+          -- Over-limit timers stay draft with the original measured start.
+          -- Managers can correct the draft; coaches are not shown duration.
           return jsonb_build_object(
             'ok', true,
             'closed', true,
             'work_submitted', false,
-            'message', 'Training closed. Work time could not be finalized yet.'
+            'message', 'Training closed.'
           );
       end;
 
