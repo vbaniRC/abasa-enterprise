@@ -44,6 +44,11 @@ export function CoachCompensationOverview({
       <ModuleCard title={copy.overview}>
         <p className="mb-4 text-sm text-content-muted">{copy.boundaryNote}</p>
         <p className="mb-4 text-sm text-content-muted">{copy.notConfiguredHint}</p>
+        <p className="mb-4 text-sm">
+          <Link href="/dashboard/coaches/compensation/monthly" className={ui.link}>
+            Monthly Preview
+          </Link>
+        </p>
         {rows.length === 0 ? (
           <p className="text-sm text-content-muted">{copy.empty}</p>
         ) : (
