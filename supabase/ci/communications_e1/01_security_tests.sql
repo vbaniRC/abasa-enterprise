@@ -579,6 +579,24 @@ begin
     raise exception 'draft leftovers must not hide a sent campaign';
   end if;
 
+  perform set_config('request.jwt.claim.sub', '', true);
+  result := public.record_communication_delivery_event(
+    message_mix_sent, 'evt-mix-delivered', 'delivered', now()
+  );
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'mixed campaign delivery event must append';
+  end if;
+  if not exists (
+    select 1
+    from public.communication_campaigns
+    where id = campaign_mix
+      and status = 'delivered'
+      and completed_at is null
+  ) then
+    raise exception 'delivered campaigns must not regress to draft';
+  end if;
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+
   result := public.create_communication_message(
     campaign_mix, 'Failed', '<p>Hi</p>', 'Hi'
   );

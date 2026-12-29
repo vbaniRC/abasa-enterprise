@@ -720,6 +720,7 @@ declare
   v_any_bounced boolean := false;
   v_any_failed boolean := false;
   v_all_delivered boolean := false;
+  v_any_delivered boolean := false;
   v_any_sent boolean := false;
   v_any_progressed boolean := false;
   v_queued boolean := false;
@@ -741,6 +742,7 @@ begin
     coalesce(bool_or(m.status = 'bounced'), false),
     coalesce(bool_or(m.status = 'failed'), false),
     coalesce(bool_and(m.status = 'delivered'), false),
+    coalesce(bool_or(m.status = 'delivered'), false),
     coalesce(bool_or(m.status = 'sent'), false),
     coalesce(bool_or(m.status is distinct from 'draft'), false)
   into
@@ -751,6 +753,7 @@ begin
     v_any_bounced,
     v_any_failed,
     v_all_delivered,
+    v_any_delivered,
     v_any_sent,
     v_any_progressed
   from public.communication_messages as m
@@ -786,8 +789,10 @@ begin
     v_status := 'bounced';
   elsif v_any_failed then
     v_status := 'failed';
-  elsif v_all_delivered then
+  elsif v_all_delivered or v_any_delivered then
     v_status := 'delivered';
+  elsif v_any_progressed then
+    v_status := 'sent';
   end if;
 
   update public.communication_campaigns as c
