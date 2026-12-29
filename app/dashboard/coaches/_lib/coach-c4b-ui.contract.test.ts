@@ -26,6 +26,11 @@ pass("monthly overview is manager gated and club scoped", () => {
   assert.doesNotMatch(actions, /getMembersAdminClient/);
   assert.match(actions, /\.eq\("club_id", clubId\)/);
   assert.match(actions, /get_coach_work_club_timezone/);
+  assert.match(actions, /loadPagedRows/);
+  assert.match(actions, /\.range\(from, to\)/);
+  assert.match(actions, /from\("training_sessions"\)/);
+  assert.match(actions, /\.order\("session_date"/);
+  assert.match(actions, /PAGE_SIZE = 500/);
   assert.match(coachesPage, /\/dashboard\/coaches\/work-hours\/monthly/);
   assert.match(coachesPage, /Work Hours/);
 });

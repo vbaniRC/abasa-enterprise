@@ -18,6 +18,9 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-work-hours-monthly";
 
 const QUERY_CHUNK = 100;
+/** Stay below PostgREST max_rows so a full page is not a silent truncation. */
+const PAGE_SIZE = 500;
+const MAX_PAGES = 40;
 
 export type MonthlyCoachOption = {
   id: string;
@@ -83,6 +86,36 @@ function coachName(row: Record<string, unknown>) {
   return `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "Coach";
 }
 
+async function loadPagedRows(
+  run: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+): Promise<
+  | { ok: true; rows: Array<Record<string, unknown>> }
+  | { ok: false; message: string }
+> {
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await run(from, from + PAGE_SIZE - 1);
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    const batch = (data ?? []) as Array<Record<string, unknown>>;
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) {
+      return { ok: true, rows };
+    }
+  }
+
+  return {
+    ok: false,
+    message: "Monthly work hours exceeded the bounded load limit.",
+  };
+}
+
 export async function getMonthlyWorkHoursOverview(input: {
   year?: string;
   month?: string;
@@ -118,14 +151,18 @@ export async function getMonthlyWorkHoursOverview(input: {
   const bounds = monthDateBounds(filters.year, filters.month);
   const clubId = access.clubId;
 
-  const coachesQuery = await client
-    .from("coaches")
-    .select("id, first_name, last_name")
-    .eq("club_id", clubId)
-    .order("last_name", { ascending: true })
-    .order("first_name", { ascending: true });
+  const coachesQuery = await loadPagedRows((from, to) =>
+    client
+      .from("coaches")
+      .select("id, first_name, last_name")
+      .eq("club_id", clubId)
+      .order("last_name", { ascending: true })
+      .order("first_name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (coachesQuery.error) {
+  if (!coachesQuery.ok) {
     return {
       ...unavailable,
       timeZone,
@@ -134,7 +171,7 @@ export async function getMonthlyWorkHoursOverview(input: {
     };
   }
 
-  const coachOptions = ((coachesQuery.data ?? []) as Array<Record<string, unknown>>)
+  const coachOptions = coachesQuery.rows
     .map((row) => ({
       id: String(row.id ?? ""),
       name: coachName(row),
@@ -145,14 +182,19 @@ export async function getMonthlyWorkHoursOverview(input: {
     );
   const coachNames = new Map(coachOptions.map((coach) => [coach.id, coach.name]));
 
-  const sessionsQuery = await client
-    .from("training_sessions")
-    .select("id, session_date, start_time, end_time, group_id")
-    .eq("club_id", clubId)
-    .gte("session_date", bounds.start)
-    .lt("session_date", bounds.endExclusive);
+  const sessionsQuery = await loadPagedRows((from, to) =>
+    client
+      .from("training_sessions")
+      .select("id, session_date, start_time, end_time, group_id")
+      .eq("club_id", clubId)
+      .gte("session_date", bounds.start)
+      .lt("session_date", bounds.endExclusive)
+      .order("session_date", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
-  if (sessionsQuery.error) {
+  if (!sessionsQuery.ok) {
     return {
       ...unavailable,
       timeZone,
@@ -162,7 +204,7 @@ export async function getMonthlyWorkHoursOverview(input: {
     };
   }
 
-  const sessions = (sessionsQuery.data ?? []) as Array<Record<string, unknown>>;
+  const sessions = sessionsQuery.rows;
   const sessionById = new Map<
     string,
     {
@@ -211,19 +253,23 @@ export async function getMonthlyWorkHoursOverview(input: {
   const rawRecords: Array<Record<string, unknown>> = [];
   const sessionIds = Array.from(sessionById.keys());
   for (const sessionChunk of chunk(sessionIds, QUERY_CHUNK)) {
-    let query = client
-      .from("coach_work_records")
-      .select(
-        "id, club_id, coach_id, training_session_id, work_date, started_at, ended_at, duration_minutes, status, approved_at, rejected_at, rejection_reason"
-      )
-      .eq("club_id", clubId)
-      .in("training_session_id", sessionChunk)
-      .in("status", statusFilter);
-    if (filters.coachId) {
-      query = query.eq("coach_id", filters.coachId);
-    }
-    const { data, error } = await query;
-    if (error) {
+    const recordsQuery = await loadPagedRows((from, to) => {
+      let query = client
+        .from("coach_work_records")
+        .select(
+          "id, club_id, coach_id, training_session_id, work_date, started_at, ended_at, duration_minutes, status, approved_at, rejected_at, rejection_reason"
+        )
+        .eq("club_id", clubId)
+        .in("training_session_id", sessionChunk)
+        .in("status", statusFilter)
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (filters.coachId) {
+        query = query.eq("coach_id", filters.coachId);
+      }
+      return query;
+    });
+    if (!recordsQuery.ok) {
       return {
         ...unavailable,
         timeZone,
@@ -232,24 +278,28 @@ export async function getMonthlyWorkHoursOverview(input: {
         overview: emptyOverview(filters),
       };
     }
-    rawRecords.push(...((data ?? []) as Array<Record<string, unknown>>));
+    rawRecords.push(...recordsQuery.rows);
   }
 
-  let fallbackQuery = client
-    .from("coach_work_records")
-    .select(
-      "id, club_id, coach_id, training_session_id, work_date, started_at, ended_at, duration_minutes, status, approved_at, rejected_at, rejection_reason"
-    )
-    .eq("club_id", clubId)
-    .is("training_session_id", null)
-    .gte("work_date", bounds.start)
-    .lt("work_date", bounds.endExclusive)
-    .in("status", statusFilter);
-  if (filters.coachId) {
-    fallbackQuery = fallbackQuery.eq("coach_id", filters.coachId);
-  }
-  const fallback = await fallbackQuery;
-  if (fallback.error) {
+  const fallback = await loadPagedRows((from, to) => {
+    let query = client
+      .from("coach_work_records")
+      .select(
+        "id, club_id, coach_id, training_session_id, work_date, started_at, ended_at, duration_minutes, status, approved_at, rejected_at, rejection_reason"
+      )
+      .eq("club_id", clubId)
+      .is("training_session_id", null)
+      .gte("work_date", bounds.start)
+      .lt("work_date", bounds.endExclusive)
+      .in("status", statusFilter)
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (filters.coachId) {
+      query = query.eq("coach_id", filters.coachId);
+    }
+    return query;
+  });
+  if (!fallback.ok) {
     return {
       ...unavailable,
       timeZone,
@@ -258,7 +308,7 @@ export async function getMonthlyWorkHoursOverview(input: {
       overview: emptyOverview(filters),
     };
   }
-  rawRecords.push(...((fallback.data ?? []) as Array<Record<string, unknown>>));
+  rawRecords.push(...fallback.rows);
 
   const source: MonthlyWorkSourceRecord[] = [];
   for (const row of rawRecords) {
