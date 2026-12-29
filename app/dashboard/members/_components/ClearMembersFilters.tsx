@@ -1,10 +1,8 @@
 "use client";
 
-import { useTransition } from "react";
-import { useRouter } from "next/navigation";
-
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
+import { useMembersDirectoryNavigation } from "@/app/dashboard/members/_components/members-directory-navigation";
 
 type ClearMembersFiltersProps = {
   className?: string;
@@ -16,18 +14,17 @@ export function ClearMembersFilters({
   className,
   label = "Clear filters",
 }: ClearMembersFiltersProps) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { navigate } = useMembersDirectoryNavigation();
 
   return (
     <button
       type="button"
       className={className ?? ui.btnSecondary}
-      disabled={isPending}
       onClick={() => {
-        startTransition(() => {
-          router.push(buildMembersHref({}));
-        });
+        navigate(buildMembersHref({}));
+        document
+          .querySelector<HTMLInputElement>('input[aria-label="Search members"]')
+          ?.focus();
       }}
     >
       {label}

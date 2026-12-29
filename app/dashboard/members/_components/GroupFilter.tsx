@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { buildMembersHref } from "@/app/dashboard/members/_components/filterUrl";
+import { useMembersDirectoryNavigation } from "@/app/dashboard/members/_components/members-directory-navigation";
 import {
   membersGroupFilterLabel,
   parseMembersGroupFilter,
@@ -34,7 +34,7 @@ export function GroupFilter({
   status,
   program,
 }: GroupFilterProps) {
-  const router = useRouter();
+  const { navigate: navigateDirectory } = useMembersDirectoryNavigation();
   const [open, setOpen] = useState(false);
   const [draftIds, setDraftIds] = useState<string[] | null>(null);
   const [pendingGroups, setPendingGroups] = useState<PendingGroupNav[]>([]);
@@ -83,7 +83,7 @@ export function GroupFilter({
       page: 1,
     });
     const separator = href.includes("?") ? "&" : "?";
-    router.push(`${href}${separator}groupSeq=${seq}`);
+    navigateDirectory(`${href}${separator}groupSeq=${seq}`);
   }
 
   function toggleGroup(groupId: string) {
