@@ -1022,6 +1022,23 @@ begin
     return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only automatically measured draft work can be corrected');
   end if;
 
+  if v_existing.status = 'draft' then
+    if v_existing.training_session_id is null
+       or not exists (
+         select 1
+         from public.training_sessions as ts
+         where ts.id = v_existing.training_session_id
+           and ts.club_id = v_existing.club_id
+           and ts.attendance_closed_at is not null
+       ) then
+      return jsonb_build_object(
+        'ok', false,
+        'code', 'invalid_transition',
+        'message', 'Draft work can be corrected only after attendance is closed'
+      );
+    end if;
+  end if;
+
   if v_existing.work_type = 'OTHER' and (v_description is null or length(v_description) < 3) then
     return jsonb_build_object('ok', false, 'code', 'description_required', 'message', 'Other work requires a description');
   end if;
@@ -1419,12 +1436,13 @@ begin
       v_duration := floor(extract(epoch from (v_now - v_row.started_at)) / 60)::integer;
 
       -- A close in the same minute cannot produce a valid duration.
-      -- Keep attendance open so Close Training can be retried.
-      if v_duration <= 0 and v_session.attendance_closed_at is null then
+      -- Leave the timer open so Close Training can be retried, even if
+      -- another coach or a manager already closed attendance.
+      if v_duration <= 0 then
         return jsonb_build_object(
           'ok', false,
           'code', 'too_soon',
-          'closed', false,
+          'closed', v_session.attendance_closed_at is not null,
           'work_submitted', false,
           'message', 'Training cannot be closed yet. Try Close Training again shortly.'
         );

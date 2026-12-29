@@ -49,6 +49,7 @@ export type CoachWorkWorkspace = {
     CoachWorkRecord & {
       coachName?: string;
       sessionLabel?: string;
+      attendanceClosed?: boolean;
       audit?: CoachWorkAuditEntry[];
     }
   >;
@@ -238,16 +239,21 @@ export async function getClubSubmittedWorkHours(): Promise<CoachWorkWorkspace> {
   }
 
   const sessionLabels = new Map<string, string>();
+  const sessionClosed = new Map<string, boolean>();
   if (sessionIds.length > 0) {
     const { data: sessions } = await client
       .from("training_sessions")
-      .select("id, session_date, start_time, end_time")
+      .select("id, session_date, start_time, end_time, attendance_closed_at")
       .eq("club_id", access.clubId)
       .in("id", sessionIds);
     for (const session of (sessions ?? []) as Array<Record<string, unknown>>) {
       sessionLabels.set(
         String(session.id),
         `${session.session_date} ${sliceTimeHm(String(session.start_time ?? ""))}–${sliceTimeHm(String(session.end_time ?? ""))}`
+      );
+      sessionClosed.set(
+        String(session.id),
+        Boolean(session.attendance_closed_at)
       );
     }
   }
@@ -299,6 +305,9 @@ export async function getClubSubmittedWorkHours(): Promise<CoachWorkWorkspace> {
       sessionLabel: row.training_session_id
         ? sessionLabels.get(row.training_session_id) ?? row.description ?? "Training"
         : row.description ?? "Other work",
+      attendanceClosed: row.training_session_id
+        ? sessionClosed.get(row.training_session_id) === true
+        : false,
       audit: auditByRecord.get(row.id) ?? [],
     })),
   };

@@ -302,23 +302,21 @@ export function SessionAttendancePanel({
               {isPending ? "Saving…" : "Save Attendance"}
             </button>
           ) : null}
-          {attendance.attendance_closed && canReopen ? null : (
-            <button
-              type="button"
-              className={ui.btnSecondary}
-              disabled={isPending || hasChanges}
-              onClick={() => {
-                startTransition(async () => {
-                  const result = await closeTrainingSessionAttendanceAction(
-                    sessionId
-                  );
-                  setFeedback(result);
-                });
-              }}
-            >
-              Close Training
-            </button>
-          )}
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            disabled={isPending || hasChanges}
+            onClick={() => {
+              startTransition(async () => {
+                const result = await closeTrainingSessionAttendanceAction(
+                  sessionId
+                );
+                setFeedback(result);
+              });
+            }}
+          >
+            Close Training
+          </button>
           {canReopen && attendance.attendance_closed ? (
             <button
               type="button"

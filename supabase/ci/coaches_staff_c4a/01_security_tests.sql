@@ -541,6 +541,89 @@ begin
   end if;
   raise notice 'PASS over-limit draft can be corrected without replacing measured start';
 
+  -- Draft correction must not finalize a timer while attendance is still open.
+  insert into public.training_sessions (id, club_id, session_date, start_time, end_time, status)
+  values (
+    '20000000-0000-4000-8000-000000000005',
+    v_club_a,
+    '2026-12-23',
+    '18:00',
+    '19:30',
+    'scheduled'
+  );
+  insert into public.training_session_coaches (id, club_id, session_id, profile_id, revoked_at)
+  values
+    (
+      '30000000-0000-4000-8000-000000000015',
+      v_club_a,
+      '20000000-0000-4000-8000-000000000005',
+      v_coach_a,
+      null
+    ),
+    (
+      '30000000-0000-4000-8000-000000000016',
+      v_club_a,
+      '20000000-0000-4000-8000-000000000005',
+      v_coach_b,
+      null
+    );
+  perform private.c4a_present(
+    v_coach_a,
+    '20000000-0000-4000-8000-000000000005',
+    v_club_a,
+    1
+  );
+  select id into v_record
+  from public.coach_work_records
+  where training_session_id = '20000000-0000-4000-8000-000000000005'
+    and coach_id = v_hr_a;
+  perform private.c4a_as(v_admin);
+  set local role authenticated;
+  v_result := public.correct_approved_coach_work_record(
+    v_record, '2026-12-23', '18:00', '19:30', null, 'Should not finalize open timer'
+  );
+  reset role;
+  if coalesce(v_result->>'ok', 'false') = 'true'
+     or (select status from public.coach_work_records where id = v_record) <> 'draft'
+     or (select ended_at from public.coach_work_records where id = v_record) is not null then
+    raise exception 'CASE_OPEN_DRAFT_FAIL correction finalized an open timer: %', v_result;
+  end if;
+  raise notice 'PASS draft correction cannot finalize a timer while attendance is open';
+
+  -- If another coach already closed attendance, a same-minute close stays retryable.
+  perform private.c4a_present(
+    v_coach_b,
+    '20000000-0000-4000-8000-000000000005',
+    v_club_a,
+    2
+  );
+  update public.coach_work_records
+  set started_at = now() - interval '5 minutes',
+      measured_started_at = now() - interval '5 minutes'
+  where training_session_id = '20000000-0000-4000-8000-000000000005'
+    and coach_id = v_hr_a;
+  v_result := private.c4a_close(v_coach_a, '20000000-0000-4000-8000-000000000005');
+  if coalesce(v_result->>'ok', 'false') <> 'true' then
+    raise exception 'CASE_LATE_TOO_SOON_FAIL first coach close failed: %', v_result;
+  end if;
+  v_result := private.c4a_close(v_coach_b, '20000000-0000-4000-8000-000000000005');
+  if coalesce(v_result->>'ok', 'false') = 'true'
+     or (select status from public.coach_work_records where training_session_id = '20000000-0000-4000-8000-000000000005' and coach_id = v_hr_b) <> 'draft'
+     or (select attendance_closed_at from public.training_sessions where id = '20000000-0000-4000-8000-000000000005') is null then
+    raise exception 'CASE_LATE_TOO_SOON_FAIL late same-minute close reported success: %', v_result;
+  end if;
+  update public.coach_work_records
+  set started_at = now() - interval '5 minutes',
+      measured_started_at = now() - interval '5 minutes'
+  where training_session_id = '20000000-0000-4000-8000-000000000005'
+    and coach_id = v_hr_b;
+  v_result := private.c4a_close(v_coach_b, '20000000-0000-4000-8000-000000000005');
+  if coalesce(v_result->>'ok', 'false') <> 'true'
+     or (select status from public.coach_work_records where training_session_id = '20000000-0000-4000-8000-000000000005' and coach_id = v_hr_b) <> 'submitted' then
+    raise exception 'CASE_LATE_TOO_SOON_FAIL retry after closed attendance did not submit: %', v_result;
+  end if;
+  raise notice 'PASS late same-minute close stays retryable after attendance is closed';
+
   raise notice 'CI_COACHES_C4A_SQL_OK';
 end;
 $$;

@@ -60,6 +60,7 @@ pass("manager review distinguishes measured time from approved time", () => {
   assert.match(panel, /copy.correctionReason/);
   assert.match(panel, /copy.auditHistory/);
   assert.match(panel, /Save correction/);
+  assert.match(panel, /record.status === "draft" && record.attendanceClosed === true/);
 });
 
 pass("C4a writes use authenticated RPCs and coaches cannot read work records", () => {
