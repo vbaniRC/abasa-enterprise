@@ -9,8 +9,10 @@ name: Coaches C4a isolated tests
       - "supabase/ci/coaches_staff_c4a/**"
       - "scripts/ci-coaches-c4a-isolated.sh"
       - "app/dashboard/coaches/**"
-      - "app/dashboard/my-work-hours/**"
+      - "app/dashboard/training-sessions/**"
+      - "app/dashboard/my-training-sessions/**"
       - "app/dashboard/_lib/authz-shared.ts"
+      - "components/Sidebar.tsx"
       - "schema.sql"
       - ".github/workflows/coaches-c4a-isolated-tests.yml"
 

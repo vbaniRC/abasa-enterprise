@@ -47,6 +47,9 @@ export type CoachWorkHoursMessages = {
   selfApprovalBlocked: string;
   selectSession: string;
   edit: string;
+  measuredTime: string;
+  approvedTime: string;
+  auditHistory: string;
 };
 
 const EN: CoachWorkHoursMessages = {
@@ -75,22 +78,25 @@ const EN: CoachWorkHoursMessages = {
   confirmApprove: "Approve this work record?",
   reviewTitle: "Work Hours Review",
   reviewDescription:
-    "Review submitted coach work. A scheduled Training Session is not completed work until it is recorded and approved.",
+    "Review automatically recorded coach work from Attendance. Measured times stay in the audit history when a manager corrects them.",
   myWorkHours: "My Work Hours",
   myWorkHoursDescription:
     "Record actual work time. Scheduled sessions are not converted into worked hours automatically.",
   emptyRecent: "No work entries yet.",
-  emptyReview: "No submitted work records.",
+  emptyReview: "No work records to review.",
   schemaUnavailable:
     "Work hours are not available until the C4a database migration is applied.",
   coach: "Coach",
   sessionOrDescription: "Session or description",
   cancel: "Cancel",
   correctionReason: "Correction reason",
-  correctApproved: "Correct approved work",
+  correctApproved: "Correct work times",
   selfApprovalBlocked: "You cannot approve work that you submitted.",
   selectSession: "Select a session",
   edit: "Edit",
+  measuredTime: "Automatically measured time",
+  approvedTime: "Manager-approved time",
+  auditHistory: "Audit history",
 };
 
 const HR: CoachWorkHoursMessages = {
@@ -119,22 +125,25 @@ const HR: CoachWorkHoursMessages = {
   confirmApprove: "Odobriti ovaj unos rada?",
   reviewTitle: "Pregled radnih sati",
   reviewDescription:
-    "Pregledajte predani rad trenera. Zakazani trening nije odrađeni rad dok se ne evidentira i odobri.",
+    "Pregledajte automatski evidentirani rad trenera iz evidencije dolazaka. Izmjerena vremena ostaju u povijesti kada ih voditelj ispravi.",
   myWorkHours: "Moji radni sati",
   myWorkHoursDescription:
     "Evidentirajte stvarno radno vrijeme. Zakazani termini se ne pretvaraju automatski u odrađene sate.",
   emptyRecent: "Još nema unosa rada.",
-  emptyReview: "Nema predanih unosa rada.",
+  emptyReview: "Nema unosa rada za pregled.",
   schemaUnavailable:
     "Radni sati nisu dostupni dok se ne primijeni C4a migracija baze.",
   coach: "Trener",
   sessionOrDescription: "Termin ili opis",
   cancel: "Odustani",
   correctionReason: "Razlog ispravka",
-  correctApproved: "Ispravi odobreni rad",
+  correctApproved: "Ispravi radno vrijeme",
   selfApprovalBlocked: "Ne možete odobriti rad koji ste sami predali.",
   selectSession: "Odaberite termin",
   edit: "Uredi",
+  measuredTime: "Automatski izmjereno vrijeme",
+  approvedTime: "Vrijeme koje je odobrio voditelj",
+  auditHistory: "Povijest izmjena",
 };
 
 export function coachWorkHoursMessages(

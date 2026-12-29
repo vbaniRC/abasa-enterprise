@@ -113,5 +113,12 @@ pass("approved records stay locked and self-approval is blocked", () => {
 pass("work hours copy is catalogued in English and Croatian", () => {
   assert.equal(coachWorkHoursMessages("en").workHours, "Work Hours");
   assert.equal(coachWorkHoursMessages("hr").workHours, "Radni sati");
-  assert.equal(coachWorkHoursMessages("en").recordWork, "Record Work");
+  assert.equal(
+    coachWorkHoursMessages("en").measuredTime,
+    "Automatically measured time"
+  );
+  assert.equal(
+    coachWorkHoursMessages("en").approvedTime,
+    "Manager-approved time"
+  );
 });

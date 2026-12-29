@@ -64,6 +64,7 @@ export type TrainingSessionAttendanceState = {
   prepared: boolean;
   prepared_at: string | null;
   session_status: TrainingSessionStatus;
+  attendance_closed: boolean;
   members: TrainingSessionAttendanceMember[];
   counts: TrainingSessionAttendanceCounts;
 };

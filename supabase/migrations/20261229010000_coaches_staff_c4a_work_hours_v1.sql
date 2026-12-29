@@ -3,7 +3,10 @@
 -- Creating this file is authorized. Executing it in production is NOT authorized.
 --
 -- A scheduled Training Session is not automatically completed work.
--- Actual work must be recorded explicitly, then submitted and approved.
+-- Training work starts when an assigned coach successfully marks the first
+-- Present, and ends when that same coach successfully closes attendance.
+-- Close Training by a manager does not invent end timestamps for coaches
+-- who did not perform that close.
 --
 -- Club timezone policy:
 --   Timestamps are stored as timestamptz (UTC instants).
@@ -30,8 +33,10 @@ create table if not exists public.coach_work_records (
   training_session_id uuid null,
   work_date date not null,
   started_at timestamptz not null,
-  ended_at timestamptz not null,
-  duration_minutes integer not null,
+  ended_at timestamptz null,
+  duration_minutes integer null,
+  measured_started_at timestamptz null,
+  measured_ended_at timestamptz null,
   work_type text not null,
   description text null,
   status text not null default 'draft',
@@ -51,11 +56,16 @@ create table if not exists public.coach_work_records (
   constraint coach_work_records_status_check
     check (status in ('draft', 'submitted', 'approved', 'rejected')),
   constraint coach_work_records_duration_positive
-    check (duration_minutes > 0),
+    check (duration_minutes is null or duration_minutes > 0),
   constraint coach_work_records_duration_max
-    check (duration_minutes <= 1440),
+    check (duration_minutes is null or duration_minutes <= 1440),
   constraint coach_work_records_end_after_start
-    check (ended_at > started_at),
+    check (ended_at is null or ended_at > started_at),
+  constraint coach_work_records_closed_fields
+    check (
+      status = 'draft'
+      or (ended_at is not null and duration_minutes is not null)
+    ),
   constraint coach_work_records_training_session_required
     check (
       (work_type = 'TRAINING' and training_session_id is not null)
@@ -113,7 +123,9 @@ create table if not exists public.coach_work_record_audit (
         'approved',
         'rejected',
         'resubmitted',
-        'corrected'
+        'corrected',
+        'timer_started',
+        'closed'
       )
     )
 );
@@ -362,6 +374,8 @@ as $$
     'started_at', p_row.started_at,
     'ended_at', p_row.ended_at,
     'duration_minutes', p_row.duration_minutes,
+    'measured_started_at', p_row.measured_started_at,
+    'measured_ended_at', p_row.measured_ended_at,
     'work_type', p_row.work_type,
     'description', p_row.description,
     'status', p_row.status,
@@ -448,21 +462,9 @@ begin
     return false;
   end if;
 
-  if v_is_manager then
-    return true;
-  end if;
-
-  if not v_has_coach_access then
-    return false;
-  end if;
-
-  return exists (
-    select 1
-    from public.coaches as c
-    where c.id = p_coach_id
-      and c.club_id = p_club_id
-      and c.profile_id = v_uid
-  );
+  -- Work-hour rows are administrative. Coaches must not read them,
+  -- including their own records, even when the UI hides the fields.
+  return v_is_manager;
 end;
 $$;
 
@@ -1012,8 +1014,8 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Work record was not found');
   end if;
 
-  if v_existing.status <> 'approved' then
-    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only approved work can use the correction path');
+  if v_existing.status not in ('submitted', 'approved', 'rejected') then
+    return jsonb_build_object('ok', false, 'code', 'invalid_transition', 'message', 'Only submitted, approved, or rejected work can be corrected');
   end if;
 
   if v_existing.work_type = 'OTHER' and (v_description is null or length(v_description) < 3) then
@@ -1042,6 +1044,10 @@ begin
     ended_at = v_ended,
     duration_minutes = v_duration,
     description = coalesce(v_description, v_existing.description),
+    status = case when v_existing.status = 'rejected' then 'submitted' else v_existing.status end,
+    rejected_at = case when v_existing.status = 'rejected' then null else v_existing.rejected_at end,
+    rejected_by = case when v_existing.status = 'rejected' then null else v_existing.rejected_by end,
+    rejection_reason = case when v_existing.status = 'rejected' then null else v_existing.rejection_reason end,
     updated_at = now(),
     updated_by = v_actor.profile_id
   where id = v_existing.id
@@ -1141,8 +1147,8 @@ revoke all on function public.correct_approved_coach_work_record(uuid, date, tim
 revoke all on function public.get_coach_work_club_timezone() from public, anon;
 revoke all on function public.get_own_coach_work_identity() from public, anon;
 
-grant execute on function public.save_coach_work_draft(uuid, uuid, uuid, date, time, time, text, text) to authenticated;
-grant execute on function public.submit_coach_work_record(uuid) to authenticated;
+revoke all on function public.save_coach_work_draft(uuid, uuid, uuid, date, time, time, text, text) from authenticated;
+revoke all on function public.submit_coach_work_record(uuid) from authenticated;
 grant execute on function public.approve_coach_work_record(uuid) to authenticated;
 grant execute on function public.reject_coach_work_record(uuid, text) to authenticated;
 grant execute on function public.correct_approved_coach_work_record(uuid, date, time, time, text, text) to authenticated;
@@ -1156,5 +1162,339 @@ grant execute on function public.reject_coach_work_record(uuid, text) to service
 grant execute on function public.correct_approved_coach_work_record(uuid, date, time, time, text, text) to service_role;
 grant execute on function public.get_coach_work_club_timezone() to service_role;
 grant execute on function public.get_own_coach_work_identity() to service_role;
+
+alter table public.training_sessions
+  add column if not exists attendance_closed_at timestamptz null;
+
+create or replace function private.coach_work_actor_coach_id(
+  p_profile_id uuid,
+  p_club_id uuid,
+  p_session_id uuid
+)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_coach_id uuid;
+  v_active boolean;
+  v_has_access boolean;
+begin
+  if p_profile_id is null or p_club_id is null or p_session_id is null then
+    return null;
+  end if;
+
+  select
+    coalesce(p.coach_access, false) or p.role = 'coach'
+  into v_has_access
+  from public.profiles as p
+  where p.id = p_profile_id
+    and p.club_id = p_club_id;
+
+  if not coalesce(v_has_access, false) then
+    return null;
+  end if;
+
+  select c.id, c.active
+    into v_coach_id, v_active
+  from public.coaches as c
+  where c.profile_id = p_profile_id
+    and c.club_id = p_club_id;
+
+  if v_coach_id is null or not coalesce(v_active, false) then
+    return null;
+  end if;
+
+  if not exists (
+    select 1
+    from public.training_session_coaches as a
+    where a.session_id = p_session_id
+      and a.profile_id = p_profile_id
+      and a.club_id = p_club_id
+      and a.revoked_at is null
+  ) then
+    return null;
+  end if;
+
+  return v_coach_id;
+end;
+$$;
+
+create or replace function private.coach_work_start_from_present()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_coach_id uuid;
+  v_now timestamptz := now();
+  v_work_date date;
+  v_row public.coach_work_records%rowtype;
+begin
+  if new.status is distinct from 'present' then
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' and old.status is not distinct from 'present' then
+    return new;
+  end if;
+
+  v_coach_id := private.coach_work_actor_coach_id(
+    new.recorded_by_profile_id,
+    new.club_id,
+    new.session_id
+  );
+  if v_coach_id is null then
+    return new;
+  end if;
+
+  select (v_now at time zone private.coach_work_club_timezone(new.club_id))::date
+    into v_work_date;
+
+  insert into public.coach_work_records (
+    club_id,
+    coach_id,
+    training_session_id,
+    work_date,
+    started_at,
+    measured_started_at,
+    work_type,
+    status,
+    created_by,
+    updated_by
+  ) values (
+    new.club_id,
+    v_coach_id,
+    new.session_id,
+    v_work_date,
+    v_now,
+    v_now,
+    'TRAINING',
+    'draft',
+    new.recorded_by_profile_id,
+    new.recorded_by_profile_id
+  )
+  on conflict (coach_id, training_session_id) where training_session_id is not null
+  do nothing
+  returning * into v_row;
+
+  if v_row.id is not null then
+    perform private.coach_work_write_audit(
+      v_row.club_id,
+      v_row.id,
+      new.recorded_by_profile_id,
+      'timer_started',
+      null,
+      private.coach_work_snapshot(v_row),
+      null
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+create or replace function private.coach_work_reject_closed_attendance()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_closed timestamptz;
+  v_session uuid;
+begin
+  v_session := coalesce(new.session_id, old.session_id);
+  select ts.attendance_closed_at
+    into v_closed
+  from public.training_sessions as ts
+  where ts.id = v_session;
+
+  if v_closed is not null then
+    raise exception 'Attendance cannot be changed after Close Training';
+  end if;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+do $$
+begin
+  if to_regclass('public.training_session_attendance') is not null then
+    drop trigger if exists coach_work_start_from_present on public.training_session_attendance;
+    create trigger coach_work_start_from_present
+      after insert or update of status on public.training_session_attendance
+      for each row
+      execute function private.coach_work_start_from_present();
+
+    drop trigger if exists coach_work_reject_closed_attendance on public.training_session_attendance;
+    create trigger coach_work_reject_closed_attendance
+      before insert or update or delete on public.training_session_attendance
+      for each row
+      execute function private.coach_work_reject_closed_attendance();
+  end if;
+end $$;
+
+create or replace function public.close_training_session_attendance(p_session_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club uuid;
+  v_session public.training_sessions%rowtype;
+  v_coach_id uuid;
+  v_row public.coach_work_records%rowtype;
+  v_now timestamptz := now();
+  v_duration integer;
+  v_is_manager boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Authentication required');
+  end if;
+
+  select p.club_id,
+         coalesce(p.is_owner, false) or p.role in ('owner', 'admin', 'superadmin')
+    into v_club, v_is_manager
+  from public.profiles as p
+  where p.id = v_uid;
+
+  if v_club is null then
+    return jsonb_build_object('ok', false, 'code', 'no_club', 'message', 'Club not found');
+  end if;
+
+  select * into v_session
+  from public.training_sessions as ts
+  where ts.id = p_session_id
+    and ts.club_id = v_club
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Training session not found');
+  end if;
+
+  if v_session.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'code', 'cancelled', 'message', 'Cancelled training cannot be closed');
+  end if;
+
+  v_coach_id := private.coach_work_actor_coach_id(v_uid, v_club, p_session_id);
+
+  if not v_is_manager and v_coach_id is null then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'You cannot close this training session');
+  end if;
+
+  if v_session.attendance_closed_at is null then
+    update public.training_sessions
+    set attendance_closed_at = v_now
+    where id = v_session.id;
+  end if;
+
+  -- Only the coach who performs Close Training can finalize their own timer.
+  -- A manager close does not invent end timestamps for other coaches.
+  if v_coach_id is not null then
+    select * into v_row
+    from public.coach_work_records as r
+    where r.coach_id = v_coach_id
+      and r.training_session_id = p_session_id
+    for update;
+
+    if found and v_row.status = 'draft' and v_row.ended_at is null then
+      begin
+        v_duration := private.coach_work_duration_minutes(v_row.started_at, v_now);
+      exception
+        when others then
+          return jsonb_build_object(
+            'ok', true,
+            'closed', true,
+            'work_submitted', false,
+            'message', 'Training closed. Work time could not be finalized yet.'
+          );
+      end;
+
+      update public.coach_work_records
+      set
+        ended_at = v_now,
+        duration_minutes = v_duration,
+        measured_ended_at = coalesce(measured_ended_at, v_now),
+        status = 'submitted',
+        submitted_at = v_now,
+        submitted_by = v_uid,
+        updated_at = v_now,
+        updated_by = v_uid
+      where id = v_row.id
+      returning * into v_row;
+
+      perform private.coach_work_write_audit(
+        v_row.club_id,
+        v_row.id,
+        v_uid,
+        'closed',
+        null,
+        private.coach_work_snapshot(v_row),
+        null
+      );
+    end if;
+  end if;
+
+  return jsonb_build_object('ok', true, 'closed', true, 'work_submitted', v_row.status = 'submitted');
+end;
+$$;
+
+create or replace function public.reopen_training_session_attendance(p_session_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_club uuid;
+  v_is_manager boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Authentication required');
+  end if;
+
+  select p.club_id,
+         coalesce(p.is_owner, false) or p.role in ('owner', 'admin', 'superadmin')
+    into v_club, v_is_manager
+  from public.profiles as p
+  where p.id = v_uid;
+
+  if not coalesce(v_is_manager, false) or v_club is null then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Only an authorized manager can reopen attendance');
+  end if;
+
+  update public.training_sessions
+  set attendance_closed_at = null
+  where id = p_session_id
+    and club_id = v_club
+    and status = 'scheduled';
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', 'Training session not found');
+  end if;
+
+  return jsonb_build_object('ok', true, 'closed', false);
+end;
+$$;
+
+revoke all on function private.coach_work_actor_coach_id(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function private.coach_work_start_from_present() from public, anon, authenticated;
+revoke all on function private.coach_work_reject_closed_attendance() from public, anon, authenticated;
+revoke all on function public.close_training_session_attendance(uuid) from public, anon;
+revoke all on function public.reopen_training_session_attendance(uuid) from public, anon;
+grant execute on function public.close_training_session_attendance(uuid) to authenticated;
+grant execute on function public.reopen_training_session_attendance(uuid) to authenticated;
+grant execute on function public.close_training_session_attendance(uuid) to service_role;
+grant execute on function public.reopen_training_session_attendance(uuid) to service_role;
 
 commit;

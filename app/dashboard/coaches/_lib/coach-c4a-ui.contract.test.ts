@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 function source(path: string) {
@@ -11,39 +11,42 @@ function pass(label: string, fn: () => void) {
   console.log(`PASS ${label}`);
 }
 
-pass("coach profile includes a compact Work Hours section", () => {
-  const page = source("app/dashboard/coaches/[id]/page.tsx");
-  const panel = source(
-    "app/dashboard/coaches/_components/CoachWorkHoursPanel.tsx"
+pass("coach-facing work hours routes and forms are removed", () => {
+  assert.equal(existsSync(resolve("app/dashboard/my-work-hours/page.tsx")), false);
+  assert.equal(existsSync(resolve("app/dashboard/my-work-hours/layout.tsx")), false);
+  assert.equal(
+    existsSync(resolve("app/dashboard/coaches/_components/CoachWorkHoursPanel.tsx")),
+    false
   );
-  const dialog = source(
-    "app/dashboard/coaches/_components/CoachWorkRecordDialog.tsx"
+  assert.equal(
+    existsSync(resolve("app/dashboard/coaches/_components/CoachWorkRecordDialog.tsx")),
+    false
   );
-  assert.match(page, /CoachWorkHoursPanel/);
-  assert.match(page, /workCopy.workHours/);
-  assert.match(panel, /md:hidden/);
-  assert.match(panel, /copy.recordWork/);
-  assert.match(panel, /copy.recentEntries/);
-  assert.match(dialog, /copy.saveDraft/);
-  assert.match(dialog, /copy.submitForApproval/);
-  assert.match(dialog, /copy.actualStart/);
-  assert.match(dialog, /copy.actualEnd/);
-  assert.match(dialog, /durationMinutesFromLocalRange/);
-  assert.match(panel, /setBusy\(true\)/);
-  assert.match(panel, /result.record\?\.id/);
-  assert.match(panel, /clearCorrection/);
-});
-
-pass("coaches can record their own work outside the manager profile", () => {
-  const layout = source("app/dashboard/my-work-hours/layout.tsx");
-  const page = source("app/dashboard/my-work-hours/page.tsx");
+  const profile = source("app/dashboard/coaches/[id]/page.tsx");
   const authz = source("app/dashboard/_lib/authz-shared.ts");
-  assert.match(layout, /CoachOnlyGate/);
-  assert.match(page, /getOwnCoachWorkHours/);
-  assert.match(authz, /my-work-hours/);
+  const sidebar = source("components/Sidebar.tsx");
+  assert.doesNotMatch(profile, /CoachWorkHoursPanel|Work Hours|getCoachProfileWorkHours/);
+  assert.doesNotMatch(authz, /my-work-hours/);
+  assert.doesNotMatch(sidebar, /my-work-hours|My Work Hours/);
 });
 
-pass("manager review requires confirmation and a rejection reason", () => {
+pass("attendance records work automatically and does not show work timestamps to coaches", () => {
+  const panel = source(
+    "app/dashboard/training-sessions/_components/SessionAttendancePanel.tsx"
+  );
+  const coachPage = source("app/dashboard/my-training-sessions/[id]/page.tsx");
+  const actions = source("app/dashboard/training-sessions/_lib/actions.ts");
+  assert.match(panel, /Close Training/);
+  assert.match(panel, /closeTrainingSessionAttendanceAction/);
+  assert.doesNotMatch(panel, /started_at|duration_minutes|work hours/i);
+  assert.doesNotMatch(coachPage, /started_at|duration_minutes|Work Hours/);
+  assert.match(actions, /requireAttendanceRecorder/);
+  assert.match(actions, /close_training_session_attendance/);
+  assert.match(actions, /save_training_session_attendance/);
+  assert.doesNotMatch(actions, /started_at|duration_minutes/);
+});
+
+pass("manager review distinguishes measured time from approved time", () => {
   const page = source("app/dashboard/coaches/work-hours/page.tsx");
   const panel = source(
     "app/dashboard/coaches/_components/CoachWorkReviewPanel.tsx"
@@ -52,9 +55,14 @@ pass("manager review requires confirmation and a rejection reason", () => {
   assert.match(panel, /copy.confirmApprove/);
   assert.match(panel, /copy.rejectionReason/);
   assert.match(panel, /copy.selfApprovalBlocked/);
+  assert.match(panel, /copy.measuredTime/);
+  assert.match(panel, /copy.approvedTime/);
+  assert.match(panel, /copy.correctionReason/);
+  assert.match(panel, /copy.auditHistory/);
+  assert.match(panel, /Save correction/);
 });
 
-pass("C4a writes use authenticated RPCs and do not trust client approval fields", () => {
+pass("C4a writes use authenticated RPCs and coaches cannot read work records", () => {
   const actions = source(
     "app/dashboard/coaches/_lib/coach-work-hours-actions.ts"
   );
@@ -64,20 +72,16 @@ pass("C4a writes use authenticated RPCs and do not trust client approval fields"
   assert.match(actions, /getMembersAuthClient/);
   assert.doesNotMatch(actions, /getMembersAdminClient/);
   assert.doesNotMatch(actions, /from\("club_financial_settings"\)/);
-  const ownLoader = actions.slice(
-    actions.indexOf("export async function getOwnCoachWorkHours"),
-    actions.indexOf("export async function getClubSubmittedWorkHours")
-  );
-  assert.doesNotMatch(ownLoader, /from\("coaches"\)/);
-  assert.match(ownLoader, /resolveLinkedCoachId/);
-  assert.match(actions, /rpc\("get_own_coach_work_identity"\)/);
+  assert.doesNotMatch(actions, /getOwnCoachWorkHours|saveCoachWorkDraftAction/);
   assert.match(actions, /get_coach_work_club_timezone/);
-  assert.match(actions, /get_own_coach_work_identity/);
-  assert.match(actions, /save_coach_work_draft/);
   assert.match(actions, /approve_coach_work_record/);
+  assert.match(actions, /correct_approved_coach_work_record/);
   assert.match(migration, /security definer/i);
   assert.doesNotMatch(migration, /create policy coaches_select_own_linked/);
-  assert.match(migration, /get_own_coach_work_identity/);
+  assert.match(migration, /return v_is_manager;/);
+  assert.match(migration, /coach_work_start_from_present/);
+  assert.match(migration, /close_training_session_attendance/);
+  assert.match(migration, /revoke all on function public.save_coach_work_draft/);
   assert.match(migration, /A person cannot approve work they submitted/);
   assert.match(migration, /coach_work_records_coach_session_uidx/);
   assert.match(migration, /enable row level security/);

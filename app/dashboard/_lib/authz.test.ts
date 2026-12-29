@@ -54,10 +54,10 @@ pass("coach nav includes my training sessions", () => {
   const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
   assert.deepEqual(keys, [
     "my-training-sessions",
-    "my-work-hours",
     "access",
     "logout",
   ]);
+  assert.ok(!keys.includes("my-work-hours" as never));
 });
 
 pass("owner plus coach keeps manager nav and adds my training sessions", () => {
@@ -69,7 +69,7 @@ pass("owner plus coach keeps manager nav and adds my training sessions", () => {
   assert.ok(keys.includes("dashboard"));
   assert.ok(keys.includes("coaches"));
   assert.ok(keys.includes("my-training-sessions"));
-  assert.ok(keys.includes("my-work-hours"));
+  assert.ok(!keys.includes("my-work-hours" as never));
 });
 
 pass("owner without coach access does not get my training sessions", () => {
@@ -79,7 +79,6 @@ pass("owner without coach access does not get my training sessions", () => {
     coachAccess: false,
   });
   assert.ok(!keys.includes("my-training-sessions"));
-  assert.ok(!keys.includes("my-work-hours"));
 });
 
 pass("parent/member nav excludes manager modules", () => {
@@ -97,7 +96,7 @@ pass("parent/member nav excludes manager modules", () => {
 pass("coach nav excludes manager attendance and training-sessions modules", () => {
   const keys = navKeysForAccess({ canManageClub: false, role: "coach" });
   assert.ok(keys.includes("my-training-sessions"));
-  assert.ok(keys.includes("my-work-hours"));
+  assert.ok(!keys.includes("my-work-hours" as never));
   assert.ok(!keys.includes("attendance"));
   assert.ok(!keys.includes("training-sessions"));
   assert.ok(!keys.includes("coaches"));

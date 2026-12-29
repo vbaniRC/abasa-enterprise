@@ -72,6 +72,17 @@ create table if not exists public.training_session_coaches (
   revoked_at timestamptz
 );
 
+create table if not exists public.training_session_attendance (
+  session_id uuid not null references public.training_sessions(id),
+  member_id bigint not null,
+  club_id uuid not null references public.club(id),
+  status text not null,
+  recorded_by_profile_id uuid references public.profiles(id),
+  recorded_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (session_id, member_id)
+);
+
 create table if not exists public.club_financial_settings (
   club_id uuid primary key references public.club(id),
   timezone text not null default 'UTC'

@@ -115,6 +115,55 @@ async function requireTrainingSessionsManager(): Promise<
   return { ok: true, supabase, clubId };
 }
 
+async function requireAttendanceRecorder(): Promise<
+  | {
+      ok: true;
+      supabase: Awaited<ReturnType<typeof requireUserClubId>>["supabase"];
+      clubId: string;
+      manager: boolean;
+    }
+  | { ok: false; message: string }
+> {
+  const { supabase, clubId, user } = await requireUserClubId();
+
+  if (!clubId) {
+    return { ok: false, message: "Club not found." };
+  }
+
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("role, is_owner, coach_access")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[training-sessions] attendance permission lookup failed", {
+      clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to verify permissions." };
+  }
+
+  const manager =
+    Boolean(profile?.is_owner) ||
+    ["owner", "admin", "superadmin"].includes(profile?.role ?? "");
+  const coach =
+    Boolean(profile?.coach_access) || profile?.role === "coach";
+
+  if (!manager && !coach) {
+    return {
+      ok: false,
+      message: "You do not have permission to record attendance.",
+    };
+  }
+
+  return { ok: true, supabase, clubId, manager };
+}
+
+function attendanceClosedMessage() {
+  return "Attendance cannot be changed after Close Training.";
+}
+
 export async function createTrainingSessionFromScheduleAction(
   _previousState: TrainingSessionActionResult,
   formData: FormData
@@ -634,28 +683,44 @@ export async function saveTrainingSessionAttendanceAction(
     return { ok: false, message: "Invalid training session." };
   }
 
-  const auth = await requireTrainingSessionsManager();
+  const auth = await requireAttendanceRecorder();
   if (auth.ok === false) {
     return { ok: false, message: auth.message };
   }
 
-  const { supabase, clubId } = auth;
+  const { supabase, clubId, manager } = auth;
 
-  const { data: existing, error: existingError } = await supabase
+  const sessionLookup = await supabase
     .from("training_sessions")
-    .select("id, schedule_id, status, roster_prepared_at")
+    .select("id, schedule_id, status, roster_prepared_at, attendance_closed_at")
     .eq("id", parsedId.data)
     .eq("club_id", clubId)
     .maybeSingle();
 
-  if (existingError) {
+  const sessionResult = sessionLookup.error
+    ? await supabase
+        .from("training_sessions")
+        .select("id, schedule_id, status, roster_prepared_at")
+        .eq("id", parsedId.data)
+        .eq("club_id", clubId)
+        .maybeSingle()
+    : sessionLookup;
+
+  if (sessionResult.error) {
     console.error("[training-sessions] attendance save lookup failed", {
       clubId,
-      code: existingError.code,
+      code: sessionResult.error.code,
     });
     return { ok: false, message: "Unable to verify the training session." };
   }
 
+  const existing = sessionResult.data as {
+    id: string;
+    schedule_id: string | null;
+    status: string;
+    roster_prepared_at: string | null;
+    attendance_closed_at?: string | null;
+  } | null;
   if (!existing) {
     return { ok: false, message: "Training session not found." };
   }
@@ -667,6 +732,10 @@ export async function saveTrainingSessionAttendanceAction(
     };
   }
 
+  if (existing.attendance_closed_at) {
+    return { ok: false, message: attendanceClosedMessage() };
+  }
+
   if (!existing.roster_prepared_at) {
     return {
       ok: false,
@@ -675,27 +744,45 @@ export async function saveTrainingSessionAttendanceAction(
     };
   }
 
-  const { data: rosterRows, error: rosterError } = await supabase
-    .from("training_session_members")
-    .select("member_id")
-    .eq("session_id", parsedId.data)
-    .eq("club_id", clubId);
+  const userClient = getMembersAuthClient();
+  let rosterMemberIds: number[] = [];
 
-  if (rosterError) {
-    console.error("[training-sessions] attendance roster lookup failed", {
-      clubId,
-      code: rosterError.code,
-    });
-    return { ok: false, message: "Unable to verify the frozen session roster." };
+  if (manager) {
+    const { data: rosterRows, error: rosterError } = await supabase
+      .from("training_session_members")
+      .select("member_id")
+      .eq("session_id", parsedId.data)
+      .eq("club_id", clubId);
+
+    if (rosterError) {
+      console.error("[training-sessions] attendance roster lookup failed", {
+        clubId,
+        code: rosterError.code,
+      });
+      return { ok: false, message: "Unable to verify the frozen session roster." };
+    }
+
+    rosterMemberIds = (rosterRows ?? []).map((row) => row.member_id);
+  } else {
+    const { data: rosterPayload, error: rosterError } = await userClient.rpc(
+      "get_assigned_session_roster_attendance",
+      { p_session_id: parsedId.data } as never
+    );
+    const roster = rosterPayload as {
+      ok?: boolean;
+      members?: Array<{ member_id: number }>;
+    } | null;
+    if (rosterError || !roster?.ok) {
+      return { ok: false, message: "Unable to verify the frozen session roster." };
+    }
+    rosterMemberIds = (roster.members ?? []).map((row) => row.member_id);
   }
 
-  const rosterMemberIds = (rosterRows ?? []).map((row) => row.member_id);
   const validated = validateAttendancePayload(marks, rosterMemberIds);
   if (validated.ok === false) {
     return { ok: false, message: validated.message };
   }
 
-  const userClient = getMembersAuthClient();
   const { data, error } = await userClient.rpc(
     "save_training_session_attendance",
     {
@@ -737,6 +824,91 @@ export async function saveTrainingSessionAttendanceAction(
   revalidatePath(`/dashboard/my-training-sessions/${parsedId.data}`);
 
   return { ok: true, message: mapped.message };
+}
+
+function revalidateAttendancePaths(sessionId: string, scheduleId?: string) {
+  revalidateTrainingSessionPaths({ sessionId, scheduleId });
+  revalidatePath("/dashboard/attendance");
+  revalidatePath("/dashboard/my-training-sessions");
+  revalidatePath(`/dashboard/my-training-sessions/${sessionId}`);
+}
+
+export async function closeTrainingSessionAttendanceAction(
+  sessionId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireAttendanceRecorder();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "close_training_session_attendance",
+    { p_session_id: parsedId.data } as never
+  );
+
+  if (error) {
+    console.error("[training-sessions] close attendance rpc failed", {
+      clubId: auth.clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to close training." };
+  }
+
+  const payload = data as { ok?: boolean; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to close training.",
+    };
+  }
+
+  revalidateAttendancePaths(parsedId.data);
+  return { ok: true, message: "Training closed." };
+}
+
+export async function reopenTrainingSessionAttendanceAction(
+  sessionId: string
+): Promise<TrainingSessionActionResult> {
+  const parsedId = sessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { ok: false, message: "Invalid training session." };
+  }
+
+  const auth = await requireTrainingSessionsManager();
+  if (auth.ok === false) {
+    return { ok: false, message: auth.message };
+  }
+
+  const userClient = getMembersAuthClient();
+  const { data, error } = await userClient.rpc(
+    "reopen_training_session_attendance",
+    { p_session_id: parsedId.data } as never
+  );
+
+  if (error) {
+    console.error("[training-sessions] reopen attendance rpc failed", {
+      clubId: auth.clubId,
+      code: error.code,
+    });
+    return { ok: false, message: "Unable to reopen attendance." };
+  }
+
+  const payload = data as { ok?: boolean; message?: string } | null;
+  if (!payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Unable to reopen attendance.",
+    };
+  }
+
+  revalidateAttendancePaths(parsedId.data);
+  return { ok: true, message: "Attendance reopened." };
 }
 
 const profileIdSchema = z.string().uuid("Invalid coach profile.");

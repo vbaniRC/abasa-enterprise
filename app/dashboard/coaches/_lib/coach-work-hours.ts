@@ -24,8 +24,10 @@ export type CoachWorkRecord = {
   training_session_id: string | null;
   work_date: string;
   started_at: string;
-  ended_at: string;
-  duration_minutes: number;
+  ended_at: string | null;
+  duration_minutes: number | null;
+  measured_started_at: string | null;
+  measured_ended_at: string | null;
   work_type: CoachWorkType;
   description: string | null;
   status: CoachWorkStatus;

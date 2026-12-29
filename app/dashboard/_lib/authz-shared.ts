@@ -12,7 +12,6 @@ export type NavLinkKey =
   | "schedules"
   | "training-sessions"
   | "my-training-sessions"
-  | "my-work-hours"
   | "coaches"
   | "attendance"
   | "payments"
@@ -97,8 +96,7 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
       keys.splice(
         keys.indexOf("training-sessions") + 1,
         0,
-        "my-training-sessions",
-        "my-work-hours"
+        "my-training-sessions"
       );
     }
 
@@ -106,7 +104,7 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
   }
 
   if (hasCoachCapability(access)) {
-    return ["my-training-sessions", "my-work-hours", "access", "logout"];
+    return ["my-training-sessions", "access", "logout"];
   }
 
   return ["access", "logout"];

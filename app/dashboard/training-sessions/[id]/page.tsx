@@ -210,6 +210,7 @@ export default async function TrainingSessionDetailsPage({
             sessionId={session.id}
             attendance={attendance}
             canManage={canManage}
+            canReopen={canManage}
           />
         </ModuleCard>
       ) : null}
