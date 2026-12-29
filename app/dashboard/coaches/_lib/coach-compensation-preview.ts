@@ -309,6 +309,8 @@ export function compensationPreviewDetailHref(
   const params = new URLSearchParams();
   params.set("year", String(filters.year));
   params.set("month", String(filters.month));
+  params.set("coach", filters.coachId ?? "all");
+  params.set("status", filters.status);
   if (filters.page > 1) {
     params.set("page", String(filters.page));
   }
@@ -1001,12 +1003,7 @@ export function calculateMonthlyCompensationPreview(input: {
     if (REVIEW_STATUSES.includes(preview.status)) {
       reviewCount += 1;
     }
-    if (
-      preview.currency &&
-      preview.totalMinor !== null &&
-      (preview.status === "calculated" ||
-        preview.status === "no_eligible_approved_work")
-    ) {
+    if (preview.currency && preview.totalMinor !== null) {
       totals.set(
         preview.currency,
         (totals.get(preview.currency) ?? 0) + preview.totalMinor

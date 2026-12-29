@@ -4,6 +4,8 @@ import { isClubManagerProfile } from "@/app/dashboard/_lib/authz-shared";
 import {
   calculateCoachCompensationPreview,
   calculateMonthlyCompensationPreview,
+  compensationPreviewDetailHref,
+  compensationPreviewHref,
   daysInCalendarMonth,
   paginateCompensationPreviewDetail,
   parseCompensationPreviewFilters,
@@ -148,6 +150,25 @@ pass("fixed monthly prorates a partial month by calendar days", () => {
   assert.equal(result.fixedSegments[0]?.coveredDays, 15);
   assert.equal(result.fixedMinor, 30000);
   assert.equal(result.status, "missing_agreement_coverage");
+
+  const overview = calculateMonthlyCompensationPreview({
+    clubId: CLUB,
+    coaches: [coach],
+    agreements: [
+      agreement({
+        id: "a1",
+        model: "fixed_monthly",
+        monthlyAmountMinor: 60000,
+        effectiveStart: "2026-04-01",
+        effectiveEnd: "2026-04-15",
+      }),
+    ],
+    records: [],
+    sessions: [],
+    filters: filters({ month: 4 }),
+  });
+  assert.equal(overview.summary.reviewCount, 1);
+  assert.equal(overview.summary.totalsByCurrency[0]?.totalMinor, 30000);
 });
 
 pass("fixed monthly handles a mid-month start", () => {
@@ -833,6 +854,26 @@ pass("summary totals stay complete beyond pagination boundaries", () => {
   assert.ok(detail.recordTotal > 50);
   assert.equal(detail.records.length, 50);
   assert.equal(detail.filters.page, 2);
+});
+
+pass("detail links keep the selected month and overview filters", () => {
+  const selected = filters({
+    year: 2026,
+    month: 3,
+    coachId: COACH,
+    status: "missing_agreement_coverage",
+    page: 2,
+  });
+  const detailHref = compensationPreviewDetailHref(COACH, selected);
+  assert.match(detailHref, /year=2026/);
+  assert.match(detailHref, /month=3/);
+  assert.match(detailHref, /coach=coach-1/);
+  assert.match(detailHref, /status=missing_agreement_coverage/);
+  assert.match(detailHref, /page=2/);
+  assert.equal(
+    compensationPreviewHref(selected),
+    "/dashboard/coaches/compensation/monthly?year=2026&month=3&coach=coach-1&status=missing_agreement_coverage&page=2"
+  );
 });
 
 pass("preview filters default to the club-local current month", () => {
