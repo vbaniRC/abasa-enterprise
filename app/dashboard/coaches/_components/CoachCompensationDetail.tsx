@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import { ModuleCard } from "@/app/dashboard/_components/ModuleShell";
 import { ui } from "@/app/dashboard/_components/ModuleShell";
 import { CoachCompensationForm } from "@/app/dashboard/coaches/_components/CoachCompensationForm";
@@ -13,9 +17,8 @@ import type {
 } from "@/app/dashboard/coaches/_lib/coach-compensation-actions";
 import { coachCompensationMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-i18n";
 
-const copy = coachCompensationMessages();
 
-function statusLabel(status: string) {
+function statusLabel(status: string, copy: ReturnType<typeof coachCompensationMessages>) {
   if (status === "active") return copy.active;
   if (status === "scheduled") return copy.scheduled;
   if (status === "expired") return copy.expired;
@@ -23,7 +26,7 @@ function statusLabel(status: string) {
   return copy.notConfigured;
 }
 
-function periodLabel(agreement: CompensationAgreementView) {
+function periodLabel(agreement: CompensationAgreementView, copy: { openEnded: string }) {
   return `${agreement.effectiveStart} → ${agreement.effectiveEnd ?? copy.openEnded}`;
 }
 
@@ -46,6 +49,8 @@ export function CoachCompensationDetail({
   agreements?: CompensationAgreementView[];
   audit?: CompensationAuditView[];
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationMessages("en", staff.key);
   if (!available || !coachId || !today) {
     return (
       <ModuleCard title={copy.configuration}>
@@ -63,16 +68,16 @@ export function CoachCompensationDetail({
         <p className="mb-4 text-sm text-content-muted">{copy.boundaryNote}</p>
         {current ? (
           <p className="text-sm text-content">
-            {statusLabel(current.status)} · {modelLabel(current.model)} ·{" "}
-            {formatAgreementRates(current)} · {periodLabel(current)}
+            {statusLabel(current.status, copy)} · {modelLabel(current.model)} ·{" "}
+            {formatAgreementRates(current)} · {periodLabel(current, copy)}
           </p>
         ) : (
           <p className="text-sm text-content-muted">{copy.notConfiguredHint}</p>
         )}
         {scheduled.map((agreement) => (
           <p key={agreement.id} className="mt-2 text-sm text-content">
-            {statusLabel(agreement.status)} · {modelLabel(agreement.model)} ·{" "}
-            {formatAgreementRates(agreement)} · {periodLabel(agreement)}
+            {statusLabel(agreement.status, copy)} · {modelLabel(agreement.model)} ·{" "}
+            {formatAgreementRates(agreement)} · {periodLabel(agreement, copy)}
           </p>
         ))}
       </ModuleCard>
@@ -114,8 +119,8 @@ export function CoachCompensationDetail({
                     <td className={ui.td}>{modelLabel(agreement.model)}</td>
                     <td className={ui.td}>{formatAgreementRates(agreement)}</td>
                     <td className={ui.td}>{agreement.currency}</td>
-                    <td className={ui.td}>{periodLabel(agreement)}</td>
-                    <td className={ui.td}>{statusLabel(agreement.status)}</td>
+                    <td className={ui.td}>{periodLabel(agreement, copy)}</td>
+                    <td className={ui.td}>{statusLabel(agreement.status, copy)}</td>
                     <td className={ui.td}>{agreement.updatedAt || agreement.createdAt}</td>
                     <td className={ui.td}>{agreement.updatedBy || agreement.createdBy}</td>
                   </tr>

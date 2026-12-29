@@ -2,11 +2,11 @@ import { ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { CoachCompensationOverview } from "@/app/dashboard/coaches/_components/CoachCompensationOverview";
 import { getCompensationOverview } from "@/app/dashboard/coaches/_lib/coach-compensation-actions";
 import { coachCompensationMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachCompensationMessages();
 
 type PageProps = {
   searchParams?: Record<string, string | string[] | undefined>;
@@ -17,15 +17,18 @@ function paramValue(value: string | string[] | undefined) {
 }
 
 export default async function CompensationOverviewPage({ searchParams }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachCompensationMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const workspace = await getCompensationOverview(paramValue(searchParams?.page));
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref="/dashboard/coaches"
-      backLabel="Back to coaches"
+      backLabel={staff.back}
     >
       <CoachCompensationOverview
         available={workspace.available}

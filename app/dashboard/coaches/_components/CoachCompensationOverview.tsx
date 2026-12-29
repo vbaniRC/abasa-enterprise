@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -8,9 +12,8 @@ import {
 import type { CompensationOverviewRow } from "@/app/dashboard/coaches/_lib/coach-compensation-actions";
 import { coachCompensationMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-i18n";
 
-const copy = coachCompensationMessages();
 
-function statusLabel(status: string) {
+function statusLabel(status: string, copy: ReturnType<typeof coachCompensationMessages>) {
   if (status === "active") return copy.active;
   if (status === "scheduled") return copy.scheduled;
   if (status === "expired") return copy.expired;
@@ -31,6 +34,8 @@ export function CoachCompensationOverview({
   page: number;
   pageCount: number;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationMessages("en", staff.key);
   if (!available) {
     return (
       <ModuleCard title={copy.overview}>
@@ -82,7 +87,7 @@ export function CoachCompensationOverview({
                       </td>
                       <td className={ui.td}>{shown?.currency ?? "—"}</td>
                       <td className={ui.td}>{shown?.effectiveStart ?? "—"}</td>
-                      <td className={ui.td}>{statusLabel(row.status)}</td>
+                      <td className={ui.td}>{statusLabel(row.status, copy)}</td>
                       <td className={ui.td}>
                         <Link
                           href={`/dashboard/coaches/compensation/${row.coachId}`}

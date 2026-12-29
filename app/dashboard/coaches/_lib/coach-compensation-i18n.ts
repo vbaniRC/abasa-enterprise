@@ -3,6 +3,8 @@
  * Dashboard currently renders English. Croatian copy follows the coaches catalog.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachCompensationMessages = {
   title: string;
   description: string;
@@ -178,7 +180,28 @@ const HR: CoachCompensationMessages = {
 };
 
 export function coachCompensationMessages(
-  locale: "en" | "hr" = "en"
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
 ): CoachCompensationMessages {
-  return locale === "hr" ? HR : EN;
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.compensationTitle,
+    coach: staff.singular,
+    description:
+      locale === "hr"
+        ? `Konfiguracija ugovora o naknadi za ${staff.accusativePlural}. Ova stranica sprema samo stope. Ne izračunava, ne odobrava i ne isplaćuje naknadu.`
+        : `Configure compensation agreements for ${staff.pluralLower}. This page stores rates only. It does not calculate, approve, or pay compensation.`,
+    notConfiguredHint:
+      locale === "hr"
+        ? `${staff.singular} bez ugovora ostaje valjan ${staff.singularLower}.`
+        : `A ${staff.singularLower} without an agreement remains a valid ${staff.singularLower}.`,
+    noHistory:
+      locale === "hr"
+        ? `Za ovog ${staff.accusativeSingular} nema evidentiranih ugovora o naknadi.`
+        : `No compensation agreements have been recorded for this ${staff.singularLower}.`,
+    empty: staff.emptyDirectory,
+  };
 }

@@ -58,9 +58,10 @@ function writeCell(
 
 export async function buildCoachReportWorkbook(
   document: CoachReportDocument,
-  locale?: string | null
+  locale?: string | null,
+  terminology?: string | null
 ): Promise<Uint8Array> {
-  const copy = coachReportMessages(locale);
+  const copy = coachReportMessages(locale, terminology);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "ABASA";
   workbook.created = new Date(document.generatedAt);

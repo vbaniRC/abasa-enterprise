@@ -1,5 +1,7 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import { useRef, useState, useTransition } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -15,7 +17,6 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-availability";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
 
-const copy = coachAvailabilityMessages();
 const WEEKDAYS = [
   { id: 1, label: "Monday" },
   { id: 2, label: "Tuesday" },
@@ -63,6 +64,8 @@ export function CoachAvailabilityEditor({
     cancelled_at: string | null;
   }>;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachAvailabilityMessages("en", staff.key);
   const current = initialSchedule(schedules, timezone);
   const saving = useRef(false);
   const [pending, startTransition] = useTransition();

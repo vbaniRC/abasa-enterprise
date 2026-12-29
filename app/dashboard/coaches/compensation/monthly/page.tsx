@@ -2,11 +2,11 @@ import { ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { CoachMonthlyCompensationPreview } from "@/app/dashboard/coaches/_components/CoachMonthlyCompensationPreview";
 import { getMonthlyCompensationPreview } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-actions";
 import { coachCompensationPreviewMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-i18n";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const copy = coachCompensationPreviewMessages();
 
 type PageProps = {
   searchParams?: Record<string, string | string[] | undefined>;
@@ -19,6 +19,9 @@ function paramValue(value: string | string[] | undefined) {
 export default async function MonthlyCompensationPreviewPage({
   searchParams,
 }: PageProps) {
+  const terminology = await loadClubCoachTerminology();
+  const copy = coachCompensationPreviewMessages("en", terminology);
+  const staff = resolveCoachTerminology(terminology, "en");
   const workspace = await getMonthlyCompensationPreview({
     year: paramValue(searchParams?.year),
     month: paramValue(searchParams?.month),
@@ -29,7 +32,7 @@ export default async function MonthlyCompensationPreviewPage({
 
   return (
     <ModuleShell
-      eyebrow="Coaches & Staff"
+      eyebrow={staff.eyebrow}
       title={copy.title}
       description={copy.description}
       backHref="/dashboard/coaches/compensation"

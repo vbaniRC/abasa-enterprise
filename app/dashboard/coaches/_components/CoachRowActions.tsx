@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import {
   CoachOverlayMenu,
   coachMenuItemClassName,
@@ -34,6 +35,7 @@ export function CoachRowActions({
   canDelete = false,
   showView = true,
 }: CoachRowActionsProps) {
+  const staff = useCoachTerminology();
   const router = useRouter();
   const titleId = useId();
   const deleteTitleId = useId();
@@ -216,7 +218,7 @@ export function CoachRowActions({
               void openDelete();
             }}
           >
-            Delete Coach
+            {staff.deleteAction}
           </button>
         ) : null}
       </CoachOverlayMenu>

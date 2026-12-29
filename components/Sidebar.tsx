@@ -133,9 +133,17 @@ export function SidebarItem({
   );
 }
 
-export default function Sidebar({ navKeys }: { navKeys: NavLinkKey[] }) {
+export default function Sidebar({
+  navKeys,
+  coachesLabel = "Coaches",
+}: {
+  navKeys?: NavLinkKey[];
+  coachesLabel?: string;
+}) {
   const pathname = usePathname();
-  const links = linksForNavKeys(navKeys);
+  const links = linksForNavKeys(navKeys ?? []).map((link) =>
+    link.key === "coaches" ? { ...link, name: coachesLabel } : link
+  );
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);

@@ -3,6 +3,8 @@
  * Dashboard currently renders English. Croatian copy follows the coaches catalog.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachCompensationPreviewMessages = {
   title: string;
   description: string;
@@ -203,7 +205,26 @@ const HR: CoachCompensationPreviewMessages = {
 };
 
 export function coachCompensationPreviewMessages(
-  locale: "en" | "hr" = "en"
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
 ): CoachCompensationPreviewMessages {
-  return locale === "hr" ? HR : EN;
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.compensationPreviewTitle,
+    coach: staff.singular,
+    allCoaches: staff.all,
+    coachCount: staff.countLabel,
+    coachOverview: staff.overview,
+    empty:
+      locale === "hr"
+        ? `Nema ${staff.genitivePlural} za odabrane filtre.`
+        : `No ${staff.pluralLower} match the selected filters.`,
+    roundingNote:
+      locale === "hr"
+        ? base.roundingNote
+        : `Hourly amounts are rounded once per ${staff.singularLower}, rate, and agreement segment. Fixed monthly amounts are rounded once per agreement segment. Rounding is half away from zero.`,
+  };
 }

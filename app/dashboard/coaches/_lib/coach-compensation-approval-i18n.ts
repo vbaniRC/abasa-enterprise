@@ -3,6 +3,8 @@
  * Dashboard currently renders English. Croatian copy follows the coaches catalog.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachCompensationApprovalMessages = {
   title: string;
   description: string;
@@ -137,6 +139,22 @@ const hr: CoachCompensationApprovalMessages = {
   requestCorrection: "Zatraži ispravak",
 };
 
-export function coachCompensationApprovalMessages(locale: "en" | "hr" = "en") {
-  return locale === "hr" ? hr : en;
+export function coachCompensationApprovalMessages(
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
+) {
+  const base = locale === "hr" ? hr : en;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.compensationApprovalTitle,
+    coach: staff.singular,
+    allCoaches: staff.all,
+    coachCount: staff.countLabel,
+    description:
+      locale === "hr"
+        ? `Pregledajte, odobrite, odbijte i ispravite mjesečnu naknadu ${staff.genitivePlural}. Odobreni iznosi su interne autorizacije, a ne isplate.`
+        : `Review, approve, reject, and correct monthly ${staff.singularLower} compensation. Approved amounts are internal authorizations, not payments.`,
+  };
 }

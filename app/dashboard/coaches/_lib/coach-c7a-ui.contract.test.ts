@@ -18,11 +18,11 @@ pass("C7a substitution UI is manager gated and preserves original assignment", (
   );
   const actions = source("app/dashboard/training-sessions/_lib/actions.ts");
   assert.match(page, /SessionSubstitutionPanel/);
-  assert.match(page, /Original Coach|Coach substitution/);
+  assert.match(page, /Original Coach|Coach substitution|staff\.original|staff\.singular\} substitution/);
   assert.match(panel, /Assign Substitute/);
   assert.match(panel, /Cancel Substitution/);
-  assert.match(panel, /Original Coach/);
-  assert.match(panel, /Effective Coach/);
+  assert.match(panel, /Original Coach|staff\.original/);
+  assert.match(panel, /Effective Coach|staff\.effective/);
   assert.match(panel, /Substitution History/);
   assert.match(panel, /Confirm that the substitute/);
   assert.match(actions, /requireTrainingSessionsManager/);
@@ -60,8 +60,8 @@ pass("substitute coaches can open assigned sessions without manager actions", ()
   assert.match(data, /coach_training_substitutions/);
   assert.match(data, /substitute_profile_id/);
   assert.match(page, /can_conduct/);
-  assert.match(page, /Original Coach/);
-  assert.match(page, /Effective Coach/);
+  assert.match(page, /Original Coach|staff\.original/);
+  assert.match(page, /Effective Coach|staff\.effective/);
   assert.doesNotMatch(page, /Assign Substitute/);
 });
 

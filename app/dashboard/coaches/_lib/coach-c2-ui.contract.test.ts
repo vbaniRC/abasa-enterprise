@@ -68,7 +68,7 @@ pass("directory keeps C1 controls and adds C2 indicators", () => {
 
 pass("OWNER delete coach uses a distinct confirmation dialog", () => {
   const row = source("app/dashboard/coaches/_components/CoachRowActions.tsx");
-  assert.match(row, /Delete Coach/);
+  assert.match(row, /Delete Coach|staff\.deleteAction/);
   assert.match(row, /Permanently Delete/);
   assert.match(row, /btnDanger/);
   assert.match(row, /cannot be undone/);

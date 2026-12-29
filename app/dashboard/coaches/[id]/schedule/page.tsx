@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { ModuleCard, ModuleShell, ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -21,6 +22,7 @@ type ScheduleRow = {
 
 export default function CoachSchedulePage({ params }) {
   const { id: coachId } = params;
+  const staff = useCoachTerminology();
   const supabase = useMemo(() => createClient(), []);
 
   const [items, setItems] = useState<ScheduleRow[]>([]);
@@ -133,7 +135,7 @@ export default function CoachSchedulePage({ params }) {
 
   return (
     <ModuleShell
-      eyebrow="Coaches"
+      eyebrow={staff.nav}
       title="My Schedule"
       description="Review assigned sessions and accept or reject each slot."
     >

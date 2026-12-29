@@ -11,6 +11,7 @@ import { getCoachContact } from "@/app/dashboard/coaches/_lib/coach-management-a
 import { getCoachPhotoDisplay } from "@/app/dashboard/coaches/_lib/coach-photo-actions";
 import { getCoachProfileAssignments } from "@/app/dashboard/coaches/_lib/coach-profile-assignment-actions";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
+import { loadStaffPresentation } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,6 +21,7 @@ type PageProps = {
 };
 
 export default async function CoachDetailPage({ params }: PageProps) {
+  const staff = await loadStaffPresentation();
   const result = await getCoachContact(params.id);
   const photo = isFailure(result)
     ? { photoUrl: null, photoSource: "none" as const, canManagePhotos: false }
@@ -30,14 +32,14 @@ export default async function CoachDetailPage({ params }: PageProps) {
 
   return (
     <ModuleShell
-      eyebrow="Coaches"
-      title="Coach profile"
-      description="Member, coach, and login identities stay separate and explicitly linked."
+      eyebrow={staff.nav}
+      title={staff.profileTitle}
+      description={`Member, ${staff.singularLower}, and login identities stay separate and explicitly linked.`}
       backHref="/dashboard/coaches"
-      backLabel="Back to coaches"
+      backLabel={staff.back}
     >
       {isFailure(result) ? (
-        <ModuleCard title="Coach">
+        <ModuleCard title={staff.singular}>
           <p className="text-danger">{result.message}</p>
         </ModuleCard>
       ) : (
@@ -51,7 +53,7 @@ export default async function CoachDetailPage({ params }: PageProps) {
             linkedMember={result.coach.linkedMember}
             linkedLogin={result.coach.linkedLogin}
           />
-          <ModuleCard title="Coach photograph">
+          <ModuleCard title={staff.photograph}>
             <CoachPhotoUpload
               coachId={result.coach.id}
               firstName={result.coach.firstName}

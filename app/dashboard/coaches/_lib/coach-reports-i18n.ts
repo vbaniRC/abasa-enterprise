@@ -4,6 +4,8 @@
  * same language switch used by the other coaches exports.
  */
 
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachReportLocale = "en" | "hr";
 
 export type CoachReportMessages = {
@@ -298,7 +300,28 @@ const HR: CoachReportMessages = {
 };
 
 export function coachReportMessages(
-  locale?: string | null
+  locale?: string | null,
+  terminology?: string | null
 ): CoachReportMessages {
-  return locale === "hr" ? HR : EN;
+  const resolved = locale === "hr" ? "hr" : "en";
+  const base = resolved === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, resolved);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.reportsTitle,
+    coach: staff.singular,
+    coachName: staff.singular,
+    allCoaches: staff.all,
+    chooseCoach: staff.chooseForReport,
+    individualWorkHours:
+      resolved === "hr" ? staff.workHoursTitle : "Individual Work Hours",
+    workHoursReport: staff.workHoursReport,
+    previewReport:
+      resolved === "hr"
+        ? `${staff.compensationPreviewTitle} – nije odobreno`
+        : `${staff.compensationPreviewTitle} – Not Approved`,
+    approvedReport: staff.compensationReport,
+    historyReport: staff.compensationHistory,
+  };
 }

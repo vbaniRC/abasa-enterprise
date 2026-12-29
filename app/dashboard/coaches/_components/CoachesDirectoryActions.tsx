@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import {
   CoachOverlayMenu,
   coachMenuItemClassName,
@@ -38,6 +39,7 @@ export function CoachesDirectoryActions({
 }: {
   filters: CoachDirectoryFilters;
 }) {
+  const staff = useCoachTerminology();
   const [printOpen, setPrintOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -88,7 +90,7 @@ export function CoachesDirectoryActions({
   return (
     <div ref={rootRef} className="inline-flex flex-col items-end">
       <CoachOverlayMenu
-        label="Coaches actions"
+        label={staff.actionsMenu}
         buttonClassName={ui.btnSecondary}
         buttonContent={
           <>
@@ -103,7 +105,7 @@ export function CoachesDirectoryActions({
           href="/dashboard/coaches/new"
           className={coachMenuItemClassName}
         >
-          + Add Coach
+          + {staff.add}
         </Link>
         <button
           type="button"

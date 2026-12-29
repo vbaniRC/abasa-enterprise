@@ -1,6 +1,7 @@
 "use server";
 
 import { requireClubManager } from "@/app/dashboard/_lib/authz";
+import { loadClubCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 import { getMembersAuthClient } from "@/app/dashboard/members/_lib/server";
 import {
   COACH_WORK_DEFAULT_TIMEZONE,
@@ -724,6 +725,7 @@ export async function buildCoachReportDocument(input: {
 
   const clubName = await loadClubName(client, access.clubId);
   const generatedAt = new Date().toISOString();
+  const terminology = await loadClubCoachTerminology();
   const coachNames = new Map(coachesQuery.coaches.map((coach) => [coach.id, coach.name]));
 
   if (parsed.kind === "individual-work-hours" || parsed.kind === "monthly-work-hours") {
@@ -748,6 +750,7 @@ export async function buildCoachReportDocument(input: {
         coachName: selected?.name ?? null,
         coachFilePart: selected ? `${selected.name}_${selected.id.slice(0, 8)}` : null,
         records: loaded.records,
+        terminology,
         filters: {
           year: parsed.year,
           month: parsed.month,
@@ -802,6 +805,7 @@ export async function buildCoachReportDocument(input: {
         month: parsed.month,
         previews,
         summary: overview.summary,
+        terminology,
       }),
     };
   }
@@ -825,6 +829,7 @@ export async function buildCoachReportDocument(input: {
         month: parsed.month,
         records: loaded.records,
         statusFilter: parsed.compensationStatus,
+        terminology,
       }),
     };
   }
@@ -842,6 +847,7 @@ export async function buildCoachReportDocument(input: {
       records: loaded.records,
       audit: audit.events,
       statusFilter: parsed.compensationStatus,
+      terminology,
     }),
   };
 }

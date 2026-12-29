@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { coachesExportMessages } from "@/app/dashboard/coaches/_lib/coaches-export-i18n";
 import {
   browserCoachesPrintStorage,
@@ -40,7 +41,8 @@ export function CoachesPrintDialog({
   onCancel,
   onConfirm,
 }: CoachesPrintDialogProps) {
-  const messages = coachesExportMessages();
+  const staff = useCoachTerminology();
+  const messages = coachesExportMessages("en", staff.key);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [preference, setPreference] = useState<CoachesPrintPreference>(() =>

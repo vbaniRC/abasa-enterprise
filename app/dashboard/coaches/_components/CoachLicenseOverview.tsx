@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -8,7 +12,6 @@ import type {
 import { licenseStatusLabel } from "@/app/dashboard/coaches/_lib/coach-licenses";
 import { coachLicenseMessages } from "@/app/dashboard/coaches/_lib/coach-licenses-i18n";
 
-const copy = coachLicenseMessages();
 
 function pageHref(
   filters: {
@@ -55,6 +58,8 @@ export function CoachLicenseOverview({
   page: number;
   pageCount: number;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachLicenseMessages("en", staff.key);
   if (!available) {
     return (
       <ModuleCard title={copy.title}>
@@ -87,7 +92,7 @@ export function CoachLicenseOverview({
           <label className="text-sm text-content">
             {copy.coach}
             <select name="coach" defaultValue={filters.coachId} className={`${ui.input} mt-1`}>
-              <option value="">All coaches</option>
+              <option value="">{staff.all}</option>
               {coaches.map((coach) => (
                 <option key={coach.id} value={coach.id}>
                   {coach.name}

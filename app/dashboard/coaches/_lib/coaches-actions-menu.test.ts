@@ -14,7 +14,7 @@ test("coaches header moves Add Coach into the Actions menu", () => {
   assert.doesNotMatch(page, /href="\/dashboard\/coaches\/new"/);
   assert.doesNotMatch(page, />\s*Add Coach\s*</);
 
-  const add = actions.indexOf("+ Add Coach");
+  const add = actions.indexOf("+ {staff.add}");
   const print = actions.indexOf("Print / PDF");
   const excel = actions.indexOf("Export to Excel");
   assert.ok(add >= 0);
@@ -56,7 +56,7 @@ test("row actions confirm activate and deactivate without deleting", () => {
   assert.match(row, /Cancel/);
   assert.match(row, /Confirm/);
   assert.match(row, /coachName/);
-  assert.match(row, /Delete Coach/);
+  assert.match(row, /Delete Coach|staff\.deleteAction/);
   assert.match(row, /Permanently Delete/);
   assert.match(row, /canDelete/);
   assert.match(row, /data-opens-dialog/);

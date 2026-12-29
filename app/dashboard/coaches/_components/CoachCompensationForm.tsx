@@ -1,5 +1,7 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -15,7 +17,6 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-compensation-actions";
 import { coachCompensationMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-i18n";
 
-const copy = coachCompensationMessages();
 
 function modelLabel(model: CompensationModel) {
   if (model === "fixed_monthly") return "Fixed monthly";
@@ -37,6 +38,8 @@ export function CoachCompensationForm({
   activeAgreementId: string | null;
   scheduledAgreements: Array<{ id: string; effectiveStart: string }>;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationMessages("en", staff.key);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [model, setModel] = useState<CompensationModel>("fixed_monthly");

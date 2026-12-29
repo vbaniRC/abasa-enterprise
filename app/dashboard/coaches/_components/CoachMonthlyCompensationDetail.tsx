@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -14,9 +18,8 @@ import {
 import { coachCompensationPreviewMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-i18n";
 import { formatMonthlyHours } from "@/app/dashboard/coaches/_lib/coach-work-hours-monthly";
 
-const copy = coachCompensationPreviewMessages();
 
-function statusLabel(status: CompensationPreviewStatus) {
+function statusLabel(status: CompensationPreviewStatus, copy: ReturnType<typeof coachCompensationPreviewMessages>) {
   if (status === "calculated") return copy.calculated;
   if (status === "no_agreement") return copy.noAgreement;
   if (status === "no_eligible_approved_work") return copy.noEligibleApprovedWork;
@@ -25,7 +28,7 @@ function statusLabel(status: CompensationPreviewStatus) {
   return copy.reviewRequired;
 }
 
-function amountLabel(minor: number | null, currency: string | null) {
+function amountLabel(minor: number | null, currency: string | null, copy: { noAmount: string }) {
   if (minor === null || !currency) {
     return copy.noAmount;
   }
@@ -39,6 +42,8 @@ export function CoachMonthlyCompensationDetail({
   workspace: CompensationPreviewDetailWorkspace;
   overviewFilters: CompensationPreviewFilters;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationPreviewMessages("en", staff.key);
   if (!workspace.available || !workspace.detail) {
     return (
       <ModuleCard title={copy.details}>
@@ -61,24 +66,24 @@ export function CoachMonthlyCompensationDetail({
           {copy.timezone}: {workspace.timeZone}
         </p>
         <p className="mt-1 text-sm text-content-muted">
-          {copy.status}: {statusLabel(preview.status)}
+          {copy.status}: {statusLabel(preview.status, copy)}
         </p>
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <AmountFigure
             label={copy.fixedComponent}
-            value={amountLabel(preview.fixedMinor, preview.currency)}
+            value={amountLabel(preview.fixedMinor, preview.currency, copy)}
           />
           <AmountFigure
             label={copy.hourlyComponent}
-            value={amountLabel(preview.hourlyMinor, preview.currency)}
+            value={amountLabel(preview.hourlyMinor, preview.currency, copy)}
           />
           <AmountFigure
             label={copy.perTrainingComponent}
-            value={amountLabel(preview.perTrainingMinor, preview.currency)}
+            value={amountLabel(preview.perTrainingMinor, preview.currency, copy)}
           />
           <AmountFigure
             label={copy.totalPreview}
-            value={amountLabel(preview.totalMinor, preview.currency)}
+            value={amountLabel(preview.totalMinor, preview.currency, copy)}
           />
         </div>
         <p className="mt-4 text-sm text-content-muted">

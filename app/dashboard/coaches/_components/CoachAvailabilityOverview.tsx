@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ModuleEmpty, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -11,7 +15,6 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-availability";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
 
-const copy = coachAvailabilityMessages();
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 type OverviewRow = {
@@ -77,6 +80,8 @@ export function CoachAvailabilityOverview({
   total: number;
   pageSize: number;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachAvailabilityMessages("en", staff.key);
   const pageCount = Math.max(Math.ceil(total / pageSize), 1);
 
   return (

@@ -10,6 +10,7 @@ import { coachesDirectoryHref } from "@/app/dashboard/coaches/_lib/coach-directo
 import { listCoachDirectory } from "@/app/dashboard/coaches/_lib/coach-management-actions";
 import { COACH_MANAGEMENT_PREPARED_MESSAGE } from "@/app/dashboard/coaches/_lib/coach-management-gate";
 import { isFailure } from "@/app/dashboard/coaches/_lib/coach-input";
+import { loadStaffPresentation } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,6 +24,7 @@ function paramValue(value: string | string[] | undefined) {
 }
 
 export default async function CoachesPage({ searchParams }: PageProps) {
+  const staff = await loadStaffPresentation();
   const directory = await listCoachDirectory({
     q: paramValue(searchParams?.q),
     status: paramValue(searchParams?.status),
@@ -43,9 +45,9 @@ export default async function CoachesPage({ searchParams }: PageProps) {
 
   return (
     <ModuleShell
-      eyebrow="Coaches"
-      title="Coaches"
-      description="Coach contacts for this club. A contact is not a login account."
+      eyebrow={staff.nav}
+      title={staff.nav}
+      description={`${staff.singular} contacts for this club. A contact is not a login account.`}
       heroOverflowVisible
       action={
         isFailure(directory) ? null : (
@@ -54,7 +56,7 @@ export default async function CoachesPage({ searchParams }: PageProps) {
       }
     >
       {isFailure(directory) ? (
-        <ModuleCard title="Coach management">
+        <ModuleCard title={staff.management}>
           <p className="text-content-muted">{directory.message}</p>
         </ModuleCard>
       ) : (
@@ -86,8 +88,8 @@ export default async function CoachesPage({ searchParams }: PageProps) {
           />
           <p className="mt-4 text-sm text-content-muted">
             {directory.total === 1
-              ? "1 coach"
-              : `${directory.total} coaches`}
+              ? `1 ${staff.singularLower}`
+              : `${directory.total} ${staff.pluralLower}`}
           </p>
           {directory.coaches.length === 0 ? (
             <p className="mt-6 rounded-2xl border border-panel bg-panel-inset px-4 py-5 text-sm text-content-subtle">
@@ -95,8 +97,8 @@ export default async function CoachesPage({ searchParams }: PageProps) {
               directory.filters.status !== "all" ||
               directory.filters.program ||
               directory.filters.group
-                ? "No matching coaches."
-                : "No coaches in this club."}
+                ? staff.noMatch
+                : staff.emptyDirectory}
             </p>
           ) : (
             <CoachesDirectoryList

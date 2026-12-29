@@ -18,6 +18,7 @@ import {
 } from "@/app/dashboard/training-sessions/_lib/substitutions";
 import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/date";
 import { formatScheduleTimeRange } from "@/app/dashboard/schedules/_lib/time";
+import { loadStaffPresentation } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 import { weekdayLabel } from "@/app/dashboard/schedules/_lib/weekday";
 import { isValidTrainingSessionId } from "@/app/dashboard/training-sessions/_lib/data";
 
@@ -42,6 +43,7 @@ function MetadataRow({ label, value }: { label: string; value: string }) {
 export default async function MyTrainingSessionDetailsPage({
   params,
 }: PageProps) {
+  const staff = await loadStaffPresentation();
   if (!isValidTrainingSessionId(params.id)) {
     notFound();
   }
@@ -121,21 +123,21 @@ export default async function MyTrainingSessionDetailsPage({
       </ModuleCard>
 
       {session && substitution?.active ? (
-        <ModuleCard title="Coach substitution">
+        <ModuleCard title={`${staff.singular} substitution`}>
           <div className="grid gap-4 sm:grid-cols-2">
             <MetadataRow
-              label="Original Coach"
+              label={staff.original}
               value={originalCoachLabel(substitution)}
             />
             <MetadataRow
-              label="Effective Coach"
+              label={staff.effective}
               value={effectiveCoachLabel(substitution)}
             />
           </div>
           {!substitution.can_conduct ? (
             <p className="mt-4 text-sm text-content-muted">
               A substitute is conducting this session. Attendance stays with the
-              effective coach.
+              effective {staff.singularLower}.
             </p>
           ) : null}
         </ModuleCard>

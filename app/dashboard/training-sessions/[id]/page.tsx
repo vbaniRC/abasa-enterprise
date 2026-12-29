@@ -14,6 +14,7 @@ import { SessionNotesForm } from "@/app/dashboard/training-sessions/_components/
 import { SessionRosterPanel } from "@/app/dashboard/training-sessions/_components/SessionRosterPanel";
 import { SessionStatusActions } from "@/app/dashboard/training-sessions/_components/SessionStatusActions";
 import { formatIsoDateDisplay } from "@/app/dashboard/training-sessions/_lib/date";
+import { loadStaffPresentation } from "@/app/dashboard/coaches/_lib/coach-terminology-server";
 import {
   canManageTrainingSessions,
   getClubTrainingSessionById,
@@ -60,6 +61,7 @@ function MetadataRow({ label, value }: { label: string; value: string }) {
 export default async function TrainingSessionDetailsPage({
   params,
 }: TrainingSessionDetailsPageProps) {
+  const staff = await loadStaffPresentation();
   if (!isValidTrainingSessionId(params.id)) {
     notFound();
   }
@@ -233,8 +235,8 @@ export default async function TrainingSessionDetailsPage({
 
       {session && canManage && substitution ? (
         <ModuleCard
-          title="Coach substitution"
-          description="Assign a substitute without changing the original coach assignment."
+          title={`${staff.singular} substitution`}
+          description={`Assign a substitute without changing the original ${staff.singularLower} assignment.`}
         >
           <SessionSubstitutionPanel
             sessionId={session.id}
@@ -250,7 +252,7 @@ export default async function TrainingSessionDetailsPage({
 
       {session && canManage ? (
         <ModuleCard
-          title="Assigned Coaches"
+          title={staff.assigned}
           description="Manager-controlled session assignments. History is preserved on revoke."
         >
           <SessionCoachAssignmentsPanel

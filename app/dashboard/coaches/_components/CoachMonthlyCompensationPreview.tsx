@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -12,7 +16,6 @@ import {
 import { coachCompensationPreviewMessages } from "@/app/dashboard/coaches/_lib/coach-compensation-preview-i18n";
 import { formatMonthlyHours } from "@/app/dashboard/coaches/_lib/coach-work-hours-monthly";
 
-const copy = coachCompensationPreviewMessages();
 
 const MONTHS = [
   "January",
@@ -29,7 +32,7 @@ const MONTHS = [
   "December",
 ];
 
-function statusLabel(status: CompensationPreviewStatus) {
+function statusLabel(status: CompensationPreviewStatus, copy: ReturnType<typeof coachCompensationPreviewMessages>) {
   if (status === "calculated") return copy.calculated;
   if (status === "no_agreement") return copy.noAgreement;
   if (status === "no_eligible_approved_work") return copy.noEligibleApprovedWork;
@@ -38,7 +41,7 @@ function statusLabel(status: CompensationPreviewStatus) {
   return copy.reviewRequired;
 }
 
-function amountLabel(minor: number | null, currency: string | null) {
+function amountLabel(minor: number | null, currency: string | null, copy: { noAmount: string }) {
   if (minor === null || !currency) {
     return copy.noAmount;
   }
@@ -50,6 +53,8 @@ export function CoachMonthlyCompensationPreview({
 }: {
   workspace: CompensationPreviewWorkspace;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachCompensationPreviewMessages("en", staff.key);
   if (!workspace.available) {
     return (
       <ModuleCard title={copy.title}>
@@ -212,13 +217,13 @@ export function CoachMonthlyCompensationPreview({
                     <td className={ui.td}>{coach.coachName}</td>
                     <td className={ui.td}>{coach.modelLabel}</td>
                     <td className={ui.td}>{coach.currency ?? copy.noAmount}</td>
-                    <td className={ui.td}>{amountLabel(coach.fixedMinor, coach.currency)}</td>
-                    <td className={ui.td}>{amountLabel(coach.hourlyMinor, coach.currency)}</td>
+                    <td className={ui.td}>{amountLabel(coach.fixedMinor, coach.currency, copy)}</td>
+                    <td className={ui.td}>{amountLabel(coach.hourlyMinor, coach.currency, copy)}</td>
                     <td className={ui.td}>
-                      {amountLabel(coach.perTrainingMinor, coach.currency)}
+                      {amountLabel(coach.perTrainingMinor, coach.currency, copy)}
                     </td>
-                    <td className={ui.td}>{amountLabel(coach.totalMinor, coach.currency)}</td>
-                    <td className={ui.td}>{statusLabel(coach.status)}</td>
+                    <td className={ui.td}>{amountLabel(coach.totalMinor, coach.currency, copy)}</td>
+                    <td className={ui.td}>{statusLabel(coach.status, copy)}</td>
                     <td className={ui.td}>
                       <Link
                         href={compensationPreviewDetailHref(coach.coachId, filters)}

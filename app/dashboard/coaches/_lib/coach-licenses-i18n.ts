@@ -1,3 +1,5 @@
+import { resolveCoachTerminology } from "@/app/dashboard/coaches/_lib/coach-terminology";
+
 export type CoachLicenseMessages = {
   title: string;
   description: string;
@@ -79,6 +81,21 @@ const HR: CoachLicenseMessages = {
   unavailable: "Evidencija licenci se priprema i još nije dostupna.",
 };
 
-export function coachLicenseMessages(locale: "en" | "hr" = "en") {
-  return locale === "hr" ? HR : EN;
+export function coachLicenseMessages(
+  locale: "en" | "hr" = "en",
+  terminology?: string | null
+) {
+  const base = locale === "hr" ? HR : EN;
+  const staff = resolveCoachTerminology(terminology, locale);
+  if (staff.key === "coach") return base;
+  return {
+    ...base,
+    title: staff.licensesTitle,
+    add: staff.addLicense,
+    coach: staff.singular,
+    description:
+      locale === "hr"
+        ? `Administrativni zapisi licenci i kvalifikacija. Status ne određuje smije li ${staff.singularLower} raditi.`
+        : `Administrative license and qualification records. Status does not decide whether a ${staff.singularLower} may work.`,
+  };
 }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { previewCoachAssignmentAvailability } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
 import {
   assignTrainingSessionCoachAction,
@@ -24,6 +25,7 @@ export function SessionCoachAssignmentsPanel({
   assignments,
   candidates,
 }: SessionCoachAssignmentsPanelProps) {
+  const staff = useCoachTerminology();
   const [selectedProfileId, setSelectedProfileId] = useState(
     candidates[0]?.id ?? ""
   );
@@ -39,7 +41,7 @@ export function SessionCoachAssignmentsPanel({
 
   function onAssign() {
     if (!selectedProfileId) {
-      setError("Select a coach profile to assign.");
+      setError(`Select a ${staff.singularLower} profile to assign.`);
       return;
     }
 
@@ -137,10 +139,10 @@ export function SessionCoachAssignmentsPanel({
       ) : null}
 
       <div className="space-y-3">
-        <p className="text-sm font-semibold text-heading">Active coaches</p>
+        <p className="text-sm font-semibold text-heading">Active {staff.pluralLower}</p>
         {active.length === 0 ? (
           <p className="text-sm text-content-muted">
-            No active coach assignments on this session.
+            No active {staff.singularLower} assignments on this session.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -151,7 +153,7 @@ export function SessionCoachAssignmentsPanel({
               >
                 <div>
                   <p className="text-sm font-medium text-heading">
-                    {row.full_name || "Coach"}
+                    {row.full_name || staff.singular}
                   </p>
                   <p className="text-xs text-content-subtle">{row.email || "—"}</p>
                 </div>
@@ -170,10 +172,10 @@ export function SessionCoachAssignmentsPanel({
       </div>
 
       <div className="space-y-3">
-        <p className="text-sm font-semibold text-heading">Add coach</p>
+        <p className="text-sm font-semibold text-heading">Add {staff.singularLower}</p>
         {candidates.length === 0 ? (
           <p className="text-sm text-content-muted">
-            No available same-club coach profiles to assign.
+            No available same-club {staff.singularLower} profiles to assign.
           </p>
         ) : (
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -212,7 +214,7 @@ export function SessionCoachAssignmentsPanel({
           <ul className="space-y-2 text-sm text-content-muted">
             {history.map((row) => (
               <li key={row.id}>
-                {row.full_name || "Coach"} · revoked{" "}
+                {row.full_name || staff.singular} · revoked{" "}
                 {row.revoked_at
                   ? new Date(row.revoked_at).toLocaleString("hr-HR", {
                       timeZone: "Europe/Zagreb",

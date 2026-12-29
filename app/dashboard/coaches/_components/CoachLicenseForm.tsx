@@ -1,5 +1,6 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -14,6 +15,7 @@ export function CoachLicenseForm({
   coaches: Array<{ id: string; name: string }>;
   defaultCoachId?: string;
 }) {
+  const staff = useCoachTerminology();
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState(false);
@@ -57,14 +59,14 @@ export function CoachLicenseForm({
       }}
     >
       <label className="text-sm text-content">
-        Coach
+        {staff.singular}
         <select
           name="coachId"
           required
           defaultValue={defaultCoachId || ""}
           className={`${ui.input} mt-1`}
         >
-          <option value="">Select a coach</option>
+          <option value="">{staff.select}</option>
           {coaches.map((coach) => (
             <option key={coach.id} value={coach.id}>
               {coach.name}

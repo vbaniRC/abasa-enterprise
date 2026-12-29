@@ -1,3 +1,7 @@
+"use client";
+
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
+
 import Link from "next/link";
 
 import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
@@ -15,8 +19,6 @@ import {
 } from "@/app/dashboard/coaches/_lib/coach-work-hours-monthly";
 import { coachWorkHoursMonthlyMessages } from "@/app/dashboard/coaches/_lib/coach-work-hours-monthly-i18n";
 
-const copy = coachWorkHoursMonthlyMessages();
-const statusCopy = coachWorkHoursMessages();
 
 const MONTHS = [
   "January",
@@ -33,7 +35,10 @@ const MONTHS = [
   "December",
 ];
 
-function statusLabel(status: string) {
+function statusLabel(
+  status: string,
+  statusCopy: ReturnType<typeof coachWorkHoursMessages>
+) {
   if (status === "approved") return statusCopy.approved;
   if (status === "submitted") return statusCopy.submitted;
   if (status === "rejected") return statusCopy.rejected;
@@ -67,6 +72,9 @@ export function CoachMonthlyWorkHoursOverview({
 }: {
   workspace: MonthlyWorkHoursWorkspace;
 }) {
+  const staff = useCoachTerminology();
+  const copy = coachWorkHoursMonthlyMessages("en", staff.key);
+  const statusCopy = coachWorkHoursMessages("en", staff.key);
   if (!workspace.available) {
     return (
       <ModuleCard title={copy.title}>
@@ -271,7 +279,7 @@ export function CoachMonthlyWorkHoursOverview({
                         : formatMonthlyHours(record.durationMinutes)}
                     </td>
                     <td className={ui.td}>
-                      {statusLabel(record.status)}
+                      {statusLabel(record.status, statusCopy)}
                       {record.rejectionReason ? (
                         <span className="mt-1 block text-xs text-content-muted">
                           {record.rejectionReason}

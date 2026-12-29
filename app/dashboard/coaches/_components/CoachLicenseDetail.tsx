@@ -1,5 +1,6 @@
 "use client";
 
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -28,6 +29,7 @@ export function CoachLicenseDetail({
   documents: CoachLicenseDocumentRow[];
   audit: CoachLicenseAuditRow[];
 }) {
+  const staff = useCoachTerminology();
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,7 @@ export function CoachLicenseDetail({
     <div className="space-y-6">
       <ModuleCard title={license.name}>
         <dl className="grid gap-3 text-sm md:grid-cols-2">
-          <div><dt className="text-content-muted">Coach</dt><dd>{license.coachName}</dd></div>
+          <div><dt className="text-content-muted">{staff.singular}</dt><dd>{license.coachName}</dd></div>
           <div><dt className="text-content-muted">Status</dt><dd>{licenseStatusLabel(license.status)}</dd></div>
           <div><dt className="text-content-muted">Type</dt><dd>{license.licenseType}</dd></div>
           <div><dt className="text-content-muted">Issuer</dt><dd>{license.issuer}</dd></div>

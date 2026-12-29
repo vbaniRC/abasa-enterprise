@@ -97,5 +97,5 @@ test("export fails closed when the coach schema probe is not ready", () => {
     exportBody,
     /if \(!schema\.columnsReady\) \{\s*throw new Error\("Unable to export coaches\."\);/
   );
-  assert.match(printPage, /Coaches could not be exported/);
+  assert.match(printPage, /Coaches could not be exported|staff\.couldNotLoad/);
 });

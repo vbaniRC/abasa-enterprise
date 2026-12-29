@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
+import { useCoachTerminology } from "@/app/dashboard/coaches/_components/CoachTerminologyProvider";
 import { previewSubstituteAvailability } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
 import {
   assignTrainingSessionSubstituteAction,
@@ -33,6 +34,7 @@ export function SessionSubstitutionPanel({
   state,
   candidates,
 }: SessionSubstitutionPanelProps) {
+  const staff = useCoachTerminology();
   const originalOptions = state.assigned;
   const [originalCoachId, setOriginalCoachId] = useState(
     originalOptions[0]?.coach_id ?? ""
@@ -62,7 +64,7 @@ export function SessionSubstitutionPanel({
 
   function onAssign() {
     if (!originalCoachId || !substituteCoachId) {
-      setError("Select the original coach and the substitute coach.");
+      setError(`Select the original ${staff.singularLower} and the substitute ${staff.singularLower}.`);
       return;
     }
     if (!confirmed) {
@@ -170,13 +172,13 @@ export function SessionSubstitutionPanel({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
-            Original Coach
+            {staff.original}
           </p>
           <p className="mt-1 text-sm text-heading">{originalCoachLabel(state)}</p>
         </div>
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-content-subtle">
-            Effective Coach
+            {staff.effective}
           </p>
           <p className="mt-1 text-sm text-heading">{effectiveCoachLabel(state)}</p>
         </div>
@@ -199,7 +201,7 @@ export function SessionSubstitutionPanel({
           <p className="text-sm font-semibold text-heading">Assign Substitute</p>
           <p className="text-sm text-content-muted">{sessionLabel}</p>
           <label className={ui.label}>
-            Original coach
+            Original {staff.singularLower}
             <select
               className={ui.input}
               value={originalCoachId}
@@ -219,17 +221,17 @@ export function SessionSubstitutionPanel({
             </select>
           </label>
           <label className={ui.label}>
-            Find substitute coach
+            Find substitute {staff.singularLower}
             <input
               className={ui.input}
               value={coachQuery}
               onChange={(event) => setCoachQuery(event.target.value)}
               disabled={isPending}
-              placeholder="Search coaches"
+              placeholder={staff.search}
             />
           </label>
           <label className={ui.label}>
-            Substitute coach
+            Substitute {staff.singularLower}
             <select
               className={ui.input}
               value={substituteCoachId}
@@ -268,7 +270,7 @@ export function SessionSubstitutionPanel({
               disabled={isPending}
             />
             <span>
-              Confirm that the substitute becomes the effective coach and the
+              Confirm that the substitute becomes the effective {staff.singularLower} and the
               original assignment stays in history.
             </span>
           </label>
