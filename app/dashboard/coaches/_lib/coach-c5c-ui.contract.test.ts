@@ -29,6 +29,9 @@ pass("monthly compensation approval is manager gated and club scoped", () => {
   assert.match(actions, /generate_coach_compensation_draft/);
   assert.doesNotMatch(actions, /p_total_minor: input/);
   assert.match(overview, /\/dashboard\/coaches\/compensation\/approval/);
+  const list = source("app/dashboard/coaches/_components/CoachMonthlyCompensationApproval.tsx");
+  assert.match(list, /amountLabel\(row\.draftMinor, row\.draftCurrency\)/);
+  assert.match(list, /amountLabel\(row\.approvedMinor, row\.approvedCurrency\)/);
 });
 
 pass("C5c does not trust browser amounts or pay compensation", () => {

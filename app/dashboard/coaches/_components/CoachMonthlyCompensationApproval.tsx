@@ -202,9 +202,13 @@ export function CoachMonthlyCompensationApproval({
                 <tr key={row.coachId} className={ui.tr}>
                   <td className={ui.td}>{row.coachName}</td>
                   <td className={ui.td}>{row.model ? modelLabel(row.model) : "—"}</td>
-                  <td className={ui.td}>{row.currency ?? "—"}</td>
-                  <td className={ui.td}>{amountLabel(row.draftMinor, row.currency)}</td>
-                  <td className={ui.td}>{amountLabel(row.approvedMinor, row.currency)}</td>
+                  <td className={ui.td}>
+                    {row.draftCurrency && row.approvedCurrency && row.draftCurrency !== row.approvedCurrency
+                      ? `${row.draftCurrency} / ${row.approvedCurrency}`
+                      : (row.draftCurrency ?? row.approvedCurrency ?? row.currency ?? "—")}
+                  </td>
+                  <td className={ui.td}>{amountLabel(row.draftMinor, row.draftCurrency)}</td>
+                  <td className={ui.td}>{amountLabel(row.approvedMinor, row.approvedCurrency)}</td>
                   <td className={ui.td}>{statusLabel(row.status)}</td>
                   <td className={ui.td}>{row.lastAction ?? "—"}</td>
                   <td className={ui.td}>

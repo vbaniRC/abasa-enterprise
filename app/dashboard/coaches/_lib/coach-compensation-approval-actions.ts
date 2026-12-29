@@ -53,6 +53,8 @@ export type CompensationApprovalRow = {
   recordId: string | null;
   model: string | null;
   currency: string | null;
+  draftCurrency: string | null;
+  approvedCurrency: string | null;
   status: CompensationRecordStatus | "none";
   draftMinor: number | null;
   approvedMinor: number | null;
@@ -502,6 +504,8 @@ export async function getMonthlyCompensationApproval(input: {
       recordId: typeof shown?.id === "string" ? String(shown.id) : null,
       model: typeof shown?.compensation_model === "string" ? String(shown.compensation_model) : null,
       currency: typeof shown?.currency === "string" ? String(shown.currency) : null,
+      draftCurrency: typeof draft?.currency === "string" ? String(draft.currency) : null,
+      approvedCurrency: typeof approved?.currency === "string" ? String(approved.currency) : null,
       status,
       draftMinor: draft ? safeMinor(draft.total_minor) : null,
       approvedMinor: approved ? safeMinor(approved.total_minor) : null,
