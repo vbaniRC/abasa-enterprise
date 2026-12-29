@@ -203,7 +203,12 @@ export function SessionSubstitutionPanel({
             <select
               className={ui.input}
               value={originalCoachId}
-              onChange={(event) => setOriginalCoachId(event.target.value)}
+              onChange={(event) => {
+                setOriginalCoachId(event.target.value);
+                setFingerprint(null);
+                setWarning(null);
+                setAcknowledged(false);
+              }}
               disabled={isPending}
             >
               {originalOptions.map((coach) => (
@@ -228,7 +233,12 @@ export function SessionSubstitutionPanel({
             <select
               className={ui.input}
               value={substituteCoachId}
-              onChange={(event) => setSubstituteCoachId(event.target.value)}
+              onChange={(event) => {
+                setSubstituteCoachId(event.target.value);
+                setFingerprint(null);
+                setWarning(null);
+                setAcknowledged(false);
+              }}
               disabled={isPending}
             >
               <option value="">Select a substitute</option>

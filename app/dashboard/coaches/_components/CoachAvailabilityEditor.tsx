@@ -8,6 +8,7 @@ import {
   createCoachUnavailabilityAction,
   saveCoachWeeklyAvailabilityAction,
 } from "@/app/dashboard/coaches/_lib/coach-availability-actions";
+import { formatClubDateTime, scheduleForDate } from "@/app/dashboard/coaches/_lib/coach-availability";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
 
 const copy = coachAvailabilityMessages();
@@ -23,31 +24,55 @@ const WEEKDAYS = [
 
 type IntervalDraft = { weekday: number; start_time: string; end_time: string };
 
+type ScheduleDraft = {
+  effective_start: string;
+  effective_end: string | null;
+  superseded_at: string | null;
+  intervals: Array<{ weekday: number; start_time: string; end_time: string }>;
+};
+
+function initialSchedule(schedules: ScheduleDraft[]) {
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    scheduleForDate(schedules, today) ??
+    schedules.find((schedule) => !schedule.superseded_at) ??
+    null
+  );
+}
+
 export function CoachAvailabilityEditor({
   coachId,
   timezone,
+  schedules,
   unavailability,
 }: {
   coachId: string;
   timezone: string;
+  schedules: ScheduleDraft[];
   unavailability: Array<{
     id: string;
     category: string;
     starts_at: string;
     ends_at: string;
+    full_day?: boolean;
     note: string | null;
     cancelled_at: string | null;
   }>;
 }) {
+  const current = initialSchedule(schedules);
   const saving = useRef(false);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [effectiveStart, setEffectiveStart] = useState("");
-  const [effectiveEnd, setEffectiveEnd] = useState("");
-  const [intervals, setIntervals] = useState<IntervalDraft[]>([
-    { weekday: 1, start_time: "09:00", end_time: "12:00" },
-  ]);
+  const [effectiveStart, setEffectiveStart] = useState(current?.effective_start ?? "");
+  const [effectiveEnd, setEffectiveEnd] = useState(current?.effective_end ?? "");
+  const [intervals, setIntervals] = useState<IntervalDraft[]>(
+    current?.intervals.map((interval) => ({
+      weekday: interval.weekday,
+      start_time: interval.start_time.slice(0, 5),
+      end_time: interval.end_time.slice(0, 5),
+    })) ?? []
+  );
   const [category, setCategory] = useState("vacation");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -261,11 +286,11 @@ export function CoachAvailabilityEditor({
           unavailability.map((item) => (
             <div key={item.id} className="rounded-2xl border border-panel p-3">
               <p className="text-sm text-heading">
-                {item.category} · {item.starts_at} – {item.ends_at}
+                {item.category} · {formatClubDateTime(item.starts_at, timezone, { fullDay: item.full_day })} – {formatClubDateTime(item.ends_at, timezone, { fullDay: item.full_day, end: true })}
               </p>
               {item.note ? <p className="text-sm text-content-muted">{item.note}</p> : null}
               {item.cancelled_at ? (
-                <p className="text-sm text-content-muted">{copy.cancelUnavailability}</p>
+                <p className="text-sm text-content-muted">{copy.cancelled}</p>
               ) : (
                 <button
                   type="button"

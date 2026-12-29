@@ -21,6 +21,7 @@ export type CoachAvailabilityMessages = {
   editWeekly: string;
   addUnavailability: string;
   cancelUnavailability: string;
+  cancelled: string;
   history: string;
   save: string;
   note: string;
@@ -63,6 +64,7 @@ const EN: CoachAvailabilityMessages = {
   editWeekly: "Edit Weekly Availability",
   addUnavailability: "Add Unavailability",
   cancelUnavailability: "Cancel Unavailability",
+  cancelled: "Cancelled",
   history: "History",
   save: "Save",
   note: "Administrative note",
@@ -106,6 +108,7 @@ const HR: CoachAvailabilityMessages = {
   editWeekly: "Uredi tjednu dostupnost",
   addUnavailability: "Dodaj nedostupnost",
   cancelUnavailability: "Otkaži nedostupnost",
+  cancelled: "Otkazano",
   history: "Povijest",
   save: "Spremi",
   note: "Administrativna bilješka",

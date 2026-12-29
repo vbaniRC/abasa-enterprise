@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 
 import {
   evaluateCoachAvailability,
+  formatClubDateTime,
   rangesOverlap,
+  scheduleForDate,
   validateWeeklyIntervals,
   weeklyIntervalsOverlap,
 } from "@/app/dashboard/coaches/_lib/coach-availability";
@@ -176,6 +178,38 @@ pass("original coach is excluded from a substituted assignment", () => {
     ],
   });
   assert.equal(result.status, "available");
+});
+
+pass("club timezone formatting keeps a full-day end on the local date", () => {
+  const start = formatClubDateTime("2026-12-21T23:00:00.000Z", "Europe/Zagreb", {
+    fullDay: true,
+  });
+  const end = formatClubDateTime("2026-12-22T23:00:00.000Z", "Europe/Zagreb", {
+    fullDay: true,
+    end: true,
+  });
+  assert.match(start, /22/);
+  assert.match(end, /22/);
+  assert.doesNotMatch(end, /23/);
+});
+
+pass("a midweek schedule change applies only from its effective date", () => {
+  const schedules = [
+    {
+      effective_start: "2026-12-21",
+      effective_end: "2026-12-22",
+      superseded_at: null,
+      intervals: [],
+    },
+    {
+      effective_start: "2026-12-23",
+      effective_end: null,
+      superseded_at: null,
+      intervals: [],
+    },
+  ];
+  assert.equal(scheduleForDate(schedules, "2026-12-22")?.effective_start, "2026-12-21");
+  assert.equal(scheduleForDate(schedules, "2026-12-23")?.effective_start, "2026-12-23");
 });
 
 pass("cross-midnight evaluation checks both local dates", () => {

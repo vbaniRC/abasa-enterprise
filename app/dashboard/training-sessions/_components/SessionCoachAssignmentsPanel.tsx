@@ -180,7 +180,12 @@ export function SessionCoachAssignmentsPanel({
             <select
               className={ui.input}
               value={selectedProfileId}
-              onChange={(event) => setSelectedProfileId(event.target.value)}
+              onChange={(event) => {
+                setSelectedProfileId(event.target.value);
+                setFingerprint(null);
+                setWarning(null);
+                setAcknowledged(false);
+              }}
               disabled={isPending}
             >
               {candidates.map((coach) => (

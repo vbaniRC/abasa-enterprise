@@ -147,6 +147,17 @@ begin
     '[{"weekday":2,"start_time":"12:00","end_time":"11:00"}]'::jsonb
   );
   perform pg_temp.expect_code(v_payload, 'invalid_range', 'invalid weekly range');
+
+  v_payload := public.save_coach_weekly_availability(
+    '10000000-0000-4000-8000-000000000004',
+    '2026-12-01',
+    null,
+    '[
+      {"weekday":2,"start_time":"10:00","end_time":"11:00"},
+      {"weekday":2,"start_time":"10:00","end_time":"11:00"}
+    ]'::jsonb
+  );
+  perform pg_temp.expect_code(v_payload, 'overlap', 'identical weekly intervals');
 end $$;
 
 select pg_temp.as_user('00000000-0000-4000-8000-000000000006');
@@ -535,6 +546,92 @@ begin
         raise;
       end if;
   end;
+end $$;
+
+-- Out-of-week unavailability stays visible for cancellation, and neighboring sessions stay out of the week.
+select pg_temp.as_owner();
+insert into public.training_session_coaches (id, club_id, session_id, profile_id, revoked_at) values
+  ('30000000-0000-4000-8000-000000000117', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '20000000-0000-4000-8000-000000000017', '00000000-0000-4000-8000-000000000004', null)
+on conflict (id) do nothing;
+
+select pg_temp.as_user('00000000-0000-4000-8000-000000000002');
+do $$
+declare
+  v_payload jsonb;
+  v_id uuid;
+begin
+  v_payload := public.create_coach_unavailability(
+    '10000000-0000-4000-8000-000000000004',
+    'vacation',
+    '2027-01-12',
+    null,
+    '2027-01-13',
+    null,
+    true,
+    null
+  );
+  if coalesce((v_payload ->> 'ok')::boolean, false) is not true then
+    raise exception 'future vacation failed: %', v_payload;
+  end if;
+  v_id := (v_payload ->> 'id')::uuid;
+
+  v_payload := public.get_coach_availability(
+    '10000000-0000-4000-8000-000000000004',
+    '2026-12-21'
+  );
+  if v_payload::text not like '%' || v_id::text || '%' then
+    raise exception 'out-of-week unavailability was hidden: %', v_payload;
+  end if;
+  if v_payload::text like '%20000000-0000-4000-8000-000000000017%' then
+    raise exception 'next-week session appeared in the week view: %', v_payload;
+  end if;
+
+  v_payload := public.list_coach_availability_overview('2026-12-21', '10000000-0000-4000-8000-000000000004', 'all', 1, 50);
+  if v_payload::text like '%' || v_id::text || '%' then
+    raise exception 'overview included out-of-week unavailability: %', v_payload;
+  end if;
+end $$;
+
+-- Unlinked coach acknowledgement is audited without an HR coach id.
+select pg_temp.as_owner();
+insert into public.training_sessions (id, club_id, session_date, start_time, end_time, status) values
+  ('20000000-0000-4000-8000-000000000120', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-12-22', '09:00', '10:00', 'scheduled')
+on conflict (id) do nothing;
+
+select pg_temp.as_user('00000000-0000-4000-8000-000000000002');
+do $$
+declare
+  v_payload jsonb;
+begin
+  v_payload := public.assign_training_session_coach(
+    '20000000-0000-4000-8000-000000000120',
+    '00000000-0000-4000-8000-000000000010',
+    null
+  );
+  perform pg_temp.expect_code(v_payload, 'availability_warning', 'unlinked coach warning');
+
+  v_payload := public.assign_training_session_coach(
+    '20000000-0000-4000-8000-000000000120',
+    '00000000-0000-4000-8000-000000000010',
+    v_payload -> 'evaluation' ->> 'fingerprint'
+  );
+  if coalesce((v_payload ->> 'ok')::boolean, false) is not true then
+    raise exception 'unlinked coach assignment failed: %', v_payload;
+  end if;
+end $$;
+
+select pg_temp.as_owner();
+do $$
+begin
+  if not exists (
+    select 1
+    from public.coach_availability_audit
+    where action = 'warning_acknowledged'
+      and coach_id is null
+      and after_values ->> 'profile_id' = '00000000-0000-4000-8000-000000000010'
+  ) then
+    raise exception 'unlinked coach acknowledgement was not audited';
+  end if;
 end $$;
 
 -- Direct writes remain denied.

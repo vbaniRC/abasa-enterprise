@@ -77,7 +77,7 @@ create table if not exists public.coach_unavailability (
 create table if not exists public.coach_availability_audit (
   id uuid primary key default gen_random_uuid(),
   club_id uuid not null,
-  coach_id uuid not null,
+  coach_id uuid null,
   actor_id uuid not null,
   action text not null,
   before_values jsonb null,
@@ -670,10 +670,10 @@ begin
 
   if exists (
     select 1
-    from jsonb_array_elements(p_intervals) as a(value)
-    join jsonb_array_elements(p_intervals) as b(value)
-      on (a.value ->> 'weekday') = (b.value ->> 'weekday')
-     and a.value <> b.value
+    from jsonb_array_elements(p_intervals) with ordinality as a(value, n)
+    join jsonb_array_elements(p_intervals) with ordinality as b(value, n)
+      on a.n < b.n
+     and (a.value ->> 'weekday') = (b.value ->> 'weekday')
      and (a.value ->> 'start_time')::time < (b.value ->> 'end_time')::time
      and (b.value ->> 'start_time')::time < (a.value ->> 'end_time')::time
   ) then
@@ -1153,8 +1153,10 @@ begin
       from public.coach_unavailability as u
       where u.coach_id = v_coach.id
         and u.club_id = v_actor.club_id
-        and u.starts_at < v_end
-        and u.ends_at > v_start
+        and (
+          u.cancelled_at is null
+          or (u.starts_at < v_end and u.ends_at > v_start)
+        )
     ), '[]'::jsonb),
     'sessions', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -1178,6 +1180,8 @@ begin
       where ts.club_id = v_actor.club_id
         and ts.status <> 'cancelled'
         and ts.session_date between v_week_start - 1 and v_week_end + 1
+        and bounds.starts_at < v_end
+        and bounds.ends_at > v_start
         and private.coach_is_effective_for_session(v_coach.id, ts.id)
     ), '[]'::jsonb),
     'substitutions', coalesce((
@@ -1238,6 +1242,7 @@ begin
     select count(*)
     from public.training_sessions as ts
     where ts.club_id = v_actor.club_id
+      and ts.status <> 'cancelled'
       and ts.session_date between v_week_start - 1 and v_week_end + 1
   ) > 500 then
     return jsonb_build_object('ok', false, 'code', 'too_many', 'message', 'Narrow the week or coach filter before loading this schedule.');
@@ -1279,14 +1284,16 @@ begin
             and u.starts_at < ((v_week_end + 1)::timestamp at time zone v_tz)
             and u.ends_at > (v_week_start::timestamp at time zone v_tz)
         ) then 'unavailable'
-        when not exists (
+        when exists (
           select 1
-          from public.coach_weekly_schedules as s
-          where s.coach_id = evaluated.id
-            and s.club_id = v_actor.club_id
-            and s.superseded_at is null
-            and s.effective_start <= v_week_end
-            and (s.effective_end is null or s.effective_end >= v_week_start)
+          from jsonb_array_elements(coalesce(evaluated.detail -> 'sessions', '[]'::jsonb)) as session
+          where session -> 'evaluation' ->> 'status' = 'not_configured'
+        ) or exists (
+          select 1
+          from generate_series(v_week_start, v_week_end, interval '1 day') as day(value)
+          where private.coach_weekly_schedule_for_date(
+            evaluated.id, v_actor.club_id, day.value::date
+          ) is null
         ) then 'not_configured'
         else 'available'
       end as status
@@ -1334,14 +1341,16 @@ begin
             and u.starts_at < ((v_week_end + 1)::timestamp at time zone v_tz)
             and u.ends_at > (v_week_start::timestamp at time zone v_tz)
         ) then 'unavailable'
-        when not exists (
+        when exists (
           select 1
-          from public.coach_weekly_schedules as s
-          where s.coach_id = evaluated.id
-            and s.club_id = v_actor.club_id
-            and s.superseded_at is null
-            and s.effective_start <= v_week_end
-            and (s.effective_end is null or s.effective_end >= v_week_start)
+          from jsonb_array_elements(coalesce(evaluated.detail -> 'sessions', '[]'::jsonb)) as session
+          where session -> 'evaluation' ->> 'status' = 'not_configured'
+        ) or exists (
+          select 1
+          from generate_series(v_week_start, v_week_end, interval '1 day') as day(value)
+          where private.coach_weekly_schedule_for_date(
+            evaluated.id, v_actor.club_id, day.value::date
+          ) is null
         ) then 'not_configured'
         else 'available'
       end as status
@@ -1359,6 +1368,8 @@ begin
     'unavailability', (
       select coalesce(jsonb_agg(item - 'note'), '[]'::jsonb)
       from jsonb_array_elements(coalesce(page.detail -> 'unavailability', '[]'::jsonb)) as item
+      where (item ->> 'starts_at')::timestamptz < ((v_week_end + 1)::timestamp at time zone v_tz)
+        and (item ->> 'ends_at')::timestamptz > (v_week_start::timestamp at time zone v_tz)
     ),
     'sessions', page.detail -> 'sessions',
     'substitutions', page.detail -> 'substitutions'
@@ -1524,6 +1535,10 @@ begin
     and c.club_id = v_club_id
   limit 1;
 
+  if v_coach_id is not null then
+    perform 1 from public.coaches as c where c.id = v_coach_id for share;
+  end if;
+
   v_gate := private.coach_availability_warning_gate(
     v_coach_id, v_club_id, v_session_id, p_availability_ack
   );
@@ -1537,7 +1552,7 @@ begin
     v_session_id, p_profile_id, v_session_club_id, v_uid, v_now
   ) returning id into v_assignment_id;
 
-  if coalesce((v_gate ->> 'acknowledged')::boolean, false) and v_coach_id is not null then
+  if coalesce((v_gate ->> 'acknowledged')::boolean, false) then
     insert into public.coach_availability_audit (
       club_id, coach_id, actor_id, action, before_values, after_values
     ) values (
@@ -1549,6 +1564,7 @@ begin
       jsonb_build_object(
         'session_id', v_session_id,
         'assignment_id', v_assignment_id,
+        'profile_id', p_profile_id,
         'status', v_gate -> 'evaluation' ->> 'status',
         'reasons', v_gate -> 'evaluation' -> 'reasons'
       )

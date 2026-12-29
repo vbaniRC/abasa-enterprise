@@ -27,7 +27,15 @@ pass("C7c availability UI is manager gated and advisory", () => {
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /Edit Weekly Availability|copy.editWeekly/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /Add Unavailability|copy.addUnavailability/);
   assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /Cancel Unavailability|copy.cancelUnavailability/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /schedules/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /formatClubDateTime/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityEditor.tsx"), /copy.cancelled/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityOverview.tsx"), /scheduleForDate/);
+  assert.match(source("app/dashboard/coaches/_components/CoachAvailabilityOverview.tsx"), /status === "conflict"/);
   assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /History|copy.history/);
+  assert.match(source("app/dashboard/coaches/_components/CoachProfileAvailability.tsx"), /status === "conflict"/);
+  assert.match(assign, /setFingerprint\(null\)/);
+  assert.match(substitute, /setFingerprint\(null\)/);
   assert.match(actions, /requireClubManager/);
   assert.match(actions, /getMembersAuthClient/);
   assert.match(assign, /availability warning/);

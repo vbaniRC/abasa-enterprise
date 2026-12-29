@@ -2,8 +2,11 @@ import Link from "next/link";
 
 import { ModuleCard, ModuleEmpty, ui } from "@/app/dashboard/_components/ModuleShell";
 import {
+  addIsoDays,
   availabilityStatusLabel,
+  formatClubDateTime,
   neutralUnavailabilityLabel,
+  scheduleForDate,
   type CoachAvailabilityStatus,
 } from "@/app/dashboard/coaches/_lib/coach-availability";
 import { coachAvailabilityMessages } from "@/app/dashboard/coaches/_lib/coach-availability-i18n";
@@ -51,14 +54,6 @@ function pageHref(
   return `/dashboard/coaches/availability?${params.toString()}`;
 }
 
-function currentSchedule(row: OverviewRow, weekStart: string) {
-  return row.schedules.find(
-    (schedule) =>
-      !schedule.superseded_at &&
-      schedule.effective_start <= weekStart &&
-      (!schedule.effective_end || schedule.effective_end >= weekStart)
-  );
-}
 
 export function CoachAvailabilityOverview({
   timezone,
@@ -131,9 +126,8 @@ export function CoachAvailabilityOverview({
         <ModuleEmpty title={copy.title} message={copy.empty} />
       ) : (
         rows.map((row) => {
-          const schedule = currentSchedule(row, weekStart);
           const conflicts = row.sessions.filter(
-            (session) => session.evaluation?.status && session.evaluation.status !== "available"
+            (session) => session.evaluation?.status === "conflict"
           );
           return (
             <ModuleCard key={row.coach_id} title={row.coach_name}>
@@ -154,6 +148,8 @@ export function CoachAvailabilityOverview({
                   <tbody>
                     <tr className={ui.tr}>
                       {WEEKDAYS.map((day, index) => {
+                        const date = addIsoDays(weekStart, index);
+                        const schedule = scheduleForDate(row.schedules, date);
                         const intervals =
                           schedule?.intervals.filter((interval) => interval.weekday === index + 1) ??
                           [];
@@ -187,7 +183,7 @@ export function CoachAvailabilityOverview({
                         .filter((item) => !item.cancelled_at)
                         .map((item) => (
                           <li key={item.id}>
-                            {neutralUnavailabilityLabel(item.category)} · {item.starts_at} – {item.ends_at}
+                            {neutralUnavailabilityLabel(item.category)} · {formatClubDateTime(item.starts_at, timezone)} – {formatClubDateTime(item.ends_at, timezone)}
                           </li>
                         ))}
                     </ul>

@@ -95,7 +95,7 @@ export function validateWeeklyIntervals(intervals: WeeklyInterval[]) {
   return null;
 }
 
-function scheduleForDate(schedules: WeeklySchedule[], date: string) {
+function weeklyScheduleForDate(schedules: WeeklySchedule[], date: string) {
   return schedules
     .filter(
       (schedule) =>
@@ -157,7 +157,7 @@ export function evaluateCoachAvailability(input: {
   }
 
   for (const date of dates) {
-    const schedule = scheduleForDate(input.schedules, date);
+    const schedule = weeklyScheduleForDate(input.schedules, date);
     if (!schedule) {
       configured = false;
       if (!reasons.some((reason) => reason.code === "no_weekly_schedule")) {
@@ -253,4 +253,46 @@ export function neutralUnavailabilityLabel(category: string) {
   if (category === "sick_leave") return "Unavailable";
   if (category === "personal") return "Personal unavailability";
   return "Other unavailability";
+}
+
+export function formatClubDateTime(
+  value: string,
+  timezone: string,
+  options?: { fullDay?: boolean; end?: boolean }
+) {
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value;
+  const display = options?.fullDay && options.end
+    ? new Date(instant.getTime() - 1)
+    : instant;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: options?.fullDay ? undefined : "2-digit",
+    minute: options?.fullDay ? undefined : "2-digit",
+    hourCycle: "h23",
+  }).format(display);
+}
+
+export function addIsoDays(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+export function scheduleForDate<T extends {
+  effective_start: string;
+  effective_end: string | null;
+  superseded_at: string | null;
+}>(schedules: T[], date: string) {
+  return schedules
+    .filter(
+      (schedule) =>
+        !schedule.superseded_at &&
+        schedule.effective_start <= date &&
+        (!schedule.effective_end || schedule.effective_end >= date)
+    )
+    .sort((left, right) => right.effective_start.localeCompare(left.effective_start))[0];
 }
