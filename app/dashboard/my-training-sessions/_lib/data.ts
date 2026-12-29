@@ -309,10 +309,22 @@ export async function getMyAssignedSessionAttendance(
       }))
   );
 
+  const closedLookup = (await supabase
+    .from("training_sessions")
+    .select("attendance_closed_at")
+    .eq("id", parsed.data)
+    .maybeSingle()) as {
+    data: { attendance_closed_at?: string | null } | null;
+    error: { message: string } | null;
+  };
+
   return {
     prepared: Boolean(payload.prepared),
     prepared_at: payload.prepared_at ?? null,
     session_status: payload.session_status ?? "scheduled",
+    attendance_closed: Boolean(
+      !closedLookup.error && closedLookup.data?.attendance_closed_at
+    ),
     members,
     counts,
   };

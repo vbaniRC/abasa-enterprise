@@ -7,7 +7,11 @@ import {
 } from "@heroicons/react/24/outline";
 
 import { ModuleAlert, ui } from "@/app/dashboard/_components/ModuleShell";
-import { saveTrainingSessionAttendanceAction } from "@/app/dashboard/training-sessions/_lib/actions";
+import {
+  closeTrainingSessionAttendanceAction,
+  reopenTrainingSessionAttendanceAction,
+  saveTrainingSessionAttendanceAction,
+} from "@/app/dashboard/training-sessions/_lib/actions";
 import {
   buildAttendanceSavePayload,
   formatAttendanceCountsLabel,
@@ -23,6 +27,7 @@ type SessionAttendancePanelProps = {
   sessionId: string;
   attendance: TrainingSessionAttendanceState;
   canManage: boolean;
+  canReopen?: boolean;
 };
 
 type AttendanceDraft = {
@@ -62,13 +67,14 @@ function attendanceSignature(
   const marks = attendance.members
     .map((member) => `${member.id}:${member.status}`)
     .join("|");
-  return `${sessionId}|${attendance.session_status}|${attendance.prepared}|${marks}`;
+  return `${sessionId}|${attendance.session_status}|${attendance.prepared}|${attendance.attendance_closed}|${marks}`;
 }
 
 export function SessionAttendancePanel({
   sessionId,
   attendance,
   canManage,
+  canReopen = false,
 }: SessionAttendancePanelProps) {
   const serverPending = useMemo(
     () => initialPending(attendance),
@@ -124,7 +130,8 @@ export function SessionAttendancePanel({
   const readOnly =
     !canManage ||
     !attendance.prepared ||
-    attendance.session_status === "cancelled";
+    attendance.session_status === "cancelled" ||
+    attendance.attendance_closed;
 
   function setMemberStatus(memberId: number, status: AttendanceMarkValue) {
     if (readOnly || isPending) {
@@ -200,6 +207,11 @@ export function SessionAttendancePanel({
         {attendance.session_status === "cancelled" ? (
           <p className="text-sm text-content-subtle">
             Cancelled sessions keep historical marks read-only.
+          </p>
+        ) : null}
+        {attendance.attendance_closed ? (
+          <p className="text-sm text-content-subtle">
+            Attendance is closed.
           </p>
         ) : null}
       </div>
@@ -278,16 +290,50 @@ export function SessionAttendancePanel({
         })}
       </ul>
 
-      {canManage ? (
-        <div className="sticky bottom-0 border-t border-panel bg-background pt-4">
+      {canManage && attendance.session_status !== "cancelled" ? (
+        <div className="sticky bottom-0 flex flex-col gap-3 border-t border-panel bg-background pt-4 sm:flex-row">
+          {!attendance.attendance_closed ? (
+            <button
+              type="button"
+              className={ui.btnPrimary}
+              onClick={handleSave}
+              disabled={readOnly || isPending || !hasChanges}
+            >
+              {isPending ? "Saving…" : "Save Attendance"}
+            </button>
+          ) : null}
           <button
             type="button"
-            className={ui.btnPrimary}
-            onClick={handleSave}
-            disabled={readOnly || isPending || !hasChanges}
+            className={ui.btnSecondary}
+            disabled={isPending || hasChanges}
+            onClick={() => {
+              startTransition(async () => {
+                const result = await closeTrainingSessionAttendanceAction(
+                  sessionId
+                );
+                setFeedback(result);
+              });
+            }}
           >
-            {isPending ? "Saving…" : "Save Attendance"}
+            Close Training
           </button>
+          {canReopen && attendance.attendance_closed ? (
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              disabled={isPending}
+              onClick={() => {
+                startTransition(async () => {
+                  const result = await reopenTrainingSessionAttendanceAction(
+                    sessionId
+                  );
+                  setFeedback(result);
+                });
+              }}
+            >
+              Reopen Attendance
+            </button>
+          ) : null}
         </div>
       ) : (
         <p className="text-sm text-content-subtle">

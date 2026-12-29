@@ -93,7 +93,11 @@ export function navKeysForAccess(access: DashboardAccessLike): NavLinkKey[] {
     ];
 
     if (hasCoachCapability(access)) {
-      keys.splice(keys.indexOf("training-sessions") + 1, 0, "my-training-sessions");
+      keys.splice(
+        keys.indexOf("training-sessions") + 1,
+        0,
+        "my-training-sessions"
+      );
     }
 
     return keys;

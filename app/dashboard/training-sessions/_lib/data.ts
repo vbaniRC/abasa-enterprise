@@ -512,17 +512,32 @@ export async function getTrainingSessionAttendance(
     return null;
   }
 
-  const { data: session, error: sessionError } = await supabase
+  const sessionLookup = await supabase
     .from("training_sessions")
-    .select("id, status, roster_prepared_at")
+    .select("id, status, roster_prepared_at, attendance_closed_at")
     .eq("id", parsed.data)
     .eq("club_id", clubId)
     .maybeSingle();
 
-  if (sessionError) {
+  const sessionResult = sessionLookup.error
+    ? await supabase
+        .from("training_sessions")
+        .select("id, status, roster_prepared_at")
+        .eq("id", parsed.data)
+        .eq("club_id", clubId)
+        .maybeSingle()
+    : sessionLookup;
+
+  if (sessionResult.error) {
     throw new Error("Unable to load this training session attendance.");
   }
 
+  const session = sessionResult.data as {
+    id: string;
+    status: string;
+    roster_prepared_at: string | null;
+    attendance_closed_at?: string | null;
+  } | null;
   if (!session) {
     return null;
   }
@@ -530,12 +545,14 @@ export async function getTrainingSessionAttendance(
   const sessionStatus =
     session.status === "cancelled" ? "cancelled" : "scheduled";
   const preparedAt = session.roster_prepared_at ?? null;
+  const attendanceClosed = Boolean(session.attendance_closed_at);
 
   if (!preparedAt) {
     return {
       prepared: false,
       prepared_at: null,
       session_status: sessionStatus,
+      attendance_closed: attendanceClosed,
       members: [],
       counts: {
         present: 0,
@@ -617,6 +634,7 @@ export async function getTrainingSessionAttendance(
     prepared: true,
     prepared_at: preparedAt,
     session_status: sessionStatus,
+    attendance_closed: attendanceClosed,
     members,
     counts,
   };

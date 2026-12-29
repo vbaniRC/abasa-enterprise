@@ -1,0 +1,74 @@
+name: Coaches C4a isolated tests
+
+"on":
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261229010000_coaches_staff_c4a_work_hours_v1.sql"
+      - "supabase/ci/coaches_staff_c4a/**"
+      - "scripts/ci-coaches-c4a-isolated.sh"
+      - "app/dashboard/coaches/**"
+      - "app/dashboard/training-sessions/**"
+      - "app/dashboard/my-training-sessions/**"
+      - "app/dashboard/_lib/authz-shared.ts"
+      - "components/Sidebar.tsx"
+      - "schema.sql"
+      - ".github/workflows/coaches-c4a-isolated-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaches-c4a-isolated-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-c4a:
+    name: Isolated local C4a work-hours checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      DATABASE_URL: ""
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: c4a
+          POSTGRES_DB: abasa_c4a
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse production credential leakage
+        run: |
+          set -euo pipefail
+          PROD_REF="grvomwpejsgokxcandkr"
+          if printenv | grep -F "$PROD_REF"; then
+            echo "ISOLATION_FAIL: production project ref present in environment"
+            exit 1
+          fi
+          echo "ISOLATION_OK: no production project ref in env"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run isolated C4a security suite
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:c4a@127.0.0.1:5432/abasa_c4a
+        run: |
+          chmod +x scripts/ci-coaches-c4a-isolated.sh
+          scripts/ci-coaches-c4a-isolated.sh
