@@ -1255,6 +1255,106 @@ export type Database = {
         Args: { p_terminology: string }
         Returns: Json
       }
+      get_communication_sender_settings: {
+        Args: { [_ in never]?: never }
+        Returns: Json
+      }
+      save_communication_sender_settings: {
+        Args: {
+          p_display_name: string
+          p_reply_mode: string
+          p_reply_to_email: string | null
+          p_confirm_reply_to: boolean
+          p_branding_enabled: boolean
+        }
+        Returns: Json
+      }
+      create_communication_template: {
+        Args: {
+          p_name: string
+          p_category: string
+          p_subject: string
+          p_html_body: string
+          p_text_body: string
+        }
+        Returns: Json
+      }
+      create_communication_draft: {
+        Args: {
+          p_category: string
+          p_reply_mode: string
+          p_subject: string
+          p_html_body: string
+          p_text_body: string
+          p_template_id: string | null
+        }
+        Returns: Json
+      }
+      create_communication_campaign: {
+        Args: {
+          p_category: string
+          p_reply_mode: string
+          p_idempotency_key: string
+          p_draft_id: string | null
+        }
+        Returns: Json
+      }
+      create_communication_message: {
+        Args: {
+          p_campaign_id: string
+          p_subject: string
+          p_html_body: string
+          p_text_body: string
+        }
+        Returns: Json
+      }
+      add_communication_recipient: {
+        Args: {
+          p_campaign_id: string
+          p_message_id: string | null
+          p_email: string | null
+          p_display_name: string | null
+          p_source_kind: string
+          p_member_id: number | null
+          p_parent_id: number | null
+          p_coach_id: string | null
+          p_group_id: string | null
+          p_program_id: string | null
+          p_related_member_ids: number[] | null
+        }
+        Returns: Json
+      }
+      transition_communication_message_status: {
+        Args: { p_message_id: string; p_next_status: string }
+        Returns: Json
+      }
+      record_communication_delivery_event: {
+        Args: {
+          p_message_id: string
+          p_provider_event_id: string
+          p_event_type: string
+          p_occurred_at: string | null
+        }
+        Returns: Json
+      }
+      save_communication_preference: {
+        Args: {
+          p_email: string
+          p_operational_allowed: boolean
+          p_financial_allowed: boolean
+          p_marketing_allowed: boolean
+        }
+        Returns: Json
+      }
+      add_communication_suppression: {
+        Args: {
+          p_email: string
+          p_reason: string
+          p_category: string | null
+          p_source_message_id: string | null
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

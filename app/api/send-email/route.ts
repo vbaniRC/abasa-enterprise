@@ -1,32 +1,23 @@
-import nodemailer from "nodemailer";
+import { NextResponse } from "next/server";
 
-import { withApiHandler } from "@/lib/api/errors";
-import { successResponse } from "@/lib/api/response";
-import { sendEmailSchema } from "@/lib/api/schemas";
-import { parseJsonBody } from "@/lib/api/validation";
-
-export const POST = withApiHandler(async (request) => {
-  const { to, subject, html } = await parseJsonBody(request, sendEmailSchema);
-
-  const transporter = nodemailer.createTransport({
-    host: "smtp.office365.com",
-    port: 587,
-    secure: false,
-    auth: {
-      user: "admin@a-basa.com",
-      pass: process.env.SMTP_PASSWORD!,
+/**
+ * Legacy Office 365 SMTP route retired in Communications E1.
+ * No repository caller was found. Auth registration and recovery stay on
+ * the existing Supabase Auth path. This handler never sends email.
+ */
+export async function POST() {
+  return NextResponse.json(
+    {
+      success: false,
+      error: {
+        code: "GONE",
+        message: "This email endpoint has been retired.",
+      },
     },
-    tls: {
-      rejectUnauthorized: false,
-    },
-  });
+    { status: 410 }
+  );
+}
 
-  await transporter.sendMail({
-    from: "admin@a-basa.com",
-    to,
-    subject,
-    html,
-  });
-
-  return successResponse();
-});
+export async function GET() {
+  return POST();
+}
