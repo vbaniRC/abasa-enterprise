@@ -35,8 +35,8 @@ export function CoachLicenseForm({
         if (duplicate) {
           formData.set("confirmDuplicate", "true");
         }
+        try {
         const result = await createCoachLicenseAction(formData);
-        setBusy(false);
         if (isFailure(result)) {
           setMessage(result.message);
           setDuplicate("code" in result && result.code === "duplicate");
@@ -49,6 +49,11 @@ export function CoachLicenseForm({
         }
         router.push(`/dashboard/coaches/licenses/${result.licenseId}`);
         router.refresh();
+        } catch {
+          setMessage("The license could not be saved.");
+        } finally {
+          setBusy(false);
+        }
       }}
     >
       <label className="text-sm text-content">

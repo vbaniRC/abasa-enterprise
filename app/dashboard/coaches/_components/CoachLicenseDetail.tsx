@@ -33,6 +33,7 @@ export function CoachLicenseDetail({
   const [busy, setBusy] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
   const renewing = useRef(false);
+  const attaching = useRef(false);
   const archived = Boolean(license.archivedAt);
 
   async function openDocument(documentId: string, download: boolean) {
@@ -88,10 +89,10 @@ export function CoachLicenseDetail({
               event.preventDefault();
               if (busy) return;
               setBusy(true);
+              try {
               const formData = new FormData(event.currentTarget);
               if (duplicate) formData.set("confirmDuplicate", "true");
               const result = await updateCoachLicenseAction(formData);
-              setBusy(false);
               if (isFailure(result)) {
                 setMessage(result.message);
                 setDuplicate("code" in result && result.code === "duplicate");
@@ -100,6 +101,11 @@ export function CoachLicenseDetail({
               setDuplicate(false);
               setMessage(result.message);
               router.refresh();
+              } catch {
+                setMessage("The license could not be saved.");
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             <input type="hidden" name="licenseId" value={license.id} />
@@ -126,14 +132,19 @@ export function CoachLicenseDetail({
             if (busy || renewing.current) return;
             renewing.current = true;
             setBusy(true);
-            const result = await renewCoachLicenseAction(new FormData(event.currentTarget));
-            renewing.current = false;
-            setBusy(false);
-            if (isFailure(result)) {
-              setMessage(result.message);
-              return;
+            try {
+              const result = await renewCoachLicenseAction(new FormData(event.currentTarget));
+              if (isFailure(result)) {
+                setMessage(result.message);
+                return;
+              }
+              router.push(`/dashboard/coaches/licenses/${result.licenseId}`);
+            } catch {
+              setMessage("The license could not be renewed.");
+            } finally {
+              renewing.current = false;
+              setBusy(false);
             }
-            router.push(`/dashboard/coaches/licenses/${result.licenseId}`);
           }}
         >
           <input type="hidden" name="licenseId" value={license.id} />
@@ -170,12 +181,23 @@ export function CoachLicenseDetail({
             className="mb-4 flex flex-col gap-2 sm:flex-row"
             onSubmit={async (event) => {
               event.preventDefault();
-              if (busy) return;
+              if (busy || attaching.current) return;
+              const form = event.currentTarget;
+              attaching.current = true;
               setBusy(true);
-              const result = await attachCoachLicenseDocumentAction(new FormData(event.currentTarget));
-              setBusy(false);
-              setMessage(result.message);
-              if (!isFailure(result)) router.refresh();
+              try {
+                const result = await attachCoachLicenseDocumentAction(new FormData(form));
+                setMessage(result.message);
+                if (!isFailure(result)) {
+                  form.reset();
+                  router.refresh();
+                }
+              } catch {
+                setMessage("The document could not be attached.");
+              } finally {
+                attaching.current = false;
+                setBusy(false);
+              }
             }}
           >
             <input type="hidden" name="licenseId" value={license.id} />

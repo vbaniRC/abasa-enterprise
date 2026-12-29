@@ -26,6 +26,8 @@ pass("C7b license UI is manager gated and does not change training or finance", 
   assert.match(source("app/dashboard/coaches/_components/CoachLicenseOverview.tsx"), /Previous/);
   assert.match(detail, /Add Renewal/);
   assert.match(detail, /Attach document/);
+  assert.match(detail, /form\.reset\(\)/);
+  assert.match(detail, /attaching\.current/);
   assert.match(detail, /View Document/);
   assert.match(detail, /Download Document/);
   assert.match(detail, /License history/);
