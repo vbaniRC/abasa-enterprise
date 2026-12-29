@@ -59,7 +59,10 @@ export default async function CoachesPage({ searchParams }: PageProps) {
         </ModuleCard>
       ) : (
         <ModuleCard title="Directory">
-          <p className="mb-4 text-sm">
+          <p className="mb-4 flex flex-wrap gap-4 text-sm">
+            <Link href="/dashboard/coaches/work-hours/monthly" className={ui.link}>
+              Work Hours
+            </Link>
             <Link href="/dashboard/coaches/work-hours" className={ui.link}>
               Work Hours Review
             </Link>
