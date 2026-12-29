@@ -321,6 +321,8 @@ pass("rich-text editor contrast stays theme-aware and out of saved HTML", () => 
   assert.match(styles, /--color-accent-strong/);
   assert.match(styles, /list-style:\s*disc/);
   assert.match(styles, /list-style:\s*decimal/);
+  assert.match(styles, /\.editor \* \{[\s\S]*background:\s*transparent !important/);
+  assert.match(styles, /background-color:\s*transparent !important/);
   assert.doesNotMatch(styles, /#fff|#ffffff|white|color:\s*#000/i);
   assert.match(preview, /sanitizeCommunicationHtml/);
   assert.match(preview, /bg-white p-6 text-slate-900/);
@@ -328,12 +330,14 @@ pass("rich-text editor contrast stays theme-aware and out of saved HTML", () => 
   assert.doesNotMatch(communicationEditor, /RichTextEditor\.module\.css/);
 
   const cleaned = sanitizeCommunicationHtml(
-    '<p style="color: rgb(0, 0, 0)">Hello {{member_first_name}}</p><h2 style="color:#000000">Title</h2><a href="https://abasa.example" style="color:#111111">Link</a>'
+    '<p style="color: rgb(0, 0, 0); background:#ffffff">Hello {{member_first_name}}</p><h2 style="color:#000000">Title</h2><p bgcolor="#ffffff">Pasted</p><a href="https://abasa.example" style="color:#111111">Link</a>'
   );
   assert.equal(
     cleaned,
-    '<p>Hello {{member_first_name}}</p><h2>Title</h2><a href="https://abasa.example" rel="noopener noreferrer">Link</a>'
+    '<p>Hello {{member_first_name}}</p><h2>Title</h2><p>Pasted</p><a href="https://abasa.example" rel="noopener noreferrer">Link</a>'
   );
   assert.doesNotMatch(cleaned, /color:/i);
+  assert.doesNotMatch(cleaned, /background/i);
+  assert.doesNotMatch(cleaned, /bgcolor/i);
   assert.doesNotMatch(cleaned, /#000|#111|rgb\(0/i);
 });
