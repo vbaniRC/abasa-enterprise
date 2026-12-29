@@ -7,6 +7,7 @@ import { ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
 import {
   archiveCoachLicenseAction,
   archiveCoachLicenseDocumentAction,
+  attachCoachLicenseDocumentAction,
   createCoachLicenseDocumentUrl,
   renewCoachLicenseAction,
   replaceCoachLicenseDocumentAction,
@@ -164,6 +165,24 @@ export function CoachLicenseDetail({
       ) : null}
 
       <ModuleCard title="Documents">
+        {!archived ? (
+          <form
+            className="mb-4 flex flex-col gap-2 sm:flex-row"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (busy) return;
+              setBusy(true);
+              const result = await attachCoachLicenseDocumentAction(new FormData(event.currentTarget));
+              setBusy(false);
+              setMessage(result.message);
+              if (!isFailure(result)) router.refresh();
+            }}
+          >
+            <input type="hidden" name="licenseId" value={license.id} />
+            <input name="document" type="file" required accept="application/pdf,image/jpeg,image/png,image/webp" />
+            <button type="submit" disabled={busy} className={ui.btnSecondary}>Attach document</button>
+          </form>
+        ) : null}
         {documents.length === 0 ? (
           <p className="text-sm text-content-muted">No documents attached.</p>
         ) : (

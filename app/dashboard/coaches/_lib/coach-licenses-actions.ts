@@ -540,6 +540,15 @@ export async function uploadCoachLicenseDocumentAction(
   return { ok: true as const, message: "Document saved." };
 }
 
+export async function attachCoachLicenseDocumentAction(formData: FormData) {
+  const licenseId = String(formData.get("licenseId") || "");
+  const file = formData.get("document");
+  if (!(file instanceof File) || file.size <= 0) {
+    return { ok: false as const, message: "Choose a document to upload." };
+  }
+  return uploadCoachLicenseDocumentAction(licenseId, file);
+}
+
 export async function replaceCoachLicenseDocumentAction(formData: FormData) {
   const licenseId = String(formData.get("licenseId") || "");
   const documentId = String(formData.get("documentId") || "");
