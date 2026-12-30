@@ -117,6 +117,37 @@ begin
     raise exception 'E4D claim must refuse while the database gate is closed: %', result;
   end if;
 
+  update public.communication_send_jobs
+    set status = 'claimed',
+        claimed_by = 'e4d-controlled-test',
+        claimed_at = now() - interval '10 minutes',
+        lease_expires_at = now() - interval '1 minute',
+        attempt_count = 1,
+        provider_attempt_started_at = now() - interval '10 minutes'
+  where id = job_id;
+
+  result := public.claim_communication_e4d_test_job('e4d-controlled-test');
+  if result->>'code' is distinct from 'sending_disabled' then
+    raise exception 'closed gate must still refuse a new E4D claim: %', result;
+  end if;
+  if not exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and status = 'reconcile' and provider_outcome_unknown
+  ) then
+    raise exception 'expired E4D lease must reconcile even while the gate is closed';
+  end if;
+
+  update public.communication_send_jobs
+    set status = 'queued',
+        claimed_by = null,
+        claimed_at = null,
+        lease_expires_at = null,
+        attempt_count = 0,
+        provider_attempt_started_at = null,
+        provider_outcome_unknown = false,
+        last_error_code = null
+  where id = job_id;
+
   update public.communication_platform_controls
     set sending_enabled = true,
         from_address = null,
@@ -192,6 +223,25 @@ begin
   if coalesce((result->>'ok')::boolean, false) is not true then
     raise exception 'timeout fixture must be claimed: %', result;
   end if;
+
+  update public.communication_send_jobs
+    set status = 'cancelled'
+  where id = job_id;
+  result := public.complete_communication_e4d_test_job(job_id, 'reconcile', null, 'cancelled');
+  if result->>'status' is distinct from 'cancelled' then
+    raise exception 'reconcile must not overwrite a cancelled E4D job: %', result;
+  end if;
+  if not exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and status = 'cancelled'
+  ) then
+    raise exception 'cancelled E4D job must stay cancelled';
+  end if;
+
+  update public.communication_send_jobs
+    set status = 'claimed',
+        claimed_by = 'e4d-controlled-test'
+  where id = job_id;
 
   result := public.complete_communication_e4d_test_job(job_id, 'reconcile', null, 'timeout');
   if result->>'status' is distinct from 'reconcile' then

@@ -212,7 +212,10 @@ export async function executeE4DAuthorisedSend(input: {
   }
 
   const eligibility = await input.store.revalidate(claimed.job.jobId);
-  if (eligibility.cancelled || !eligibility.eligible) {
+  if (eligibility.cancelled) {
+    return { ok: false, code: "cancelled" };
+  }
+  if (!eligibility.eligible) {
     await input.store.markReconcile(
       claimed.job.jobId,
       eligibility.skipReason || "ineligible"

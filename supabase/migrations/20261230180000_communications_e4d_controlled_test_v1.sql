@@ -216,14 +216,10 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden');
   end if;
 
-  if not private.communication_sending_enabled() then
-    return jsonb_build_object('ok', false, 'code', 'sending_disabled');
-  end if;
-
   perform pg_advisory_xact_lock(hashtext('communication_e4d_controlled_test')::bigint);
 
-  -- An expired E4D lease is an ambiguous outcome. Reconcile it and never
-  -- release the job for another provider attempt.
+  -- An expired E4D lease is an ambiguous outcome. Reconcile it even when the
+  -- sending gate is closed, and never release the job for another attempt.
   update public.communication_send_jobs as j
     set status = 'reconcile',
         last_error_code = coalesce(j.last_error_code, 'unknown_outcome'),
@@ -235,6 +231,10 @@ begin
   where j.status = 'claimed'
     and j.lease_expires_at < now()
     and private.communication_e4d_job_reserved(j.id);
+
+  if not private.communication_sending_enabled() then
+    return jsonb_build_object('ok', false, 'code', 'sending_disabled');
+  end if;
 
   select count(*) into v_active
   from public.communication_send_jobs as j
@@ -383,6 +383,31 @@ begin
   if not private.communication_e4d_job_reserved(v_job.id)
      or coalesce(v_job.claimed_by, '') not like 'e4d%' then
     return jsonb_build_object('ok', false, 'code', 'not_e4d_job');
+  end if;
+
+  if v_job.status = 'cancelled'
+     or exists (
+       select 1
+       from public.communication_messages as m
+       where m.id = v_job.message_id
+         and m.status = 'cancelled'
+     ) then
+    if length(btrim(coalesce(p_provider_message_id, ''))) > 0 then
+      update public.communication_messages
+        set provider_message_id = btrim(p_provider_message_id)
+      where id = v_job.message_id
+        and (
+          provider_message_id is null
+          or provider_message_id = btrim(p_provider_message_id)
+        );
+      perform private.apply_unmatched_communication_events(btrim(p_provider_message_id));
+    end if;
+    update public.communication_send_jobs
+      set status = 'cancelled',
+          lease_expires_at = null,
+          updated_at = now()
+    where id = v_job.id;
+    return jsonb_build_object('ok', true, 'status', 'cancelled');
   end if;
 
   if v_outcome = 'submitted' then
