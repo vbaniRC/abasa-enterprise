@@ -3,7 +3,10 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { CommunicationsProviderDisabledError } from "./errors";
+import {
+  CommunicationsProviderDisabledError,
+  CommunicationsProviderNotConfiguredError,
+} from "./errors";
 import {
   createResendCommunicationsAdapter,
   getCommunicationsProvider,
@@ -180,7 +183,132 @@ async function main() {
     assert.match(gate, /COMMUNICATIONS_SENDING_ENABLED = false/);
     assert.match(source, /isCommunicationsSendingEnabled/);
     assert.match(source, /CommunicationsProviderDisabledError/);
+    assert.match(source, /process\.env\.COMMUNICATIONS_RESEND_API_KEY/);
+    assert.doesNotMatch(source, /process\.env\.RESEND_API_KEY/);
     assert.doesNotMatch(source, /NEXT_PUBLIC_.*RESEND/);
+  });
+
+  await pass("dedicated Communications key is required and legacy key is ignored", async () => {
+    const previousDedicated = process.env.COMMUNICATIONS_RESEND_API_KEY;
+    const previousLegacy = process.env.RESEND_API_KEY;
+    const logs: string[] = [];
+    const originalError = console.error;
+    const originalLog = console.log;
+    console.error = (...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    };
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    };
+
+    const message = {
+      idempotencyKey: "dedicated-key-check",
+      fromDisplayName: "Club A",
+      fromAddress: "noreply@club.example",
+      to: "member@example.test",
+      subject: "Hello",
+      html: "<p>Hi</p>",
+    };
+
+    try {
+      delete process.env.COMMUNICATIONS_RESEND_API_KEY;
+      process.env.RESEND_API_KEY = "legacy-test-key-must-not-be-used";
+
+      let networkCalls = 0;
+      const missingDedicated = createResendCommunicationsAdapter({
+        sendingEnabled: true,
+        verifiedDomain: "club.example",
+        fetchImpl: async () => {
+          networkCalls += 1;
+          throw new Error("live network must not be called");
+        },
+      });
+      await assert.rejects(
+        () => missingDedicated.sendSingle(message),
+        CommunicationsProviderNotConfiguredError
+      );
+      assert.equal(networkCalls, 0);
+
+      process.env.COMMUNICATIONS_RESEND_API_KEY = "communications-test-key";
+      const requests: Array<{ authorization: string | null; idempotency: string | null }> = [];
+      const dedicated = createResendCommunicationsAdapter({
+        sendingEnabled: true,
+        verifiedDomain: "club.example",
+        fetchImpl: async (_url, init) => {
+          networkCalls += 1;
+          const headers = new Headers(init?.headers);
+          requests.push({
+            authorization: headers.get("Authorization"),
+            idempotency: headers.get("Idempotency-Key"),
+          });
+          return new Response(JSON.stringify({ id: "re_mock" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      });
+      const sent = await dedicated.sendSingle(message);
+      assert.equal(sent.providerMessageId, "re_mock");
+      assert.equal(networkCalls, 1);
+      assert.equal(requests[0]?.authorization, "Bearer communications-test-key");
+      assert.equal(requests[0]?.idempotency, "dedicated-key-check");
+      assert.equal(
+        requests[0]?.authorization?.includes("legacy-test-key-must-not-be-used"),
+        false
+      );
+
+      const injected = createResendCommunicationsAdapter({
+        sendingEnabled: true,
+        apiKey: "injected-mock-key",
+        verifiedDomain: "club.example",
+        fetchImpl: async (_url, init) => {
+          const headers = new Headers(init?.headers);
+          requests.push({
+            authorization: headers.get("Authorization"),
+            idempotency: headers.get("Idempotency-Key"),
+          });
+          return new Response(JSON.stringify({ id: "re_injected" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      });
+      const injectedResult = await injected.sendSingle({
+        ...message,
+        idempotencyKey: "injected-key-check",
+      });
+      assert.equal(injectedResult.providerMessageId, "re_injected");
+      assert.equal(requests[1]?.authorization, "Bearer injected-mock-key");
+
+      const gated = createResendCommunicationsAdapter({
+        verifiedDomain: "club.example",
+        fetchImpl: async () => {
+          throw new Error("gated adapter must not call the network");
+        },
+      });
+      await assert.rejects(
+        () => gated.sendSingle(message),
+        CommunicationsProviderDisabledError
+      );
+
+      const joined = logs.join("\n");
+      assert.equal(joined.includes("communications-test-key"), false);
+      assert.equal(joined.includes("legacy-test-key-must-not-be-used"), false);
+      assert.equal(joined.includes("injected-mock-key"), false);
+    } finally {
+      console.error = originalError;
+      console.log = originalLog;
+      if (previousDedicated === undefined) {
+        delete process.env.COMMUNICATIONS_RESEND_API_KEY;
+      } else {
+        process.env.COMMUNICATIONS_RESEND_API_KEY = previousDedicated;
+      }
+      if (previousLegacy === undefined) {
+        delete process.env.RESEND_API_KEY;
+      } else {
+        process.env.RESEND_API_KEY = previousLegacy;
+      }
+    }
   });
 }
 

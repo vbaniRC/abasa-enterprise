@@ -255,7 +255,7 @@ export function createResendCommunicationsAdapter(
     options.sendingEnabled === true && typeof options.fetchImpl === "function"
       ? true
       : isCommunicationsSendingEnabled(options.sendingEnabled);
-  const apiKey = options.apiKey ?? process.env.RESEND_API_KEY ?? null;
+  const apiKey = options.apiKey ?? process.env.COMMUNICATIONS_RESEND_API_KEY ?? null;
   const verifiedDomain = options.verifiedDomain ?? null;
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 15000;
