@@ -22,6 +22,7 @@ import {
   saveCommunicationComposeAction,
   type ComposeDraftRecord,
 } from "@/app/dashboard/communications/_lib/compose-actions";
+import { confirmCommunicationSendAction } from "@/app/dashboard/communications/_lib/delivery-actions";
 import {
   communicationsErrorMessage,
   communicationsMessages,
@@ -401,7 +402,7 @@ export function ComposeWorkspace({
       </p>
       {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
-      <ModuleAlert tone="warning">{copy.noSendPhase}</ModuleAlert>
+      <ModuleAlert tone="warning">{copy.sendingDisabled}</ModuleAlert>
 
       <ModuleCard title={copy.composeTitle}>
         <div className="grid gap-4">
@@ -627,6 +628,17 @@ export function ComposeWorkspace({
           onClick={() => void prepare()}
         >
           {copy.prepareCampaign}
+        </button>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          disabled
+          title={copy.sendingDisabled}
+          onClick={() => {
+            if (draftId) void confirmCommunicationSendAction(draftId);
+          }}
+        >
+          {copy.confirmSending}
         </button>
         <button
           type="button"

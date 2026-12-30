@@ -12,7 +12,7 @@ const EN = {
   eyebrow: "Communications",
   title: "Emailing",
   description:
-    "Prepare club email templates and drafts. Nothing is sent from this screen.",
+    "Prepare club email templates, drafts, and delivery history. Sending stays disabled until activation.",
   language: "Language",
   english: "English",
   croatian: "Croatian",
@@ -25,7 +25,7 @@ const EN = {
     "Compose a club email, choose recipients, and save a draft. No emails will be sent in this phase.",
   sentTitle: "Sent",
   sentBody:
-    "Sent message history will appear here after delivery is introduced. No messages have been sent from Communications.",
+    "Campaigns appear here after a confirmed send. No production messages have been sent from Communications.",
   templatesTitle: "Templates",
   draftsTitle: "Drafts",
   search: "Search",
@@ -156,7 +156,26 @@ const EN = {
   recipientPreview: "Recipient preview",
   emailPreviewReady: "Email preview is ready.",
   recipientPreviewReady: "Recipient preview is ready.",
-  noSendPhase: "No emails will be sent in this phase.",
+  noSendPhase: "Sending stays disabled until a separate activation approval.",
+  confirmSending: "Confirm sending",
+  sendingDisabled:
+    "Delivery is implemented but remains disabled. Confirming send will not queue or send email.",
+  sentEmpty: "No sent campaigns yet.",
+  sender: "Sender",
+  sentCount: "Sent",
+  deliveredCount: "Delivered",
+  failedCount: "Failed",
+  bouncedCount: "Bounced",
+  recipientCount: "Recipients",
+  inspectCampaign: "Inspect campaign",
+  inspectMessage: "Inspect message",
+  deliveryTimeline: "Delivery timeline",
+  exactSentContent: "Exact sent content",
+  providerStatus: "Provider status",
+  attachmentMetadata: "Attachments",
+  errorSchemaE4:
+    "Delivery history needs the Communications E4 database update. It has not been applied.",
+  errorSendingDisabled: "Sending is disabled.",
   totalSelected: "Total selected entities",
   uniqueEligible: "Unique eligible email addresses",
   excludedRecipients: "Excluded recipients",
@@ -193,7 +212,7 @@ const HR: typeof EN = {
   eyebrow: "Komunikacije",
   title: "E-pošta",
   description:
-    "Pripremite predloške i skice e-pošte kluba. S ovog zaslona ništa se ne šalje.",
+    "Pripremite predloške, skice i povijest isporuke. Slanje ostaje isključeno do aktivacije.",
   language: "Jezik",
   english: "Engleski",
   croatian: "Hrvatski",
@@ -206,7 +225,7 @@ const HR: typeof EN = {
     "Sastavite e-poštu kluba, odaberite primatelje i spremite skicu. U ovoj fazi e-poruke se ne šalju.",
   sentTitle: "Poslano",
   sentBody:
-    "Povijest poslanih poruka pojavit će se nakon uvođenja isporuke. Iz Komunikacija nije poslana nijedna poruka.",
+    "Kampanje se ovdje pojavljuju nakon potvrđenog slanja. Iz Komunikacija nije poslana nijedna produkcijska poruka.",
   templatesTitle: "Predlošci",
   draftsTitle: "Skice",
   search: "Pretraži",
@@ -337,7 +356,26 @@ const HR: typeof EN = {
   recipientPreview: "Pregled primatelja",
   emailPreviewReady: "Pregled e-pošte je spreman.",
   recipientPreviewReady: "Pregled primatelja je spreman.",
-  noSendPhase: "U ovoj fazi e-poruke se ne šalju.",
+  noSendPhase: "Slanje ostaje isključeno do zasebnog odobrenja aktivacije.",
+  confirmSending: "Potvrdi slanje",
+  sendingDisabled:
+    "Isporuka je implementirana, ali ostaje isključena. Potvrda slanja neće staviti poruke u red niti ih poslati.",
+  sentEmpty: "Još nema poslanih kampanja.",
+  sender: "Pošiljatelj",
+  sentCount: "Poslano",
+  deliveredCount: "Isporučeno",
+  failedCount: "Neuspjelo",
+  bouncedCount: "Odbijeno",
+  recipientCount: "Primatelji",
+  inspectCampaign: "Pregledaj kampanju",
+  inspectMessage: "Pregledaj poruku",
+  deliveryTimeline: "Tijek isporuke",
+  exactSentContent: "Točan poslani sadržaj",
+  providerStatus: "Status pružatelja",
+  attachmentMetadata: "Privici",
+  errorSchemaE4:
+    "Povijest isporuke zahtijeva ažuriranje baze za Komunikacije E4. Ono još nije primijenjeno.",
+  errorSendingDisabled: "Slanje je isključeno.",
   totalSelected: "Ukupno odabranih zapisa",
   uniqueEligible: "Jedinstvene podobne adrese e-pošte",
   excludedRecipients: "Isključeni primatelji",
@@ -402,6 +440,10 @@ export function communicationsErrorMessage(
       return copy.errorSchema;
     case "schema_e3":
       return copy.errorSchemaE3;
+    case "schema_e4":
+      return copy.errorSchemaE4;
+    case "sending_disabled":
+      return copy.errorSendingDisabled;
     case "load_failed":
       return copy.errorLoad;
     case "no_club":

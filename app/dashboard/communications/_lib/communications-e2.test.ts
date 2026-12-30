@@ -193,7 +193,9 @@ pass("E2 UI stays manager gated, localized, and non-sending", () => {
   assert.match(workspace, /copy.tabCompose/);
   assert.match(workspace, /copy.tabSent/);
   assert.match(workspace, /copy.composeBody/);
-  assert.match(workspace, /copy.sentBody/);
+  const sentHistory = source("app/dashboard/communications/_components/SentHistory.tsx");
+  assert.match(sentHistory, /copy.sentBody/);
+  assert.match(workspace, /SentHistory/);
   assert.doesNotMatch(workspace, /Send email/);
   assert.match(editor, /unsavedTitle/);
   assert.match(editor, /beforeunload/);

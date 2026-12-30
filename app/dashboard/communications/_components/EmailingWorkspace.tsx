@@ -12,6 +12,8 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { ConfirmDialog } from "@/app/dashboard/communications/_components/ConfirmDialog";
+import { SentHistory } from "@/app/dashboard/communications/_components/SentHistory";
+import type { SentCampaignSummary } from "@/app/dashboard/communications/_lib/delivery-actions";
 import { LocaleSwitch } from "@/app/dashboard/communications/_components/LocaleSwitch";
 import {
   createDraftFromTemplateAction,
@@ -43,11 +45,15 @@ export function EmailingWorkspace({
   templates,
   drafts,
   loadError,
+  sentCampaigns = [],
+  sentError = null,
 }: {
   initialTab: EmailingTab;
   templates: CommunicationTemplateRecord[];
   drafts: CommunicationDraftRecord[];
   loadError: string | null;
+  sentCampaigns?: SentCampaignSummary[];
+  sentError?: string | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -337,9 +343,7 @@ export function EmailingWorkspace({
       ) : null}
 
       {tab === "sent" ? (
-        <ModuleCard title={copy.sentTitle}>
-          <p className="text-sm leading-6 text-content-muted">{copy.sentBody}</p>
-        </ModuleCard>
+        <SentHistory campaigns={sentCampaigns} loadError={sentError} />
       ) : null}
 
       {(tab === "templates" || tab === "drafts") && !pickingTemplate ? (

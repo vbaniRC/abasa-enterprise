@@ -22,6 +22,12 @@ export type CommunicationStatus = (typeof COMMUNICATION_STATUSES)[number];
 
 export type CommunicationProviderName = "resend";
 
+export type OutboundEmailAttachment = {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+};
+
 export type OutboundEmailMessage = {
   idempotencyKey: string;
   fromDisplayName: string;
@@ -31,6 +37,7 @@ export type OutboundEmailMessage = {
   subject: string;
   html: string;
   text?: string;
+  attachments?: OutboundEmailAttachment[];
 };
 
 export type ProviderSendResult = {
@@ -46,12 +53,15 @@ export type ProviderErrorCode =
   | "unauthorized"
   | "rate_limited"
   | "unavailable"
+  | "timeout"
+  | "unknown_outcome"
   | "unknown";
 
 export type NormalizedProviderError = {
   provider: CommunicationProviderName;
   code: ProviderErrorCode;
   retryable: boolean;
+  ambiguous: boolean;
   message: string;
 };
 
@@ -59,7 +69,7 @@ export type NormalizedDeliveryEvent = {
   provider: CommunicationProviderName;
   providerEventId: string;
   providerMessageId: string | null;
-  eventType: CommunicationStatus | "ignored";
+  eventType: CommunicationStatus | "delayed" | "ignored";
   occurredAt: string | null;
 };
 
