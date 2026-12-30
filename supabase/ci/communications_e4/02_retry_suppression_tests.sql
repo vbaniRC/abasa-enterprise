@@ -806,3 +806,97 @@ begin
   end if;
 end;
 $$;
+
+-- Pre-hotfix unknown jobs can keep a clean last_error_code after lease expiry.
+do $$
+declare
+  club_a uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  owner_a uuid := '11111111-1111-4111-8111-111111111111';
+  member_legacy_id bigint;
+  draft_id uuid;
+  job_id uuid;
+  result jsonb;
+  claimed jsonb;
+begin
+  update public.communication_platform_controls
+    set sending_enabled = true,
+        max_retry_attempts = 5
+  where id;
+
+  insert into public.members (club_id, first_name, last_name, email)
+  values (club_a, 'LegacyUnknown', 'Case', 'legacy-unknown@example.test')
+  returning id into member_legacy_id;
+
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled', 'Legacy unknown', '<p>Hi</p>', 'Hi', null
+  );
+  draft_id := (result->>'draft_id')::uuid;
+  perform public.update_communication_compose(
+    draft_id, 'operational', 'reply_enabled',
+    'Legacy unknown', '<p>Hi</p>', 'Hi', true,
+    jsonb_build_object('memberIds', jsonb_build_array(member_legacy_id), 'includeLinkedGuardians', false)
+  );
+  result := public.confirm_communication_campaign_send(draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'legacy-unknown confirm must queue: %', result;
+  end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+
+  claimed := public.claim_communication_send_jobs('worker-a', 10);
+  job_id := ((claimed->'jobs'->0)->>'job_id')::uuid;
+  result := public.complete_communication_send_job(job_id, 'retry', null, 'rate_limited');
+  -- Simulate an E4 lease-expiry unknown that never recorded an unknown error code.
+  update public.communication_send_jobs
+    set status = 'unknown',
+        last_error_code = 'rate_limited',
+        provider_outcome_unknown = false,
+        next_attempt_at = now(),
+        provider_attempt_started_at = now()
+  where id = job_id;
+
+  update public.communication_send_jobs
+    set provider_outcome_unknown = true
+  where provider_outcome_unknown is not true
+    and (
+      status = 'unknown'
+      or last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted')
+    );
+  if not exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and provider_outcome_unknown
+  ) then
+    raise exception 'existing unknown jobs must be backfilled as possibly sent';
+  end if;
+
+  -- Also prove claim promotes a missed backfill.
+  update public.communication_send_jobs
+    set provider_outcome_unknown = false
+  where id = job_id;
+  claimed := public.claim_communication_send_jobs('worker-b', 10);
+  if ((claimed->'jobs'->0)->>'job_id')::uuid is distinct from job_id then
+    raise exception 'legacy unknown job must be reclaimable';
+  end if;
+  if coalesce((claimed->'jobs'->0->>'prior_unknown')::boolean, false) is not true then
+    raise exception 'claim must treat a pre-hotfix unknown job as prior_unknown';
+  end if;
+  if not exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and provider_outcome_unknown
+  ) then
+    raise exception 'claim must persist prior unknown for a pre-hotfix unknown job';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.add_communication_suppression('legacy-unknown@example.test', 'bounce', null, null);
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  result := public.complete_communication_send_job(job_id, 'suppressed', null, 'suppressed');
+  if result->>'status' is distinct from 'reconcile' then
+    raise exception 'suppression of a pre-hotfix unknown send must reconcile: %', result;
+  end if;
+end;
+$$;

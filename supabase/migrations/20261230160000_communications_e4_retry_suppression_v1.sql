@@ -35,6 +35,16 @@ alter table public.communication_send_jobs
 alter table public.communication_send_jobs
   add column if not exists provider_outcome_unknown boolean not null default false;
 
+-- E4 lease expiry can leave a job unknown while last_error_code still holds a
+-- clean failure or null. Those existing rows must be treated as possibly sent.
+update public.communication_send_jobs
+  set provider_outcome_unknown = true
+where provider_outcome_unknown is not true
+  and (
+    status = 'unknown'
+    or last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted')
+  );
+
 create or replace function private.lock_communication_recipient_email(
   p_club uuid,
   p_email text
@@ -145,6 +155,9 @@ begin
           lease_expires_at = now() + make_interval(secs => greatest(300, v_limit * 20)),
           attempt_count = j.attempt_count + 1,
           provider_attempt_started_at = now(),
+          provider_outcome_unknown = coalesce(j.provider_outcome_unknown, false)
+            or j.status = 'unknown'
+            or coalesce(j.last_error_code, '') in ('timeout', 'unknown_outcome', 'unknown_exhausted'),
           updated_at = now()
     from picked
     where j.id = picked.id
@@ -167,8 +180,8 @@ begin
         'attempt_count', j.attempt_count,
         'status', j.status,
         'last_error_code', j.last_error_code,
-        'prior_unknown', j.provider_outcome_unknown
-          or j.last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted'),
+        'prior_unknown', coalesce(j.provider_outcome_unknown, false)
+          or coalesce(j.last_error_code, '') in ('timeout', 'unknown_outcome', 'unknown_exhausted'),
         'message_status', m.status,
         'provider_message_id', m.provider_message_id,
         'from_display_name', m.from_display_name,
