@@ -589,6 +589,282 @@ async function main() {
     assert.doesNotMatch(snapshot.html, /<b>Ana<\/b>/);
   });
 
+  await pass("unknown retry reuses the same idempotency key and stops at the ceiling", async () => {
+    const keys: string[] = [];
+    const unknowns: string[] = [];
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle(outbound) {
+          keys.push(outbound.idempotencyKey);
+          throw new Error("timed out");
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 2,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-unknown",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:unknown",
+              attemptCount: 1,
+              status: "claimed",
+              providerMessageId: null,
+              message: { ...message, idempotencyKey: "e4:unknown" },
+            },
+          ];
+        },
+        async markSubmitted() {},
+        async markRetry() {},
+        async markUnknown(_id, code) {
+          unknowns.push(code);
+        },
+        async markDead() {},
+      },
+    });
+    assert.deepEqual(keys, ["e4:unknown"]);
+    assert.deepEqual(unknowns, ["timeout"]);
+
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle() {
+          throw new Error("must not resend after the retry ceiling");
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 2,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-unknown",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:unknown",
+              attemptCount: 3,
+              status: "claimed",
+              providerMessageId: null,
+              message: { ...message, idempotencyKey: "e4:unknown" },
+            },
+          ];
+        },
+        async markSubmitted() {},
+        async markRetry() {},
+        async markUnknown(_id, code) {
+          unknowns.push(code);
+        },
+        async markDead() {},
+      },
+    });
+    assert.equal(unknowns.includes("unknown_exhausted"), true);
+  });
+
+  await pass("send-time suppression blocks the provider call", async () => {
+    let sends = 0;
+    const suppressed: string[] = [];
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle() {
+          sends += 1;
+          return { provider: "resend", providerMessageId: "re_blocked", accepted: true };
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 5,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-suppressed",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:suppressed",
+              attemptCount: 1,
+              status: "claimed",
+              providerMessageId: null,
+              message,
+            },
+          ];
+        },
+        async revalidate() {
+          return { eligible: false, skipReason: "suppressed" };
+        },
+        async markSubmitted() {
+          throw new Error("suppressed recipient must not be submitted");
+        },
+        async markRetry() {},
+        async markUnknown() {},
+        async markDead() {},
+        async markSuppressed(_id, code) {
+          suppressed.push(code);
+        },
+      },
+    });
+    assert.equal(sends, 0);
+    assert.deepEqual(suppressed, ["suppressed"]);
+  });
+
+  await pass("unknown retry is not cancelled when the recipient later becomes suppressed", async () => {
+    let sends = 0;
+    const unknowns: string[] = [];
+    const suppressed: string[] = [];
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle() {
+          sends += 1;
+          return { provider: "resend", providerMessageId: "re_late", accepted: true };
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 5,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-unknown-suppressed",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:unknown-suppressed",
+              attemptCount: 2,
+              priorUnknown: true,
+              status: "claimed",
+              providerMessageId: null,
+              message,
+            },
+          ];
+        },
+        async revalidate() {
+          return { eligible: false, skipReason: "suppressed" };
+        },
+        async markSubmitted() {
+          throw new Error("suppressed unknown retry must not invent a new submission");
+        },
+        async markRetry() {},
+        async markUnknown(_id, code) {
+          unknowns.push(code);
+        },
+        async markDead() {
+          throw new Error("unknown retry must not be dead-lettered");
+        },
+        async markSuppressed(_id, code) {
+          suppressed.push(code);
+        },
+      },
+    });
+    assert.equal(sends, 0);
+    assert.deepEqual(suppressed, ["suppressed"]);
+    assert.deepEqual(unknowns, []);
+  });
+
+  await pass("eligibility lookup failure on an unknown retry stays reconcilable", async () => {
+    const unknowns: string[] = [];
+    const dead: string[] = [];
+    await processCommunicationQueue({
+      provider: createResendCommunicationsAdapter(),
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 2,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-unknown-lookup",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:unknown-lookup",
+              attemptCount: 2,
+              priorUnknown: true,
+              status: "claimed",
+              providerMessageId: null,
+              message,
+            },
+          ];
+        },
+        async revalidate() {
+          throw new Error("eligibility unavailable");
+        },
+        async markSubmitted() {},
+        async markRetry() {
+          throw new Error("unknown lookup failure must not become a clean retry");
+        },
+        async markUnknown(_id, code) {
+          unknowns.push(code);
+        },
+        async markDead(_id, code) {
+          dead.push(code);
+        },
+      },
+    });
+    assert.deepEqual(unknowns, ["eligibility_unavailable"]);
+    assert.deepEqual(dead, []);
+  });
+
+  await pass("eligibility lookup failure fails closed without a provider call", async () => {
+    let sends = 0;
+    const retries: string[] = [];
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle() {
+          sends += 1;
+          return { provider: "resend", providerMessageId: "re_fail", accepted: true };
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 5,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-lookup",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:lookup",
+              attemptCount: 1,
+              status: "claimed",
+              providerMessageId: null,
+              message,
+            },
+          ];
+        },
+        async revalidate() {
+          throw new Error("eligibility unavailable");
+        },
+        async markSubmitted() {},
+        async markRetry(_id, _delay, code) {
+          retries.push(code);
+        },
+        async markUnknown() {},
+        async markDead() {},
+      },
+    });
+    assert.equal(sends, 0);
+    assert.deepEqual(retries, ["eligibility_unavailable"]);
+  });
+
   await pass("E4 sources keep sending closed and never require production credentials", () => {
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     const files = [
@@ -600,6 +876,7 @@ async function main() {
       "app/dashboard/communications/_lib/delivery-actions.ts",
       "app/dashboard/communications/_components/ComposeWorkspace.tsx",
       "supabase/migrations/20261230140000_communications_e4_delivery_v1.sql",
+      "supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql",
     ];
     for (const file of files) {
       const text = source(file);
@@ -618,6 +895,13 @@ async function main() {
     );
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /sending_enabled boolean not null default false/);
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /Client-supplied p_email is ignored/);
+    assert.match(source("supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql"), /reconcile/);
+    assert.match(
+      source("supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql"),
+      /provider_outcome_unknown/
+    );
+    assert.match(source("app/api/communications/process-queue/route.ts"), /revalidate_communication_send_job/);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);
     assert.doesNotMatch(source("app/api/send-email/route.ts"), /resend-adapter/);
   });

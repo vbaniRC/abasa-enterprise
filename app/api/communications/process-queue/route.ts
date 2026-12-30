@@ -89,6 +89,7 @@ export async function POST(request: Request) {
           messageId: String(job.message_id),
           idempotencyKey: String(job.idempotency_key),
           attemptCount: Number(job.attempt_count ?? 0),
+          priorUnknown: job.prior_unknown === true,
           status:
             job.message_status === "cancelled" || job.status === "cancelled"
               ? "cancelled"
@@ -125,6 +126,28 @@ export async function POST(request: Request) {
         }
         return payload.status === "cancelled" || payload.message_status === "cancelled";
       },
+      async revalidate(jobId) {
+        const checked = await client.rpc("revalidate_communication_send_job", {
+          p_job_id: jobId,
+        });
+        if (checked.error) {
+          throw new Error("eligibility unavailable");
+        }
+        const payload = (checked.data ?? {}) as {
+          ok?: boolean;
+          eligible?: boolean;
+          cancelled?: boolean;
+          skip_reason?: string | null;
+        };
+        if (payload.ok !== true) {
+          throw new Error("eligibility unavailable");
+        }
+        return {
+          eligible: payload.eligible === true,
+          cancelled: payload.cancelled === true,
+          skipReason: payload.skip_reason ?? null,
+        };
+      },
       async markSubmitted(jobId, providerMessageId) {
         await completeJob(client, jobId, "submitted", providerMessageId, null);
       },
@@ -136,6 +159,9 @@ export async function POST(request: Request) {
       },
       async markDead(jobId, code) {
         await completeJob(client, jobId, "dead", null, code);
+      },
+      async markSuppressed(jobId, code) {
+        await completeJob(client, jobId, "suppressed", null, code);
       },
     },
     });

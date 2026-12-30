@@ -58,8 +58,10 @@ psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.
 psql_exec -f supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql
 psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipients_v1.sql
 psql_exec -f supabase/migrations/20261230140000_communications_e4_delivery_v1.sql
+psql_exec -f supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/01_delivery_tests.sql
+psql_exec -f supabase/ci/communications_e4/02_retry_suppression_tests.sql
 
 npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts
