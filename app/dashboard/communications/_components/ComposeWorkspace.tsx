@@ -55,14 +55,20 @@ export function ComposeWorkspace({
   templates,
   draft,
   initialTemplateId,
+  startingTemplate: providedTemplate,
+  templateError,
 }: {
   branding: CommunicationBranding;
   templates: CommunicationTemplateRecord[];
   draft?: ComposeDraftRecord | null;
   initialTemplateId?: string | null;
+  startingTemplate?: CommunicationTemplateRecord | null;
+  templateError?: string | null;
 }) {
   const router = useRouter();
-  const startingTemplate = templates.find((item) => item.id === initialTemplateId);
+  const startingTemplate = templateError
+    ? null
+    : providedTemplate ?? templates.find((item) => item.id === initialTemplateId) ?? null;
   const [locale, setLocale] = useState<CommunicationsLocale>("en");
   const [draftId, setDraftId] = useState(draft?.id ?? null);
   const [templateId, setTemplateId] = useState(
@@ -99,7 +105,11 @@ export function ComposeWorkspace({
   const [showEmailPreview, setShowEmailPreview] = useState(false);
 
   const copy = communicationsMessages(locale);
-  const error = errorCode ? communicationsErrorMessage(errorCode, locale) : null;
+  const error = errorCode
+    ? communicationsErrorMessage(errorCode, locale)
+    : templateError
+      ? communicationsErrorMessage(templateError, locale)
+      : null;
 
   useEffect(() => {
     const stored = window.localStorage.getItem(LOCALE_KEY);

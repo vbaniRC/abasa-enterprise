@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
+import { isCommunicationRecordId } from "@/app/dashboard/communications/_lib/emailing-navigation";
 import {
   duplicateTemplateName,
   validateCommunicationContent,
@@ -184,13 +185,17 @@ export async function loadCommunicationBranding(): Promise<
 }
 
 export async function listCommunicationTemplates() {
-  await requireCommunicationsManager();
+  const access = await requireCommunicationsManager();
+  if (!access.clubId) {
+    return { ok: false as const, code: "no_club", templates: [] };
+  }
   const client = authClient();
   const query = await client
     .from("communication_templates")
     .select(
       "id, name, category, subject, html_body, text_body, branding_enabled, updated_at"
     )
+    .eq("club_id", access.clubId)
     .order("updated_at", { ascending: false });
 
   if (query.error) {
@@ -198,6 +203,7 @@ export async function listCommunicationTemplates() {
       const fallback = await client
         .from("communication_templates")
         .select("id, name, category, subject, html_body, text_body, updated_at")
+        .eq("club_id", access.clubId)
         .order("updated_at", { ascending: false });
       if (fallback.error) {
         return { ok: false as const, code: "load_failed", templates: [] };
@@ -258,7 +264,13 @@ export async function listCommunicationDrafts() {
 }
 
 export async function getCommunicationTemplate(templateId: string) {
-  await requireCommunicationsManager();
+  const access = await requireCommunicationsManager();
+  if (!access.clubId) {
+    return { ok: false as const, code: "no_club" };
+  }
+  if (!isCommunicationRecordId(templateId)) {
+    return { ok: false as const, code: "not_found" };
+  }
   const client = authClient();
   const query = await client
     .from("communication_templates")
@@ -266,6 +278,7 @@ export async function getCommunicationTemplate(templateId: string) {
       "id, name, category, subject, html_body, text_body, branding_enabled, updated_at"
     )
     .eq("id", templateId)
+    .eq("club_id", access.clubId)
     .maybeSingle();
 
   if (query.error && missingBrandingColumn(query.error.message)) {
@@ -273,8 +286,12 @@ export async function getCommunicationTemplate(templateId: string) {
       .from("communication_templates")
       .select("id, name, category, subject, html_body, text_body, updated_at")
       .eq("id", templateId)
+      .eq("club_id", access.clubId)
       .maybeSingle();
-    if (fallback.error || !fallback.data) {
+    if (fallback.error) {
+      return { ok: false as const, code: "load_failed" };
+    }
+    if (!fallback.data) {
       return { ok: false as const, code: "not_found" };
     }
     return {
@@ -283,7 +300,10 @@ export async function getCommunicationTemplate(templateId: string) {
     };
   }
 
-  if (query.error || !query.data) {
+  if (query.error) {
+    return { ok: false as const, code: "load_failed" };
+  }
+  if (!query.data) {
     return { ok: false as const, code: "not_found" };
   }
   return {
@@ -488,6 +508,25 @@ export async function createCommunicationDraftAction(input: {
 
   revalidatePath(EMAILING_PATH);
   return { ok: true as const, draftId: created.result.draft_id };
+}
+
+export async function prepareComposeFromTemplateAction(templateId: string) {
+  const template = await getCommunicationTemplate(templateId);
+  if (!template.ok) {
+    return { ok: false as const, code: template.code };
+  }
+  return {
+    ok: true as const,
+    template: {
+      id: template.template.id,
+      name: template.template.name,
+      category: template.template.category,
+      subject: template.template.subject,
+      htmlBody: template.template.htmlBody,
+      textBody: template.template.textBody,
+      brandingEnabled: template.template.brandingEnabled,
+    },
+  };
 }
 
 export async function createDraftFromTemplateAction(templateId: string) {

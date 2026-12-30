@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -18,17 +18,23 @@ import {
   deleteCommunicationDraftAction,
   deleteCommunicationTemplateAction,
   duplicateCommunicationTemplateAction,
+  prepareComposeFromTemplateAction,
   type CommunicationDraftRecord,
   type CommunicationTemplateRecord,
 } from "@/app/dashboard/communications/_lib/actions";
+import {
+  composeFromTemplateHref,
+  emailingTabHref,
+  isTemplatePickMode,
+  resolveEmailingTab,
+  type EmailingTab,
+} from "@/app/dashboard/communications/_lib/emailing-navigation";
 import {
   communicationsErrorMessage,
   communicationsMessages,
   resolveCommunicationsLocale,
   type CommunicationsLocale,
 } from "@/app/dashboard/communications/_lib/i18n";
-
-type TabKey = "compose" | "sent" | "drafts" | "templates";
 
 const LOCALE_KEY = "abasa-communications-locale";
 
@@ -38,19 +44,22 @@ export function EmailingWorkspace({
   drafts,
   loadError,
 }: {
-  initialTab: TabKey;
+  initialTab: EmailingTab;
   templates: CommunicationTemplateRecord[];
   drafts: CommunicationDraftRecord[];
   loadError: string | null;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tab = resolveEmailingTab(searchParams.get("tab") ?? initialTab);
+  const pickingTemplate = isTemplatePickMode(tab, searchParams.get("pick"));
   const [locale, setLocale] = useState<CommunicationsLocale>("en");
-  const [tab, setTab] = useState<TabKey>(initialTab);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(loadError);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: "template"; id: string }
     | { kind: "draft"; id: string }
@@ -66,9 +75,27 @@ export function EmailingWorkspace({
     }
   }, []);
 
+  useEffect(() => {
+    setError(loadError);
+  }, [loadError]);
+
+  useEffect(() => {
+    if (!pickingTemplate) {
+      setSelectedTemplateId(null);
+    }
+  }, [pickingTemplate]);
+
   function changeLocale(next: CommunicationsLocale) {
     setLocale(next);
     window.localStorage.setItem(LOCALE_KEY, next);
+  }
+
+  function navigateTo(href: string) {
+    try {
+      router.push(href);
+    } catch {
+      setError(copy.errorNavigate);
+    }
   }
 
   const filteredTemplates = useMemo(() => {
@@ -108,6 +135,30 @@ export function EmailingWorkspace({
     }
   }
 
+  async function useSelectedTemplate() {
+    if (!selectedTemplateId) {
+      setError(copy.errorSelectTemplate);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await prepareComposeFromTemplateAction(selectedTemplateId);
+      if (!result.ok) {
+        setError(
+          communicationsErrorMessage("code" in result ? result.code : undefined, locale)
+        );
+        return;
+      }
+      navigateTo(composeFromTemplateHref(result.template.id));
+    } catch {
+      setError(copy.errorNavigate);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <ModuleShell
       eyebrow={copy.eyebrow}
@@ -130,7 +181,7 @@ export function EmailingWorkspace({
             role="tab"
             aria-selected={tab === key}
             className={tab === key ? ui.btnPrimary : ui.btnSecondary}
-            onClick={() => setTab(key)}
+            onClick={() => navigateTo(emailingTabHref(key))}
           >
             {label}
           </button>
@@ -139,12 +190,14 @@ export function EmailingWorkspace({
 
       {error ? (
         <ModuleAlert tone="danger">
-          {error === "load_failed" ? copy.errorLoad : error}
+          {error === "load_failed" || error === "no_club"
+            ? communicationsErrorMessage(error, locale)
+            : error}
         </ModuleAlert>
       ) : null}
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
 
-      {tab === "compose" ? (
+      {tab === "compose" && !pickingTemplate ? (
         <ModuleCard title={copy.composeTitle} description={copy.noSendPhase}>
           <p className="text-sm leading-6 text-content-muted">{copy.composeBody}</p>
           <div className="mt-6 flex flex-wrap gap-3">
@@ -152,12 +205,117 @@ export function EmailingWorkspace({
               {copy.startBlank}
             </Link>
             <Link
-              href="/dashboard/communications/emailing?tab=templates"
+              href={emailingTabHref("compose", { pickTemplate: true })}
               className={ui.btnSecondary}
             >
               {copy.startFromTemplate}
             </Link>
           </div>
+        </ModuleCard>
+      ) : null}
+
+      {pickingTemplate ? (
+        <ModuleCard title={copy.pickTemplateTitle} description={copy.pickTemplateHelp}>
+          <div className="mb-6 grid gap-4 md:grid-cols-[1fr_220px_auto]">
+            <label className={ui.label}>
+              {copy.search}
+              <input
+                className={ui.input}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={copy.searchTemplates}
+              />
+            </label>
+            <label className={ui.label}>
+              {copy.category}
+              <select
+                className={ui.input}
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+              >
+                <option value="all">{copy.categoryAll}</option>
+                <option value="operational">{copy.operational}</option>
+                <option value="financial">{copy.financial}</option>
+                <option value="marketing">{copy.marketing}</option>
+              </select>
+            </label>
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                className={ui.btnSecondary}
+                onClick={() => navigateTo(emailingTabHref("compose"))}
+              >
+                {copy.cancel}
+              </button>
+            </div>
+          </div>
+
+          {templates.length === 0 ? (
+            <div className="grid gap-4">
+              <ModuleEmpty title={copy.emptyTemplates} message={copy.emptyTemplatesHelp} />
+              <div>
+                <Link
+                  href="/dashboard/communications/emailing/templates/new"
+                  className={ui.btnPrimary}
+                >
+                  {copy.createTemplate}
+                </Link>
+              </div>
+            </div>
+          ) : filteredTemplates.length === 0 ? (
+            <ModuleEmpty title={copy.noResults} message={copy.emptyTemplatesHelp} />
+          ) : (
+            <div className={ui.tableWrap}>
+              <table className={ui.table}>
+                <thead className={ui.thead}>
+                  <tr>
+                    <th className={ui.th}>{copy.selectTemplate}</th>
+                    <th className={ui.th}>{copy.name}</th>
+                    <th className={ui.th}>{copy.subject}</th>
+                    <th className={ui.th}>{copy.category}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTemplates.map((template) => (
+                    <tr key={template.id} className={ui.tr}>
+                      <td className={ui.td}>
+                        <input
+                          type="radio"
+                          name="compose-template"
+                          checked={selectedTemplateId === template.id}
+                          onChange={() => setSelectedTemplateId(template.id)}
+                          aria-label={template.name}
+                        />
+                      </td>
+                      <td className={ui.td}>{template.name}</td>
+                      <td className={ui.td}>{template.subject}</td>
+                      <td className={ui.td}>{copy[template.category]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {templates.length > 0 ? (
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                className={ui.btnPrimary}
+                disabled={busy || !selectedTemplateId}
+                onClick={() => void useSelectedTemplate()}
+              >
+                {copy.useTemplateCompose}
+              </button>
+              <button
+                type="button"
+                className={ui.btnSecondary}
+                onClick={() => navigateTo(emailingTabHref("compose"))}
+              >
+                {copy.backToCompose}
+              </button>
+            </div>
+          ) : null}
         </ModuleCard>
       ) : null}
 
@@ -167,7 +325,7 @@ export function EmailingWorkspace({
         </ModuleCard>
       ) : null}
 
-      {tab === "templates" || tab === "drafts" ? (
+      {(tab === "templates" || tab === "drafts") && !pickingTemplate ? (
         <ModuleCard
           title={tab === "templates" ? copy.templatesTitle : copy.draftsTitle}
           description={copy.previewNoSend}
@@ -263,7 +421,7 @@ export function EmailingWorkspace({
                             </Link>
                             <Link
                               className={ui.link}
-                              href={`/dashboard/communications/emailing/compose?template=${template.id}`}
+                              href={composeFromTemplateHref(template.id)}
                             >
                               {copy.startFromTemplate}
                             </Link>

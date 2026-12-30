@@ -119,6 +119,14 @@ const EN = {
   startCompose: "Start composing",
   startBlank: "Start blank",
   startFromTemplate: "Start from template",
+  pickTemplateTitle: "Choose a template",
+  pickTemplateHelp:
+    "Select a club template, then use it to start a new composition. The original template is not changed.",
+  useTemplateCompose: "Use template",
+  backToCompose: "Back to Compose",
+  selectTemplate: "Select",
+  errorSelectTemplate: "Select a template before continuing.",
+  errorNavigate: "The next screen could not be opened. Try again.",
   openCompose: "Open in Compose",
   replyMode: "Reply mode",
   replyEnabled: "Reply-enabled",
@@ -285,6 +293,14 @@ const HR: typeof EN = {
   startCompose: "Započni sastavljanje",
   startBlank: "Prazna poruka",
   startFromTemplate: "Kreni od predloška",
+  pickTemplateTitle: "Odaberite predložak",
+  pickTemplateHelp:
+    "Odaberite predložak kluba i upotrijebite ga za novu poruku. Izvorni predložak se ne mijenja.",
+  useTemplateCompose: "Upotrijebi predložak",
+  backToCompose: "Natrag na Sastavi",
+  selectTemplate: "Odaberi",
+  errorSelectTemplate: "Odaberite predložak prije nastavka.",
+  errorNavigate: "Sljedeći zaslon nije se mogao otvoriti. Pokušajte ponovno.",
   openCompose: "Otvori u Sastavi",
   replyMode: "Način odgovora",
   replyEnabled: "Odgovor omogućen",
@@ -374,6 +390,8 @@ export function communicationsErrorMessage(
       return copy.errorSchemaE3;
     case "load_failed":
       return copy.errorLoad;
+    case "no_club":
+      return copy.noClub;
     case "invalid_selection":
       return copy.errorInvalidSelection;
     case "cross_club":
