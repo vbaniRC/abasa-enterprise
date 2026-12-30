@@ -134,6 +134,7 @@ declare
   v_context text;
   v_table text;
   v_constraint text;
+  v_frames jsonb;
 begin
   v_gate := private.require_communication_manager();
   if coalesce((v_gate->>'ok')::boolean, false) is not true then
@@ -487,6 +488,14 @@ exception
       v_table = table_name,
       v_constraint = constraint_name;
 
+    v_frames := '[]'::jsonb;
+    begin
+      v_frames := private.sanitize_prepare_exception_frames(v_context);
+    exception
+      when others then
+        v_frames := '[]'::jsonb;
+    end;
+
     return jsonb_build_object(
       'ok', false,
       'code', 'save_failed',
@@ -495,7 +504,7 @@ exception
           when v_sqlstate ~ '^[0-9A-Z]{5}$' then v_sqlstate
           else null
         end,
-        'frames', private.sanitize_prepare_exception_frames(v_context),
+        'frames', v_frames,
         'table_name', case
           when v_table in (
             'communication_drafts',
@@ -544,6 +553,14 @@ begin
 
   execute format(
     'alter function public.prepare_communication_campaign(uuid) owner to %I',
+    v_campaign_owner
+  );
+  execute format(
+    'alter function private.sanitize_prepare_exception_frames(text) owner to %I',
+    v_campaign_owner
+  );
+  execute format(
+    'grant execute on function private.sanitize_prepare_exception_frames(text) to %I',
     v_campaign_owner
   );
 end;

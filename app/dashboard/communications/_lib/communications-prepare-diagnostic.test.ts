@@ -135,6 +135,14 @@ const migration = readFileSync(
 assert.match(migration, /sanitize_prepare_exception_frames/);
 assert.match(migration, /pg_exception_context/);
 assert.match(migration, /returned_sqlstate/);
+assert.match(
+  migration,
+  /grant execute on function private\.sanitize_prepare_exception_frames\(text\) to %I/
+);
+assert.match(
+  migration,
+  /alter function private\.sanitize_prepare_exception_frames\(text\) owner to %I/
+);
 assert.doesNotMatch(migration, /message_text/);
 assert.match(migration, /PREPARED ONLY/);
 
