@@ -225,6 +225,16 @@ begin
     raise exception 'blocked E4D claim must not claim either job';
   end if;
 
+  truncate public.communication_send_jobs, public.communication_recipients, public.communication_messages, public.communication_campaigns, public.communication_drafts cascade;
+
+  job_id := private.e4d_seed_job(
+    'vesna@gkaura.com', coach_id, selection, 'Ordinary club notice', body, 'e4:seed:ordinary'
+  );
+  claimed := public.claim_communication_send_jobs('batch-worker', 10);
+  if ((claimed->'jobs'->0)->>'job_id')::uuid is distinct from job_id then
+    raise exception 'ordinary mail to the test recipient must remain claimable: %', claimed;
+  end if;
+
   update public.communication_platform_controls
     set sending_enabled = false
   where id;

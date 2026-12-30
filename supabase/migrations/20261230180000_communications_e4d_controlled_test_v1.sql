@@ -41,6 +41,8 @@ as $$
         or (
           j.club_id = '8d68c250-ee1d-4f72-b2f1-474078e4a177'::uuid
           and lower(btrim(coalesce(m.recipient_email, ''))) = 'vesna@gkaura.com'
+          and btrim(coalesce(m.snapshot_subject, ''))
+            = 'ABASA Communications E4D - Controlled Delivery Test'
         )
       )
   );
@@ -390,6 +392,18 @@ begin
       p_provider_message_id,
       null
     );
+  end if;
+
+  -- If the provider accepted the message, keep the id even when the job
+  -- must reconcile. Webhooks correlate on that id. Do not retry.
+  if length(btrim(coalesce(p_provider_message_id, ''))) > 0 then
+    update public.communication_messages
+      set provider_message_id = btrim(p_provider_message_id)
+    where id = v_job.message_id
+      and (
+        provider_message_id is null
+        or provider_message_id = btrim(p_provider_message_id)
+      );
   end if;
 
   -- Every non-acceptance outcome is terminal for E4D. Do not retry and do

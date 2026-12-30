@@ -67,7 +67,11 @@ export type E4DStore = {
   claimAuthorisedJob: (workerId: string) => Promise<E4DClaimResult>;
   revalidate: (jobId: string) => Promise<{ eligible: boolean; cancelled?: boolean; skipReason?: string | null }>;
   markSubmitted: (jobId: string, providerMessageId: string) => Promise<void>;
-  markReconcile: (jobId: string, code: string) => Promise<void>;
+  markReconcile: (
+    jobId: string,
+    code: string,
+    providerMessageId?: string | null
+  ) => Promise<void>;
 };
 
 export type E4DProcessResult =
@@ -222,17 +226,10 @@ export async function executeE4DAuthorisedSend(input: {
     return { ok: false, code: "forbidden_content" };
   }
 
+  let providerMessageId: string | null = null;
   try {
     const sent = await input.provider.sendSingle(message);
-    await input.store.markSubmitted(claimed.job.jobId, sent.providerMessageId);
-    return {
-      ok: true,
-      jobId: claimed.job.jobId,
-      providerMessageId: sent.providerMessageId,
-      providerAccepted: true,
-      deliveryProven: false,
-      status: "submitted",
-    };
+    providerMessageId = sent.providerMessageId;
   } catch (error) {
     const normalized = input.provider.normalizeError(error);
     const code = normalized.ambiguous ? normalized.code : normalized.code || "send_failed";
@@ -241,6 +238,25 @@ export async function executeE4DAuthorisedSend(input: {
       ok: false,
       code: normalized.ambiguous ? "reconcile" : code,
     };
+  }
+
+  try {
+    await input.store.markSubmitted(claimed.job.jobId, providerMessageId);
+    return {
+      ok: true,
+      jobId: claimed.job.jobId,
+      providerMessageId,
+      providerAccepted: true,
+      deliveryProven: false,
+      status: "submitted",
+    };
+  } catch {
+    await input.store.markReconcile(
+      claimed.job.jobId,
+      "submit_persist_failed",
+      providerMessageId
+    );
+    return { ok: false, code: "reconcile" };
   }
 }
 

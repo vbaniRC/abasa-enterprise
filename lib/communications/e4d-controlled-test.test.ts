@@ -108,8 +108,8 @@ function memoryStore(
     async markSubmitted(_jobId, providerMessageId) {
       state.submitted.push(providerMessageId);
     },
-    async markReconcile(_jobId, code) {
-      state.reconciled.push(code);
+    async markReconcile(_jobId, code, providerMessageId) {
+      state.reconciled.push(providerMessageId ? `${code}:${providerMessageId}` : code);
     },
   };
   return { store, state };
@@ -404,6 +404,23 @@ async function main() {
       assert.equal(state.submitted.length, 0);
       assert.equal(state.reconciled.length, 1);
     }
+  });
+
+  await pass("accepted send keeps the provider id if completion fails", async () => {
+    const { provider, calls } = mockProvider(async () => "re_e4d_persist");
+    const { store, state } = memoryStore(authorisedJob());
+    store.markSubmitted = async () => {
+      throw new Error("complete failed");
+    };
+    const result = await executeE4DAuthorisedSend({
+      provider,
+      store,
+      workerId: "e4d-controlled-test",
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "reconcile");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(state.reconciled, ["submit_persist_failed:re_e4d_persist"]);
   });
 
   await pass("webhook correlates the accepted provider message id", async () => {

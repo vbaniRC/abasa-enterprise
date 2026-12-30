@@ -153,11 +153,11 @@ export async function POST(request: Request) {
             throw new Error("complete failed");
           }
         },
-        async markReconcile(jobId, code) {
+        async markReconcile(jobId, code, providerMessageId) {
           const completed = await client.rpc("complete_communication_e4d_test_job", {
             p_job_id: jobId,
             p_outcome: "reconcile",
-            p_provider_message_id: null,
+            p_provider_message_id: providerMessageId ?? null,
             p_error_code: code,
           });
           const payload = (completed.data ?? {}) as { ok?: boolean };

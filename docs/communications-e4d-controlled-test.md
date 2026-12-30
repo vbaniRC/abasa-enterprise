@@ -33,7 +33,7 @@ This document prepares one later controlled delivery test. It does not authorise
 - persists attempt count 1 and idempotency key `e4d:controlled-delivery:v1:vesna@gkaura.com` before the provider call
 - refuses a second claim
 
-The batch claim skips the reserved Aura job addressed to `vesna@gkaura.com`. An ambiguous E4D outcome moves to `reconcile` and is not released for another attempt. Provider acceptance is not proof of delivery.
+The batch claim skips only the reserved E4D job: an `e4d:` idempotency key, or the Aura message to `vesna@gkaura.com` with the controlled-test subject. Later ordinary mail to that recipient stays claimable. An ambiguous E4D outcome moves to `reconcile` and is not released for another attempt. If the provider accepted the message and completion fails, the provider id is still stored so webhooks can correlate it. Provider acceptance is not proof of delivery.
 
 ## Later configuration, not applied here
 
