@@ -166,6 +166,33 @@ begin
     raise exception 'second E4D claim must fail: %', result;
   end if;
 
+  result := public.record_communication_provider_event('re_e4d_early', 'evt-e4d-early', 'delivered', now());
+  result := public.complete_communication_e4d_test_job(job_id, 'reconcile', 're_e4d_early', 'submit_persist_failed');
+  if not exists (
+    select 1 from public.communication_messages
+    where recipient_email = 'vesna@gkaura.com'
+      and provider_message_id = 're_e4d_early'
+      and status = 'delivered'
+  ) then
+    raise exception 'accepted E4D reconcile must keep the provider id and apply the early webhook';
+  end if;
+  if not exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and status = 'reconcile' and attempt_count = 1
+  ) then
+    raise exception 'accepted E4D reconcile must not release the job for retry';
+  end if;
+
+  truncate public.communication_send_jobs, public.communication_recipients, public.communication_messages, public.communication_campaigns, public.communication_drafts, public.communication_delivery_events, public.communication_unmatched_provider_events cascade;
+
+  job_id := private.e4d_seed_job(
+    'vesna@gkaura.com', coach_id, selection, subject, body, 'e4:seed:timeout'
+  );
+  result := public.claim_communication_e4d_test_job('e4d-controlled-test');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'timeout fixture must be claimed: %', result;
+  end if;
+
   result := public.complete_communication_e4d_test_job(job_id, 'reconcile', null, 'timeout');
   if result->>'status' is distinct from 'reconcile' then
     raise exception 'timeout must reconcile the E4D job: %', result;

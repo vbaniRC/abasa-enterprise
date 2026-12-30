@@ -395,8 +395,13 @@ begin
   end if;
 
   -- If the provider accepted the message, keep the id even when the job
-  -- must reconcile. Webhooks correlate on that id. Do not retry.
+  -- must reconcile. Advance the message so later webhooks can apply, and
+  -- replay any event that arrived before the id was stored. Do not retry.
   if length(btrim(coalesce(p_provider_message_id, ''))) > 0 then
+    perform pg_advisory_xact_lock(
+      hashtext('communication_provider:' || btrim(p_provider_message_id))::bigint
+    );
+
     update public.communication_messages
       set provider_message_id = btrim(p_provider_message_id)
     where id = v_job.message_id
@@ -404,6 +409,20 @@ begin
         provider_message_id is null
         or provider_message_id = btrim(p_provider_message_id)
       );
+
+    update public.communication_messages
+      set status = 'sending'
+    where id = v_job.message_id
+      and status = 'queued';
+
+    update public.communication_messages
+      set status = 'sent',
+          sent_at = coalesce(sent_at, now())
+    where id = v_job.message_id
+      and status = 'sending';
+
+    perform private.apply_unmatched_communication_events(btrim(p_provider_message_id));
+    perform private.apply_pending_communication_events(v_job.message_id);
   end if;
 
   -- Every non-acceptance outcome is terminal for E4D. Do not retry and do
