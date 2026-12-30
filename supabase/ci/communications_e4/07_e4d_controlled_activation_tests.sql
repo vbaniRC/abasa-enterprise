@@ -143,6 +143,13 @@ begin
     raise exception 'unapproved draft must be rejected: %', result;
   end if;
 
+  perform set_config('request.jwt.claim.sub', other_owner::text, true);
+  result := public.confirm_communication_e4d_campaign_send(draft_id);
+  if result->>'code' is distinct from 'not_found' then
+    raise exception 'foreign manager must not learn coach state: %', result;
+  end if;
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+
   update public.communication_drafts
     set branding_enabled = true
   where id = draft_id;

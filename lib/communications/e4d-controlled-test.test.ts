@@ -632,6 +632,8 @@ async function main() {
     assert.match(activation, /confirm_communication_e4d_campaign_send/);
     assert.match(activation, /prepare_communication_campaign/);
     assert.match(activation, /e4d_unexpected_queue/);
+    assert.match(activation, /for update/);
+    assert.match(activation, /not_found/);
     assert.doesNotMatch(activation, /sending_enabled\s*=\s*true/);
     assert.doesNotMatch(activation, /e4d_only_confirm\s*=\s*true/);
     assert.match(confirmAction, /confirm_communication_e4d_campaign_send/);

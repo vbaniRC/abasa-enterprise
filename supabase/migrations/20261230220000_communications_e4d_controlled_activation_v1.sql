@@ -224,15 +224,25 @@ declare
   v_result jsonb;
   v_messages integer;
   v_jobs integer;
+  v_coach public.coaches%rowtype;
 begin
   v_gate := private.require_communication_manager();
   if coalesce((v_gate->>'ok')::boolean, false) is not true then
     return v_gate;
   end if;
 
+  if (v_gate->>'club_id')::uuid is distinct from '8d68c250-ee1d-4f72-b2f1-474078e4a177'::uuid then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
   if p_draft_id is distinct from '2e3f98a5-deeb-4e70-99bd-10522705c9f9'::uuid then
     return jsonb_build_object('ok', false, 'code', 'not_authorised');
   end if;
+
+  perform 1
+  from public.coaches
+  where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid
+  for update;
 
   if not private.communication_e4d_only_confirm() then
     return jsonb_build_object('ok', false, 'code', 'e4d_inactive');
@@ -293,6 +303,16 @@ begin
         and lower(btrim(coalesce(m.from_address, ''))) = 'notifications@mail.a-basa.com'
         and m.reply_to_email is null
     ) then
+      raise exception 'e4d_unexpected_queue';
+    end if;
+
+    select * into v_coach
+    from public.coaches
+    where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid;
+    if v_coach.id is null
+       or v_coach.club_id is distinct from '8d68c250-ee1d-4f72-b2f1-474078e4a177'::uuid
+       or v_coach.active is not true
+       or lower(btrim(coalesce(v_coach.email, ''))) is distinct from 'vesna@gkaura.com' then
       raise exception 'e4d_unexpected_queue';
     end if;
   exception
