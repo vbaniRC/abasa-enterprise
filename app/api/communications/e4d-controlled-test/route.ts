@@ -148,7 +148,8 @@ export async function POST(request: Request) {
             p_provider_message_id: providerMessageId,
             p_error_code: null,
           });
-          if (completed.error) {
+          const payload = (completed.data ?? {}) as { ok?: boolean };
+          if (completed.error || payload.ok !== true) {
             throw new Error("complete failed");
           }
         },
@@ -159,7 +160,8 @@ export async function POST(request: Request) {
             p_provider_message_id: null,
             p_error_code: code,
           });
-          if (completed.error) {
+          const payload = (completed.data ?? {}) as { ok?: boolean };
+          if (completed.error || payload.ok !== true) {
             throw new Error("complete failed");
           }
         },

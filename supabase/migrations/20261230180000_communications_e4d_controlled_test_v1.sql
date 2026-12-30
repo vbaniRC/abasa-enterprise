@@ -159,7 +159,10 @@ begin
        is distinct from 'ABASA Communications E4D - Controlled Delivery Test' then
     return 'wrong_subject';
   end if;
-  if private.communication_e4d_normalize_text(v_message.snapshot_text) is distinct from v_expected then
+  if private.communication_e4d_normalize_text(v_message.snapshot_text) is distinct from v_expected
+     or private.communication_e4d_normalize_text(
+          regexp_replace(coalesce(v_message.snapshot_html, ''), '<[^>]+>', ' ', 'g')
+        ) is distinct from v_expected then
     return 'wrong_body';
   end if;
   if v_message.snapshot_html ~* '<img\y'

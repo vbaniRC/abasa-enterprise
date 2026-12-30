@@ -141,6 +141,12 @@ export function validateE4DJobSnapshot(job: E4DJobSnapshot): { ok: true } | { ok
   if (normalizeE4DText(job.text) !== normalizeE4DText(E4D_TEST_BODY)) {
     return { ok: false, code: "wrong_body" };
   }
+  if (
+    normalizeE4DText(String(job.html ?? "").replace(/<[^>]+>/g, " ")) !==
+    normalizeE4DText(E4D_TEST_BODY)
+  ) {
+    return { ok: false, code: "wrong_body" };
+  }
   if (/<img\b/i.test(job.html ?? "") || /\b(cc|bcc)\s*:/i.test(`${job.html ?? ""}\n${job.text ?? ""}`)) {
     return { ok: false, code: "forbidden_content" };
   }
@@ -167,7 +173,9 @@ export function buildE4DOutboundMessage(job: E4DJobSnapshot): OutboundEmailMessa
     to: E4D_TEST_RECIPIENT,
     replyTo: null,
     subject: E4D_TEST_SUBJECT,
-    html: job.html ?? "",
+    html: E4D_TEST_BODY.split("\n\n")
+      .map((paragraph) => `<p>${paragraph}</p>`)
+      .join(""),
     text: E4D_TEST_BODY,
   };
 }

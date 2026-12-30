@@ -45,7 +45,9 @@ function authorisedJob(overrides: Partial<E4DJobSnapshot> = {}): E4DJobSnapshot 
     coachId: E4D_TEST_COACH_ID,
     subject: E4D_TEST_SUBJECT,
     text: E4D_TEST_BODY,
-    html: "<p>This is an authorised ABASA Communications E4D test message.</p>",
+    html: E4D_TEST_BODY.split("\n\n")
+      .map((paragraph) => `<p>${paragraph}</p>`)
+      .join(""),
     fromDisplayName: "ABASA",
     fromAddress: E4D_TEST_FROM_ADDRESS,
     replyTo: null,
@@ -266,6 +268,10 @@ async function main() {
     assert.equal(validateE4DJobSnapshot(authorisedJob({ eligibleRecipientCount: 2 })).ok, false);
     assert.equal(validateE4DJobSnapshot(authorisedJob({ activeJobCount: 2 })).ok, false);
     assert.equal(validateE4DJobSnapshot(authorisedJob({ attachmentCount: 1 })).ok, false);
+    assert.equal(
+      validateE4DJobSnapshot(authorisedJob({ html: "<p>Different HTML body.</p>" })).ok,
+      false
+    );
   });
 
   await pass("closed application gate does not claim or send", async () => {
