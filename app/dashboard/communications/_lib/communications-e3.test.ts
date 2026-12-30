@@ -414,7 +414,8 @@ pass("E3 UI and actions stay manager gated, club scoped, and non-sending", () =>
   assert.match(compose, /inspected\.sharedAddress/);
   assert.match(compose, /inspectSeq/);
   assert.doesNotMatch(compose, /Send email/);
-  assert.doesNotMatch(compose, />Send</);
+  assert.match(compose, /confirmSending/);
+  assert.match(compose, /disabled/);
   assert.match(actions, /loadPaged/);
   assert.match(actions, /\.order\("id", \{ ascending: true \}\)/);
   assert.match(actions, /replyToConfirmed/);

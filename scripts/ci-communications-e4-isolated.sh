@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Isolated Communications E4 checks. Never targets production.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+PROD_REF="grvomwpejsgokxcandkr"
+if [[ -n "${NEXT_PUBLIC_SUPABASE_URL:-}" && "${NEXT_PUBLIC_SUPABASE_URL}" == *"${PROD_REF}"* ]]; then
+  echo "ISOLATION_FAIL: NEXT_PUBLIC_SUPABASE_URL points at production"
+  exit 1
+fi
+if [[ -n "${SUPABASE_DB_URL:-}" && "${SUPABASE_DB_URL}" == *"${PROD_REF}"* ]]; then
+  echo "ISOLATION_FAIL: SUPABASE_DB_URL points at production"
+  exit 1
+fi
+if [[ -n "${DATABASE_URL:-}" && "${DATABASE_URL}" == *"${PROD_REF}"* ]]; then
+  echo "ISOLATION_FAIL: DATABASE_URL points at production"
+  exit 1
+fi
+if [[ -n "${RESEND_API_KEY:-}" ]]; then
+  echo "ISOLATION_FAIL: RESEND_API_KEY must not be set for isolated tests"
+  exit 1
+fi
+
+DB_URL="${SUPABASE_DB_URL:-${DATABASE_URL:-}}"
+if [[ -z "${DB_URL}" ]]; then
+  echo "ISOLATION_FAIL: missing local DB URL"
+  exit 1
+fi
+
+case "${DB_URL}" in
+  *127.0.0.1*|*localhost*|*"host=/tmp"*|*abasa-e1*|*abasa-e2*|*abasa-e3*|*abasa-e4*|*"55433"*)
+    echo "ISOLATION_OK: DB URL is local"
+    ;;
+  *)
+    echo "ISOLATION_FAIL: DB URL is not local"
+    exit 1
+    ;;
+esac
+
+psql_exec() {
+  psql -d "${DB_URL}" -v ON_ERROR_STOP=1 "$@"
+}
+
+psql_exec -c "drop schema if exists public cascade; drop schema if exists private cascade; drop schema if exists auth cascade; create schema public; grant all on schema public to postgres; grant usage on schema public to public;"
+psql_exec -f supabase/ci/communications_e1/00_isolated_schema.sql
+psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.sql
+psql_exec -f supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql
+psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipients_v1.sql
+psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
+psql_exec -f supabase/ci/communications_e1/01_security_tests.sql
+psql_exec -f supabase/ci/communications_e2/01_templates_drafts_tests.sql
+psql_exec -f supabase/ci/communications_e3/01_compose_recipients_tests.sql
+psql_exec -c "drop schema if exists public cascade; drop schema if exists private cascade; drop schema if exists auth cascade; create schema public; grant all on schema public to postgres; grant usage on schema public to public;"
+psql_exec -f supabase/ci/communications_e1/00_isolated_schema.sql
+psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.sql
+psql_exec -f supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql
+psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipients_v1.sql
+psql_exec -f supabase/migrations/20261230140000_communications_e4_delivery_v1.sql
+psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
+psql_exec -f supabase/ci/communications_e4/01_delivery_tests.sql
+
+npx --yes tsx lib/communications/provider.test.ts
+npx --yes tsx lib/communications/e4-delivery.test.ts
+npx --yes tsx app/api/send-email/route.contract.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-e2.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-e3.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-e3-template-tab.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-e3-recipient-ux.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-e3-preview-scroll.test.ts
+npx --yes tsx app/dashboard/_lib/authz.test.ts
+
+echo "E4 isolated communications checks passed."

@@ -6,9 +6,11 @@ import { resolve } from "node:path";
 import { CommunicationsProviderDisabledError } from "./errors";
 import {
   createResendCommunicationsAdapter,
+  getCommunicationsProvider,
   normalizeResendDeliveryEvent,
   verifyResendWebhookSignature,
 } from "./resend-adapter";
+import { COMMUNICATIONS_SENDING_ENABLED } from "./sending-gate";
 
 function pass(label: string, fn: () => void | Promise<void>) {
   return Promise.resolve()
@@ -21,7 +23,8 @@ function pass(label: string, fn: () => void | Promise<void>) {
 async function main() {
   const adapter = createResendCommunicationsAdapter();
 
-  await pass("E1 adapter never sends", async () => {
+  await pass("default adapter never sends while the gate is closed", async () => {
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     await assert.rejects(
       () =>
         adapter.sendSingle({
@@ -46,6 +49,18 @@ async function main() {
             html: "<p>Hi</p>",
           },
         ]),
+      CommunicationsProviderDisabledError
+    );
+    await assert.rejects(
+      () =>
+        getCommunicationsProvider({ sendingEnabled: true }).sendSingle({
+          idempotencyKey: "k3",
+          fromDisplayName: "Club A",
+          fromAddress: "noreply@club.example",
+          to: "member@example.test",
+          subject: "Hello",
+          html: "<p>Hi</p>",
+        }),
       CommunicationsProviderDisabledError
     );
   });
@@ -153,15 +168,19 @@ async function main() {
     );
   });
 
-  await pass("adapter source has no live network send", () => {
+  await pass("default provider path stays gated and does not require production credentials", () => {
     const source = readFileSync(
       resolve("lib/communications/resend-adapter.ts"),
       "utf8"
     );
-    assert.doesNotMatch(source, /api\.resend\.com/);
-    assert.doesNotMatch(source, /fetch\(/);
-    assert.doesNotMatch(source, /RESEND_API_KEY/);
+    const gate = readFileSync(
+      resolve("lib/communications/sending-gate.ts"),
+      "utf8"
+    );
+    assert.match(gate, /COMMUNICATIONS_SENDING_ENABLED = false/);
+    assert.match(source, /isCommunicationsSendingEnabled/);
     assert.match(source, /CommunicationsProviderDisabledError/);
+    assert.doesNotMatch(source, /NEXT_PUBLIC_.*RESEND/);
   });
 }
 

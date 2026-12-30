@@ -2,9 +2,17 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   CommunicationsProviderDisabledError,
+  CommunicationsProviderNotConfiguredError,
+  CommunicationsProviderTimeoutError,
+  CommunicationsProviderUnknownOutcomeError,
   normalizeCommunicationsProviderError,
 } from "@/lib/communications/errors";
 import type { CommunicationsProvider } from "@/lib/communications/provider";
+import { isCommunicationsSendingEnabled } from "@/lib/communications/sending-gate";
+import {
+  isValidEmail,
+  resolveSenderIdentity,
+} from "@/lib/communications/sender-identity";
 import type {
   CommunicationStatus,
   NormalizedDeliveryEvent,
@@ -14,13 +22,23 @@ import type {
   WebhookVerificationResult,
 } from "@/lib/communications/types";
 
-const EVENT_MAP: Record<string, CommunicationStatus | "ignored"> = {
+const EVENT_MAP: Record<string, CommunicationStatus | "delayed" | "ignored"> = {
   "email.sent": "sent",
   "email.delivered": "delivered",
   "email.bounced": "bounced",
   "email.complained": "complained",
   "email.failed": "failed",
-  "email.delivery_delayed": "ignored",
+  "email.delivery_delayed": "delayed",
+};
+
+const RESEND_API = "https://api.resend.com";
+
+export type ResendAdapterOptions = {
+  sendingEnabled?: boolean;
+  apiKey?: string | null;
+  verifiedDomain?: string | null;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 };
 
 function header(
@@ -122,21 +140,196 @@ export function normalizeResendDeliveryEvent(
   };
 }
 
-async function refuseSend(
-  _message: OutboundEmailMessage
-): Promise<ProviderSendResult> {
-  throw new CommunicationsProviderDisabledError();
+function assertSafeMessage(
+  message: OutboundEmailMessage,
+  verifiedDomain: string | null | undefined
+) {
+  const identity = resolveSenderIdentity({
+    displayName: message.fromDisplayName,
+    fromAddress: message.fromAddress,
+    verifiedDomain,
+    replyMode: message.replyTo ? "reply_enabled" : "no_reply",
+    replyToEmail: message.replyTo,
+    replyToConfirmed: Boolean(message.replyTo),
+  });
+  if (!identity.ok) {
+    throw new Error(`invalid sender ${"code" in identity ? identity.code : "invalid"}`);
+  }
+  if (!isValidEmail(message.to) || /[\r\n]/.test(message.subject)) {
+    throw new Error("invalid recipient or subject");
+  }
+  if (!message.idempotencyKey.trim()) {
+    throw new Error("invalid missing idempotency key");
+  }
 }
 
-export function createResendCommunicationsAdapter(): CommunicationsProvider {
+async function postResend(
+  path: string,
+  body: unknown,
+  options: Required<Pick<ResendAdapterOptions, "apiKey" | "fetchImpl" | "timeoutMs">> & {
+    idempotencyKey: string;
+  }
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  try {
+    const response = await options.fetchImpl(`${RESEND_API}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${options.apiKey}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": options.idempotencyKey,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    if (response.status === 429) {
+      throw new Error("rate limited");
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("unauthorized");
+    }
+    if (response.status >= 500) {
+      throw new Error("unavailable");
+    }
+    if (!response.ok) {
+      throw new Error("invalid provider request");
+    }
+    return parsed;
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new CommunicationsProviderTimeoutError();
+    }
+    if (
+      error instanceof Error &&
+      (error.message.includes("rate") ||
+        error.message.includes("unauthorized") ||
+        error.message.includes("unavailable") ||
+        error.message.includes("invalid"))
+    ) {
+      throw error;
+    }
+    throw new CommunicationsProviderUnknownOutcomeError();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function toPayload(message: OutboundEmailMessage) {
+  return {
+    from: `${message.fromDisplayName} <${message.fromAddress}>`,
+    to: [message.to],
+    subject: message.subject,
+    html: message.html,
+    text: message.text ?? "",
+    reply_to: message.replyTo || undefined,
+    attachments: message.attachments?.map((attachment) => ({
+      filename: attachment.filename,
+      content: attachment.contentBase64,
+      content_type: attachment.contentType,
+    })),
+  };
+}
+
+function readProviderId(payload: unknown): string {
+  if (payload && typeof payload === "object") {
+    const id = (payload as Record<string, unknown>).id;
+    if (typeof id === "string" && id.trim()) {
+      return id;
+    }
+  }
+  throw new CommunicationsProviderUnknownOutcomeError();
+}
+
+export function createResendCommunicationsAdapter(
+  options: ResendAdapterOptions = {}
+): CommunicationsProvider {
+  const sendingEnabled =
+    options.sendingEnabled === true && typeof options.fetchImpl === "function"
+      ? true
+      : isCommunicationsSendingEnabled(options.sendingEnabled);
+  const apiKey = options.apiKey ?? process.env.RESEND_API_KEY ?? null;
+  const verifiedDomain = options.verifiedDomain ?? null;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15000;
+
+  async function refuseOrSend(
+    messages: OutboundEmailMessage[],
+    batch: boolean
+  ): Promise<ProviderSendResult[]> {
+    if (!sendingEnabled) {
+      throw new CommunicationsProviderDisabledError();
+    }
+    if (!apiKey) {
+      throw new CommunicationsProviderNotConfiguredError();
+    }
+    for (const message of messages) {
+      assertSafeMessage(message, verifiedDomain);
+    }
+    if (messages.length === 0) {
+      return [];
+    }
+
+    if (!batch || messages.length === 1) {
+      const results: ProviderSendResult[] = [];
+      for (const message of messages) {
+        const payload = await postResend("/emails", toPayload(message), {
+          apiKey,
+          fetchImpl,
+          timeoutMs,
+          idempotencyKey: message.idempotencyKey,
+        });
+        results.push({
+          provider: "resend",
+          providerMessageId: readProviderId(payload),
+          accepted: true,
+        });
+      }
+      return results;
+    }
+
+    const payload = await postResend(
+      "/emails/batch",
+      messages.map(toPayload),
+      {
+        apiKey,
+        fetchImpl,
+        timeoutMs,
+        idempotencyKey: messages.map((message) => message.idempotencyKey).join(":"),
+      }
+    );
+    const rows = Array.isArray(payload)
+      ? payload
+      : payload &&
+          typeof payload === "object" &&
+          Array.isArray((payload as { data?: unknown }).data)
+        ? ((payload as { data: unknown[] }).data)
+        : null;
+    if (!rows || rows.length !== messages.length) {
+      throw new CommunicationsProviderUnknownOutcomeError();
+    }
+    return rows.map((row) => ({
+      provider: "resend" as const,
+      providerMessageId: readProviderId(row),
+      accepted: true as const,
+    }));
+  }
+
   return {
     name: "resend",
-    sendSingle: refuseSend,
-    async sendBatch(messages) {
-      if (messages.length === 0) {
-        return [];
-      }
-      throw new CommunicationsProviderDisabledError();
+    async sendSingle(message) {
+      const [result] = await refuseOrSend([message], false);
+      return result;
+    },
+    sendBatch(messages) {
+      return refuseOrSend(messages, true);
     },
     normalizeError: normalizeCommunicationsProviderError,
     normalizeDeliveryEvent: normalizeResendDeliveryEvent,
@@ -144,6 +337,8 @@ export function createResendCommunicationsAdapter(): CommunicationsProvider {
   };
 }
 
-export function getCommunicationsProvider(): CommunicationsProvider {
-  return createResendCommunicationsAdapter();
+export function getCommunicationsProvider(
+  options: ResendAdapterOptions = {}
+): CommunicationsProvider {
+  return createResendCommunicationsAdapter(options);
 }

@@ -5,6 +5,7 @@ import {
   listCommunicationDrafts,
   listCommunicationTemplates,
 } from "@/app/dashboard/communications/_lib/actions";
+import { listSentCampaigns } from "@/app/dashboard/communications/_lib/delivery-actions";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { resolveEmailingTab } from "@/app/dashboard/communications/_lib/emailing-navigation";
 
@@ -17,9 +18,10 @@ type PageProps = {
 
 export default async function EmailingPage({ searchParams }: PageProps) {
   await requireCommunicationsManager();
-  const [templates, drafts] = await Promise.all([
+  const [templates, drafts, sent] = await Promise.all([
     listCommunicationTemplates(),
     listCommunicationDrafts(),
+    listSentCampaigns(),
   ]);
 
   return (
@@ -35,6 +37,8 @@ export default async function EmailingPage({ searchParams }: PageProps) {
               ? "load_failed"
               : null
         }
+        sentCampaigns={sent.campaigns}
+        sentError={!sent.ok ? sent.code : null}
       />
     </Suspense>
   );
