@@ -30,6 +30,8 @@ import {
 import {
   COMMUNICATIONS_SENDING_ENABLED,
   E4D_CONTROLLED_ACTIVATION_ENABLED,
+  isCommunicationsSendingEnabled,
+  isE4DControlledActivationEnabled,
 } from "./sending-gate";
 import { processResendWebhook } from "./webhook";
 
@@ -356,17 +358,19 @@ async function main() {
     );
   });
 
-  await pass("closed application gate does not claim or send", async () => {
+  await pass("closed database gate does not claim or send through the E4D flag", async () => {
     const { provider, calls } = mockProvider(async () => "re_should_not_send");
     const { store, state } = memoryStore(authorisedJob());
     const result = await processE4DControlledTest({
       provider,
       store,
       workerId: "e4d-controlled-test",
-      sendingEnabled: true,
+      sendingEnabled: false,
     });
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
-    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, false);
+    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, true);
+    assert.equal(isCommunicationsSendingEnabled(true), false);
+    assert.equal(isE4DControlledActivationEnabled(false), false);
     assert.equal(result.ok, true);
     if (result.ok) assert.equal(result.code, "sending_disabled");
     assert.equal(calls.length, 0);
@@ -380,7 +384,7 @@ async function main() {
       verifiedDomain: "mail.a-basa.com",
     });
     const e4d = getE4DCommunicationsProvider({
-      sendingEnabled: true,
+      sendingEnabled: false,
       apiKey: "test-key",
       verifiedDomain: "mail.a-basa.com",
     });
@@ -602,14 +606,17 @@ async function main() {
     const compose = source("app/dashboard/communications/_components/ComposeWorkspace.tsx");
     const batch = source("app/api/communications/process-queue/route.ts");
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
-    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, false);
+    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, true);
+    assert.equal(isCommunicationsSendingEnabled(true), false);
+    assert.equal(isE4DControlledActivationEnabled(false), false);
+    assert.equal(isE4DControlledActivationEnabled(true), true);
     assert.match(
       source("lib/communications/sending-gate.ts"),
       /export const COMMUNICATIONS_SENDING_ENABLED = false/
     );
     assert.match(
       source("lib/communications/sending-gate.ts"),
-      /export const E4D_CONTROLLED_ACTIVATION_ENABLED = false/
+      /export const E4D_CONTROLLED_ACTIVATION_ENABLED = true/
     );
     assert.match(route, /COMMUNICATIONS_WORKER_SECRET/);
     assert.match(route, /if \(!secret\) return false/);
