@@ -419,6 +419,10 @@ pass("E3 UI and actions stay manager gated, club scoped, and non-sending", () =>
   assert.match(actions, /\.order\("id", \{ ascending: true \}\)/);
   assert.match(actions, /replyToConfirmed/);
   assert.match(compose, /draft\?\.id !== result\.draftId/);
+  assert.match(
+    compose,
+    /if \(!result\.ok \|\| !\("draftId" in result\) \|\| !result\.draftId\) \{[\s\S]*setDraftId\(result\.draftId\);[\s\S]*return null;/
+  );
   assert.doesNotMatch(actions, /getCommunicationDraft/);
   assert.match(migration, /m\.club_id = v_club/);
   assert.match(picker, /searchCommunicationRecipients/);

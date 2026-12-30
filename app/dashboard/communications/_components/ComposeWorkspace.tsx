@@ -129,17 +129,18 @@ export function ComposeWorkspace({
         brandingEnabled,
         selection,
       });
-      if ("draftId" in result && result.draftId) {
-        setDraftId(result.draftId);
-        if (draft?.id !== result.draftId) {
-          router.replace(`/dashboard/communications/emailing/compose/${result.draftId}`);
-        }
-      }
       if (!result.ok || !("draftId" in result) || !result.draftId) {
+        if ("draftId" in result && result.draftId) {
+          setDraftId(result.draftId);
+        }
         setErrorCode(!result.ok && "code" in result ? result.code : "save_failed");
         return null;
       }
+      setDraftId(result.draftId);
       setNotice(copy.saved);
+      if (draft?.id !== result.draftId) {
+        router.replace(`/dashboard/communications/emailing/compose/${result.draftId}`);
+      }
       return result.draftId;
     } catch {
       setErrorCode("save_failed");
