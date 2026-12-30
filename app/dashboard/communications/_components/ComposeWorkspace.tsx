@@ -106,6 +106,7 @@ export function ComposeWorkspace({
   const [replyReady, setReplyReady] = useState(false);
   const inspectSeq = useRef(0);
   const reviewSeq = useRef(0);
+  const reviewOwner = useRef(0);
   const previewInputs = useRef<RecipientPreviewInputs | null>(null);
   const latestInputs = useRef<RecipientPreviewInputs>({
     category,
@@ -140,6 +141,10 @@ export function ComposeWorkspace({
     setPreview(null);
     setInspected(null);
     setPersonalization(null);
+    if (reviewOwner.current !== 0) {
+      reviewOwner.current = 0;
+      setBusy(false);
+    }
   }, [category, replyMode, selection]);
 
   const selectedTemplate = useMemo(
@@ -187,6 +192,7 @@ export function ComposeWorkspace({
     const requested = { category, replyMode, selection };
     const seq = reviewSeq.current + 1;
     reviewSeq.current = seq;
+    reviewOwner.current = seq;
     inspectSeq.current += 1;
     setInspected(null);
     setPersonalization(null);
@@ -208,10 +214,8 @@ export function ComposeWorkspace({
       if (seq !== reviewSeq.current) return;
       setErrorCode("load_failed");
     } finally {
-      if (
-        seq === reviewSeq.current ||
-        !recipientPreviewInputsMatch(requested, latestInputs.current)
-      ) {
+      if (reviewOwner.current === seq) {
+        reviewOwner.current = 0;
         setBusy(false);
       }
     }
