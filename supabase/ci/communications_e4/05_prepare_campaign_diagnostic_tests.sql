@@ -73,13 +73,15 @@ begin
     check (email_normalized is distinct from 'vesna-diag@example.test');
 
   perform private.e4_prepare_diag_as(admin_a);
-  begin
-    result := public.prepare_communication_campaign(v_draft_id);
-    raise exception 'prepare must fail while the diagnostic constraint is present, got %', result;
-  exception
-    when check_violation then
-      null;
-  end;
+  result := public.prepare_communication_campaign(v_draft_id);
+  if result->>'ok' is distinct from 'false'
+     or result->>'code' is distinct from 'save_failed'
+     or result->'diagnostic'->>'sqlstate' is distinct from '23514' then
+    raise exception 'prepare must return a sanitized check diagnostic, got %', result;
+  end if;
+  if result::text like '%vesna-diag@example.test%' then
+    raise exception 'prepare diagnostic leaked a recipient email';
+  end if;
   execute 'reset role';
 
   if exists (
@@ -95,6 +97,120 @@ begin
 
   alter table public.communication_recipients
     drop constraint communication_recipients_diag_fail;
+
+  create or replace function private.communication_classify_email(
+    p_club uuid,
+    p_category text,
+    p_email text
+  )
+  returns text
+  language plpgsql
+  stable
+  set search_path = ''
+  as $classify$
+  declare
+    v_forced integer;
+  begin
+    v_forced := (
+      select value
+      from (values (1), (2)) as forced(value)
+    );
+    return null;
+  end;
+  $classify$;
+
+  perform private.e4_prepare_diag_as(admin_a);
+  result := public.prepare_communication_campaign(v_draft_id);
+  if result->>'ok' is distinct from 'false'
+     or result->'diagnostic'->>'sqlstate' is distinct from '21000' then
+    raise exception 'prepare must return SQLSTATE 21000 diagnostic, got %', result;
+  end if;
+  if result::text like '%vesna-diag@example.test%'
+     or result::text like '%more than one row%' then
+    raise exception 'prepare 21000 diagnostic leaked raw exception text';
+  end if;
+  if not exists (
+    select 1
+    from jsonb_array_elements(coalesce(result->'diagnostic'->'frames', '[]'::jsonb)) as frame
+    where frame->>'function' in (
+      'private.communication_classify_email',
+      'public.prepare_communication_campaign'
+    )
+  ) then
+    raise exception 'prepare 21000 diagnostic missed the failing function, got %', result;
+  end if;
+  execute 'reset role';
+
+  if exists (
+    select 1 from public.communication_campaigns as c where c.draft_id = v_draft_id
+  ) then
+    raise exception '21000 prepare left a campaign';
+  end if;
+
+  create or replace function private.communication_classify_email(
+    p_club uuid,
+    p_category text,
+    p_email text
+  )
+  returns text
+  language plpgsql
+  stable
+  set search_path = ''
+  as $classify$
+  declare
+    v_email text := private.normalize_communication_email(p_email);
+    v_pref public.communication_preferences%rowtype;
+  begin
+    if v_email is null then
+      return 'missing_email';
+    end if;
+
+    if not private.is_valid_communication_email(p_email) then
+      return 'invalid_email';
+    end if;
+
+    if exists (
+      select 1
+      from public.communication_suppressions as s
+      where s.club_id = p_club
+        and s.email_normalized = v_email
+        and s.reason = 'unsubscribe'
+        and (s.category is null or s.category = p_category)
+    ) then
+      return 'unsubscribed';
+    end if;
+
+    if exists (
+      select 1
+      from public.communication_suppressions as s
+      where s.club_id = p_club
+        and s.email_normalized = v_email
+        and (s.category is null or s.category = p_category)
+    ) then
+      return 'suppressed';
+    end if;
+
+    select *
+      into v_pref
+    from public.communication_preferences as p
+    where p.club_id = p_club
+      and p.email_normalized = v_email;
+
+    if p_category = 'marketing' then
+      if v_pref.id is null or v_pref.marketing_allowed is not true then
+        return 'preference';
+      end if;
+    elsif p_category = 'financial' then
+      if v_pref.id is not null and v_pref.financial_allowed is not true then
+        return 'preference';
+      end if;
+    elsif v_pref.id is not null and v_pref.operational_allowed is not true then
+      return 'preference';
+    end if;
+
+    return null;
+  end;
+  $classify$;
 
   perform private.e4_prepare_diag_as(admin_a);
   result := public.prepare_communication_campaign(v_draft_id);

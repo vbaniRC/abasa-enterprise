@@ -27,6 +27,7 @@ import {
   type CommunicationCategory,
 } from "@/app/dashboard/communications/_lib/validation";
 import {
+  buildPrepareExceptionDiagnostic,
   buildPrepareResultDiagnostic,
   buildPrepareRpcDiagnostic,
   buildPrepareThrowDiagnostic,
@@ -845,6 +846,18 @@ export async function prepareCommunicationCampaignAction(draftId: string) {
     }
     const result = (data ?? {}) as Record<string, unknown>;
     if (result.ok !== true) {
+      if (result.diagnostic && typeof result.diagnostic === "object") {
+        logPrepareDiagnostic(
+          serializePrepareDiagnostic(
+            buildPrepareExceptionDiagnostic({
+              correlationId,
+              draftId,
+              diagnostic: result.diagnostic,
+            })
+          )
+        );
+        return { ok: false as const, code: "save_failed" };
+      }
       const code = String(result.code ?? "save_failed");
       logPrepareDiagnostic(
         serializePrepareDiagnostic(

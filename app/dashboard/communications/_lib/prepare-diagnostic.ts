@@ -31,6 +31,62 @@ const FUNCTION_OPERATIONS = new Set([
   "prepare_communication_campaign",
 ]);
 
+const EXCEPTION_FUNCTIONS = new Set([
+  "public.prepare_communication_campaign",
+  "private.require_communication_manager",
+  "private.can_manage_club",
+  "private.current_profile_club_id",
+  "private.current_profile_role",
+  "private.current_profile_is_owner",
+  "private.communication_selection_is_safe",
+  "private.communication_selection_ids_bigint",
+  "private.communication_selection_ids_uuid",
+  "private.communication_classify_email",
+  "private.normalize_communication_email",
+  "private.is_valid_communication_email",
+  "private.communication_campaign_is_locked",
+  "private.communication_assert_same_club",
+  "private.enforce_communication_campaign_club",
+  "private.enforce_communication_recipient_club",
+  "private.enforce_communication_recipient_mutable",
+  "private.sanitize_prepare_exception_frames",
+]);
+
+const EXCEPTION_AT = new Set([
+  "SQL statement",
+  "assignment",
+  "RETURN",
+  "PERFORM",
+  "RAISE",
+  "FOR over SELECT rows",
+  "OPEN",
+  "FETCH",
+  "MOVE",
+  "CLOSE",
+  "EXECUTE",
+  "GET DIAGNOSTICS",
+  "statement",
+]);
+
+const EXCEPTION_TABLES = new Set([
+  "communication_drafts",
+  "communication_campaigns",
+  "communication_recipients",
+  "communication_messages",
+  "communication_preferences",
+  "communication_suppressions",
+  "members",
+  "parents",
+  "coaches",
+  "groups",
+  "programs",
+  "members_groups",
+  "members_parents",
+  "profiles",
+]);
+
+const CONSTRAINT_NAME = /^[a-z0-9_]+$/;
+
 const RESULT_CODES = new Set([
   "not_found",
   "invalid_subject",
@@ -44,6 +100,12 @@ const RESULT_CODES = new Set([
   "schema_e3",
 ]);
 
+export type PrepareExceptionFrame = {
+  function: string;
+  line: number;
+  at: string;
+};
+
 export type PrepareDiagnostic = {
   event: "communications_prepare_failed" | "communications_prepare_rejected";
   correlationId: string;
@@ -52,6 +114,9 @@ export type PrepareDiagnostic = {
   sqlstate: string | null;
   operation: string;
   resultCode: string | null;
+  frames?: PrepareExceptionFrame[];
+  tableName?: string | null;
+  constraintName?: string | null;
 };
 
 export function safeSqlState(value: unknown): string | null {
@@ -107,6 +172,57 @@ export function buildPrepareRpcDiagnostic(input: {
     sqlstate: safeSqlState(input.sqlstate),
     operation: classifyPrepareFailure(input.message),
     resultCode: null,
+  };
+}
+
+export function safeExceptionFrames(value: unknown): PrepareExceptionFrame[] {
+  if (!Array.isArray(value)) return [];
+  const frames: PrepareExceptionFrame[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const frame = item as Record<string, unknown>;
+    const fn = typeof frame.function === "string" ? frame.function : "";
+    const line = typeof frame.line === "number" ? frame.line : Number.NaN;
+    const at = typeof frame.at === "string" ? frame.at : "";
+    if (!EXCEPTION_FUNCTIONS.has(fn)) continue;
+    if (!Number.isInteger(line) || line < 1 || line > 10000) continue;
+    frames.push({
+      function: fn,
+      line,
+      at: EXCEPTION_AT.has(at) ? at : "statement",
+    });
+  }
+  return frames;
+}
+
+export function safeExceptionTable(value: unknown): string | null {
+  return typeof value === "string" && EXCEPTION_TABLES.has(value) ? value : null;
+}
+
+export function safeConstraintName(value: unknown): string | null {
+  return typeof value === "string" && CONSTRAINT_NAME.test(value) ? value : null;
+}
+
+export function buildPrepareExceptionDiagnostic(input: {
+  correlationId: string;
+  draftId: string;
+  diagnostic: unknown;
+}): PrepareDiagnostic {
+  const diagnostic =
+    input.diagnostic && typeof input.diagnostic === "object"
+      ? (input.diagnostic as Record<string, unknown>)
+      : {};
+  return {
+    event: "communications_prepare_failed",
+    correlationId: input.correlationId,
+    rpc: "prepare_communication_campaign",
+    draftId: safeDraftId(input.draftId),
+    sqlstate: safeSqlState(diagnostic.sqlstate),
+    operation: "rpc_exception",
+    resultCode: "save_failed",
+    frames: safeExceptionFrames(diagnostic.frames),
+    tableName: safeExceptionTable(diagnostic.table_name),
+    constraintName: safeConstraintName(diagnostic.constraint_name),
   };
 }
 
