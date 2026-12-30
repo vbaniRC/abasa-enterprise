@@ -22,7 +22,7 @@ const EN = {
   tabTemplates: "Templates",
   composeTitle: "Compose",
   composeBody:
-    "Recipient selection and sending belong to a later phase. Use Templates or Drafts to prepare content.",
+    "Compose a club email, choose recipients, and save a draft. No emails will be sent in this phase.",
   sentTitle: "Sent",
   sentBody:
     "Sent message history will appear here after delivery is introduced. No messages have been sent from Communications.",
@@ -116,6 +116,60 @@ const EN = {
   alignRight: "Align right",
   fromTemplate: "From template",
   noClub: "Connect a club before using Communications.",
+  startCompose: "Start composing",
+  startBlank: "Start blank",
+  startFromTemplate: "Start from template",
+  openCompose: "Open in Compose",
+  replyMode: "Reply mode",
+  replyEnabled: "Reply-enabled",
+  noReply: "No-reply",
+  replyReadyHelp:
+    "Reply-enabled sending will require a confirmed club Reply-To address. Sending stays disabled in this phase.",
+  replyNotReady:
+    "Reply-enabled mode is selected, but this club does not yet have a confirmed Reply-To address.",
+  templateSelect: "Template",
+  templateNone: "Blank composition",
+  applyTemplate: "Copy template into this draft",
+  recipients: "Recipients",
+  searchMembers: "Search members",
+  searchParents: "Search parents and guardians",
+  searchCoaches: "Search coaches",
+  searchGroups: "Filter groups",
+  searchPrograms: "Filter programs",
+  includeGuardians: "Include guardians linked to selected members",
+  selectedCount: "Selected",
+  remove: "Remove",
+  resolveRecipients: "Review recipients",
+  recipientPreview: "Recipient preview",
+  noSendPhase: "No emails will be sent in this phase.",
+  totalSelected: "Total selected entities",
+  uniqueEligible: "Unique eligible email addresses",
+  excludedRecipients: "Excluded recipients",
+  sharedAddresses: "Shared-address deduplication",
+  relatedMembers: "Related members",
+  inspectRecipient: "Inspect",
+  classificationEligible: "Eligible",
+  classificationMissing: "Missing email",
+  classificationInvalid: "Invalid email",
+  classificationDuplicate: "Duplicate",
+  classificationSuppressed: "Suppressed",
+  classificationUnsubscribed: "Unsubscribed",
+  classificationPreference: "Preference or consent",
+  personalizationPreview: "Personalization preview",
+  neutralFallback:
+    "This address is linked to more than one member, so member names use a neutral fallback.",
+  saveDraft: "Save draft",
+  prepareCampaign: "Prepare campaign",
+  campaignPrepared: "Campaign prepared in draft state. Nothing was queued or sent.",
+  errorInvalidSelection: "Recipient selection must use club records, not typed email addresses.",
+  errorCrossClub: "One or more selected recipients are not available in the current club.",
+  errorSchemaE3:
+    "Compose and recipient selection need the Communications E3 database update. It has not been applied.",
+  members: "Members",
+  parents: "Parents and guardians",
+  coaches: "Coaches",
+  groups: "Groups",
+  programs: "Programs",
 };
 
 const HR: typeof EN = {
@@ -134,7 +188,7 @@ const HR: typeof EN = {
   tabTemplates: "Predlošci",
   composeTitle: "Sastavi",
   composeBody:
-    "Odabir primatelja i slanje pripadaju kasnijoj fazi. Za pripremu sadržaja koristite Predloške ili Skice.",
+    "Sastavite e-poštu kluba, odaberite primatelje i spremite skicu. U ovoj fazi e-poruke se ne šalju.",
   sentTitle: "Poslano",
   sentBody:
     "Povijest poslanih poruka pojavit će se nakon uvođenja isporuke. Iz Komunikacija nije poslana nijedna poruka.",
@@ -228,6 +282,60 @@ const HR: typeof EN = {
   alignRight: "Poravnaj desno",
   fromTemplate: "Iz predloška",
   noClub: "Povežite klub prije korištenja Komunikacija.",
+  startCompose: "Započni sastavljanje",
+  startBlank: "Prazna poruka",
+  startFromTemplate: "Kreni od predloška",
+  openCompose: "Otvori u Sastavi",
+  replyMode: "Način odgovora",
+  replyEnabled: "Odgovor omogućen",
+  noReply: "Bez odgovora",
+  replyReadyHelp:
+    "Slanje s omogućenim odgovorom zahtijevat će potvrđenu Reply-To adresu kluba. Slanje ostaje isključeno u ovoj fazi.",
+  replyNotReady:
+    "Odabran je način s odgovorom, ali klub još nema potvrđenu Reply-To adresu.",
+  templateSelect: "Predložak",
+  templateNone: "Prazna poruka",
+  applyTemplate: "Kopiraj predložak u ovu skicu",
+  recipients: "Primatelji",
+  searchMembers: "Pretraži članove",
+  searchParents: "Pretraži roditelje i skrbnike",
+  searchCoaches: "Pretraži trenere",
+  searchGroups: "Filtriraj grupe",
+  searchPrograms: "Filtriraj programe",
+  includeGuardians: "Uključi skrbnike povezane s odabranim članovima",
+  selectedCount: "Odabrano",
+  remove: "Ukloni",
+  resolveRecipients: "Pregledaj primatelje",
+  recipientPreview: "Pregled primatelja",
+  noSendPhase: "U ovoj fazi e-poruke se ne šalju.",
+  totalSelected: "Ukupno odabranih zapisa",
+  uniqueEligible: "Jedinstvene podobne adrese e-pošte",
+  excludedRecipients: "Isključeni primatelji",
+  sharedAddresses: "Uklanjanje dijeljenih adresa",
+  relatedMembers: "Povezani članovi",
+  inspectRecipient: "Pregledaj",
+  classificationEligible: "Podobno",
+  classificationMissing: "Nedostaje e-pošta",
+  classificationInvalid: "Neispravna e-pošta",
+  classificationDuplicate: "Duplikat",
+  classificationSuppressed: "Potisnuto",
+  classificationUnsubscribed: "Odjavljeno",
+  classificationPreference: "Postavka ili privola",
+  personalizationPreview: "Pregled personalizacije",
+  neutralFallback:
+    "Ova je adresa povezana s više članova, pa se za imena članova koristi neutralna zamjena.",
+  saveDraft: "Spremi skicu",
+  prepareCampaign: "Pripremi kampanju",
+  campaignPrepared: "Kampanja je pripremljena u stanju skice. Ništa nije stavljeno u red niti poslano.",
+  errorInvalidSelection: "Odabir primatelja mora koristiti zapise kluba, a ne upisane adrese e-pošte.",
+  errorCrossClub: "Jedan ili više odabranih primatelja nisu dostupni u trenutačnom klubu.",
+  errorSchemaE3:
+    "Sastavljanje i odabir primatelja zahtijevaju ažuriranje baze za Komunikacije E3. Ono još nije primijenjeno.",
+  members: "Članovi",
+  parents: "Roditelji i skrbnici",
+  coaches: "Treneri",
+  groups: "Grupe",
+  programs: "Programi",
 };
 
 export type CommunicationsCopy = typeof EN;
@@ -262,6 +370,12 @@ export function communicationsErrorMessage(
       return copy.errorPlaceholder;
     case "schema":
       return copy.errorSchema;
+    case "schema_e3":
+      return copy.errorSchemaE3;
+    case "invalid_selection":
+      return copy.errorInvalidSelection;
+    case "cross_club":
+      return copy.errorCrossClub;
     case "branding_kept":
       return copy.warningBrandingKept;
     default:

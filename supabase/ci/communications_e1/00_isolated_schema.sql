@@ -55,7 +55,8 @@ create table if not exists public.members (
   club_id uuid not null references public.club(id),
   first_name text not null,
   last_name text not null,
-  email text
+  email text,
+  active boolean not null default true
 );
 
 create table if not exists public.parents (
@@ -71,7 +72,8 @@ create table if not exists public.coaches (
   club_id uuid not null references public.club(id),
   first_name text not null,
   last_name text not null,
-  email text not null
+  email text not null,
+  active boolean not null default true
 );
 
 create table if not exists public.programs (
@@ -85,6 +87,19 @@ create table if not exists public.groups (
   club_id uuid not null references public.club(id),
   program_id uuid not null references public.programs(id),
   name text not null
+);
+
+create table if not exists public.members_groups (
+  member_id bigint not null references public.members(id),
+  group_id uuid not null references public.groups(id),
+  primary key (member_id, group_id)
+);
+
+create table if not exists public.members_parents (
+  member_id bigint not null references public.members(id),
+  parent_id bigint not null references public.parents(id),
+  relation text,
+  primary key (member_id, parent_id)
 );
 
 create or replace function private.current_profile_club_id()
