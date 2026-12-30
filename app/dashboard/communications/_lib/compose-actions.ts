@@ -367,18 +367,18 @@ async function loadDirectory(
       supabase
         .from("communication_preferences")
         .select(
-          "email_normalized, operational_allowed, financial_allowed, marketing_allowed"
+          "id, email_normalized, operational_allowed, financial_allowed, marketing_allowed"
         )
         .eq("club_id", clubId)
-        .order("email_normalized", { ascending: true })
+        .order("id", { ascending: true })
         .range(from, to)
     ),
     loadPaged((from, to) =>
       supabase
         .from("communication_suppressions")
-        .select("email_normalized, reason, category")
+        .select("id, email_normalized, reason, category")
         .eq("club_id", clubId)
-        .order("email_normalized", { ascending: true })
+        .order("id", { ascending: true })
         .range(from, to)
     ),
   ]);
