@@ -313,6 +313,8 @@ async function main() {
     assert.match(action, /isNextRedirect/);
     assert.match(action, /sendWindowFresh/);
     assert.match(action, /gates_still_open/);
+    assert.match(action, /sendingEnabled \? \{ updated_at/);
+    assert.match(action, /code: "send_not_started"/);
     assert.ok(
       action.indexOf("getDashboardAccess") < action.indexOf("ownerSendInFlight = true")
     );

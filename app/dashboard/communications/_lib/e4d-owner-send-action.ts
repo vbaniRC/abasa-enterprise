@@ -124,7 +124,7 @@ async function setGates(sendingEnabled: boolean, e4dOnlyConfirm: boolean) {
     .update({
       sending_enabled: sendingEnabled,
       e4d_only_confirm: e4dOnlyConfirm,
-      updated_at: new Date().toISOString(),
+      ...(sendingEnabled ? { updated_at: new Date().toISOString() } : {}),
     })
     .eq("id", true)
     .select("sending_enabled, e4d_only_confirm")
@@ -221,7 +221,19 @@ function isNextRedirect(error: unknown) {
 }
 
 export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
-  const access = await getDashboardAccess();
+  let access;
+  try {
+    access = await getDashboardAccess();
+  } catch (error) {
+    if (isNextRedirect(error)) throw error;
+    return {
+      outcome: "blocked",
+      code: "send_not_started",
+      providerAccepted: false,
+      deliveryProven: false,
+      terminal: false,
+    };
+  }
   const isOwner = Boolean(access.profile && isClubOwnerProfile(access.profile));
   if (!isOwner || access.clubId !== E4D_TEST_CLUB_ID) {
     return {
@@ -260,15 +272,11 @@ export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
   } catch (error) {
     if (isNextRedirect(error)) throw error;
     const job = await readJob().catch(() => null);
-    const leaseActive =
-      job?.status === "claimed" &&
-      Boolean(job.leaseExpiresAt) &&
-      Date.parse(job.leaseExpiresAt ?? "") > Date.now();
     const untouched =
       job?.status === "queued" &&
       job.attemptCount === 0 &&
       job.providerOutcomeUnknown !== true;
-    const closed = leaseActive ? false : await closeGates();
+    const closed = await closeGates();
     if (!closed) {
       return {
         outcome: untouched ? "blocked" : "outcome_unknown",
