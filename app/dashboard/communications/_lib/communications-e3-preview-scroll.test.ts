@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
 import {
   consumePreviewScroll,
+  nextPreviewScrollSeq,
   prefersReducedMotion,
   previewScrollBehavior,
   scrollPreviewSectionIntoView,
@@ -97,7 +98,11 @@ pass("4. Review recipients scrolls after successful resolution", () => {
     compose,
     /onClick=\{\(\) => void reviewRecipients\(\{ scrollOnSuccess: true \}\)\}/
   );
-  assert.match(compose, /if \(options\?\.scrollOnSuccess\) \{\s*pendingRecipientScrollSeq\.current = seq;/);
+  assert.match(
+    compose,
+    /shouldApplyPreviewScroll\(scrollSeq, previewScrollSeq\.current\)/
+  );
+  assert.match(compose, /pendingRecipientScrollSeq\.current = scrollSeq;/);
   assert.match(compose, /id="compose-recipient-preview"/);
   assert.match(compose, /title=\{copy\.recipientPreview\}/);
   assert.match(compose, /copy\.totalSelected/);
@@ -169,6 +174,21 @@ pass("7. Only the latest valid preview request triggers scrolling", () => {
   assert.equal(latest.calls.length, 1);
   assert.match(compose, /if \(seq !== reviewSeq\.current\) return;/);
   assert.match(compose, /pendingRecipientScrollSeq\.current = null;/);
+  assert.equal(nextPreviewScrollSeq(1), 2);
+  assert.match(compose, /previewScrollSeq/);
+  assert.match(compose, /pendingEmailPreviewScrollSeq\.current = null;/);
+  assert.match(
+    compose,
+    /shouldApplyPreviewScroll\(scrollSeq, previewScrollSeq\.current\)/
+  );
+  assert.match(compose, /pendingRecipientScrollSeq\.current = null;/);
+  const laterPreview = consumePreviewScroll({
+    pendingSeq: 1,
+    latestSeq: 2,
+    target: fakeTarget(),
+    reduceMotion: false,
+  });
+  assert.equal(laterPreview.scrolled, false);
 });
 
 pass("8. Reduced-motion preference is respected", () => {

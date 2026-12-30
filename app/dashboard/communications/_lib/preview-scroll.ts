@@ -25,6 +25,10 @@ export function shouldApplyPreviewScroll(
   return requestedSeq === latestSeq;
 }
 
+export function nextPreviewScrollSeq(currentSeq: number) {
+  return currentSeq + 1;
+}
+
 export function scrollPreviewSectionIntoView(
   element: PreviewScrollTarget | null | undefined,
   options?: { reduceMotion?: boolean }

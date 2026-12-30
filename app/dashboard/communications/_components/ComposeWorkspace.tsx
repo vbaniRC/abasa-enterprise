@@ -34,7 +34,11 @@ import {
   type RecipientSelection,
   type ResolvedRecipient,
 } from "@/app/dashboard/communications/_lib/recipients";
-import { consumePreviewScroll } from "@/app/dashboard/communications/_lib/preview-scroll";
+import {
+  consumePreviewScroll,
+  nextPreviewScrollSeq,
+  shouldApplyPreviewScroll,
+} from "@/app/dashboard/communications/_lib/preview-scroll";
 import {
   personalizationPreviewIdentity,
   recipientPreviewInputsMatch,
@@ -111,7 +115,7 @@ export function ComposeWorkspace({
   const prepareOwner = useRef(false);
   const emailPreviewRef = useRef<HTMLDivElement | null>(null);
   const recipientPreviewRef = useRef<HTMLDivElement | null>(null);
-  const emailPreviewScrollSeq = useRef(0);
+  const previewScrollSeq = useRef(0);
   const pendingEmailPreviewScrollSeq = useRef<number | null>(null);
   const pendingRecipientScrollSeq = useRef<number | null>(null);
   const previewInputs = useRef<RecipientPreviewInputs | null>(null);
@@ -150,6 +154,7 @@ export function ComposeWorkspace({
     inspectSeq.current += 1;
     previewInputs.current = null;
     pendingRecipientScrollSeq.current = null;
+    pendingEmailPreviewScrollSeq.current = null;
     setPreview(null);
     setInspected(null);
     setPersonalization(null);
@@ -206,6 +211,13 @@ export function ComposeWorkspace({
     reviewSeq.current = seq;
     reviewOwner.current = seq;
     inspectSeq.current += 1;
+    const scrollSeq = options?.scrollOnSuccess
+      ? nextPreviewScrollSeq(previewScrollSeq.current)
+      : null;
+    if (scrollSeq != null) {
+      previewScrollSeq.current = scrollSeq;
+      pendingEmailPreviewScrollSeq.current = null;
+    }
     pendingRecipientScrollSeq.current = null;
     setInspected(null);
     setPersonalization(null);
@@ -224,8 +236,11 @@ export function ComposeWorkspace({
       setPreview(result.preview);
       setInspected(null);
       setPersonalization(null);
-      if (options?.scrollOnSuccess) {
-        pendingRecipientScrollSeq.current = seq;
+      if (
+        scrollSeq != null &&
+        shouldApplyPreviewScroll(scrollSeq, previewScrollSeq.current)
+      ) {
+        pendingRecipientScrollSeq.current = scrollSeq;
       }
     } catch {
       if (seq !== reviewSeq.current) return;
@@ -242,13 +257,10 @@ export function ComposeWorkspace({
   function revealEmailPreview() {
     setShowEmailPreview((current) => {
       const next = !current;
-      if (next) {
-        const seq = emailPreviewScrollSeq.current + 1;
-        emailPreviewScrollSeq.current = seq;
-        pendingEmailPreviewScrollSeq.current = seq;
-      } else {
-        pendingEmailPreviewScrollSeq.current = null;
-      }
+      const seq = nextPreviewScrollSeq(previewScrollSeq.current);
+      previewScrollSeq.current = seq;
+      pendingRecipientScrollSeq.current = null;
+      pendingEmailPreviewScrollSeq.current = next ? seq : null;
       return next;
     });
   }
@@ -335,7 +347,7 @@ export function ComposeWorkspace({
     }
     const result = consumePreviewScroll({
       pendingSeq: pendingEmailPreviewScrollSeq.current,
-      latestSeq: emailPreviewScrollSeq.current,
+      latestSeq: previewScrollSeq.current,
       target: emailPreviewRef.current,
     });
     pendingEmailPreviewScrollSeq.current = result.pendingSeq;
@@ -353,7 +365,7 @@ export function ComposeWorkspace({
     }
     const result = consumePreviewScroll({
       pendingSeq: pendingRecipientScrollSeq.current,
-      latestSeq: reviewSeq.current,
+      latestSeq: previewScrollSeq.current,
       target: recipientPreviewRef.current,
     });
     pendingRecipientScrollSeq.current = result.pendingSeq;
