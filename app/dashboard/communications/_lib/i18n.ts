@@ -216,6 +216,8 @@ const EN = {
   e4dResultBlocked: "Blocked: the E4D test email was not sent.",
   e4dResultUnknown:
     "Outcome unknown: do not retry. Check Sent history before any later action.",
+  e4dResultGatesOpen:
+    "The send window may still be open. Do not retry. Reload this page to close the database gates.",
 };
 
 const HR: typeof EN = {
@@ -428,6 +430,8 @@ const HR: typeof EN = {
   e4dResultBlocked: "Blokirano: E4D testna e-poruka nije poslana.",
   e4dResultUnknown:
     "Ishod nepoznat: nemojte ponovno slati. Provjerite povijest poslanih poruka prije bilo kakve daljnje radnje.",
+  e4dResultGatesOpen:
+    "Prozor slanja možda je još otvoren. Nemojte ponovno slati. Osvježite ovu stranicu da se zatvore vrata baze.",
 };
 
 export type CommunicationsCopy = typeof EN;

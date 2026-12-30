@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ModuleAlert, ModuleCard, ui } from "@/app/dashboard/_components/ModuleShell";
 import { ConfirmDialog } from "@/app/dashboard/communications/_components/ConfirmDialog";
@@ -9,6 +9,7 @@ import type { E4DOwnerSendView } from "@/lib/communications/e4d-owner-send";
 import type { CommunicationsCopy } from "@/app/dashboard/communications/_lib/i18n";
 
 function resultText(result: E4DOwnerSendView, copy: CommunicationsCopy) {
+  if (result.code === "gates_still_open") return copy.e4dResultGatesOpen;
   if (result.outcome === "delivered") return copy.e4dResultDelivered;
   if (result.outcome === "accepted") return copy.e4dResultAccepted;
   if (result.outcome === "outcome_unknown") return copy.e4dResultUnknown;
@@ -16,30 +17,33 @@ function resultText(result: E4DOwnerSendView, copy: CommunicationsCopy) {
 }
 
 export function E4DOwnerSendButton({ copy }: { copy: CommunicationsCopy }) {
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [locked, setLocked] = useState(false);
   const [result, setResult] = useState<E4DOwnerSendView | null>(null);
 
   async function sendOnce() {
-    if (busy || locked) return;
+    if (inFlight.current || locked) return;
+    inFlight.current = true;
     setBusy(true);
     setConfirmOpen(false);
     try {
       const next = await sendE4DTestEmailAction();
+      if (next.code === "in_flight") return;
       setResult(next);
-      if (next.outcome !== "blocked" || next.code === "already_attempted") {
-        setLocked(true);
-      }
+      if (next.terminal) setLocked(true);
     } catch {
       setResult({
         outcome: "outcome_unknown",
         code: "timeout",
         providerAccepted: false,
         deliveryProven: false,
+        terminal: true,
       });
       setLocked(true);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

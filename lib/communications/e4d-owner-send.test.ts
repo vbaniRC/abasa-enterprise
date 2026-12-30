@@ -54,6 +54,7 @@ function queuedMessage(): E4DOwnerMessageState {
     recipientEmail: E4D_TEST_RECIPIENT,
     providerMessageId: null,
     deliveredEvent: false,
+    failedEvent: false,
   };
 }
 
@@ -154,6 +155,15 @@ async function main() {
     assert.equal(accepted?.outcome, "accepted");
     assert.equal(accepted?.deliveryProven, false);
 
+    const bounced = classifyE4DOwnerDelivery({
+      ...queuedMessage(),
+      status: "bounced",
+      providerMessageId: "provider-1",
+      failedEvent: true,
+    });
+    assert.equal(bounced?.outcome, "blocked");
+    assert.equal(bounced?.deliveryProven, false);
+
     const delivered = deps({
       async waitForDelivery() {
         return {
@@ -214,6 +224,32 @@ async function main() {
     assert.equal(timeoutResult.outcome, "outcome_unknown");
     assert.equal(timeout.calls.filter((item) => item === "invokeWorkerOnce").length, 1);
     assert.equal(timeout.calls.includes("closeGates"), true);
+
+    const reconciled = deps({
+      async invokeWorkerOnce() {
+        reconciled.calls.push("invokeWorkerOnce");
+        return { ok: false, code: "wrong_recipient" };
+      },
+      async readJob() {
+        if (reconciled.calls.includes("invokeWorkerOnce")) {
+          return { ...queuedJob(), status: "reconcile", attemptCount: 1, providerOutcomeUnknown: true };
+        }
+        return queuedJob();
+      },
+    });
+    const reconciledResult = await runE4DOwnerSend(reconciled);
+    assert.equal(reconciledResult.outcome, "outcome_unknown");
+    assert.equal(reconciledResult.terminal, true);
+
+    const closeFailed = deps({
+      async closeGates() {
+        closeFailed.calls.push("closeGates");
+        return false;
+      },
+    });
+    const closeFailedResult = await runE4DOwnerSend(closeFailed);
+    assert.equal(closeFailedResult.code, "gates_still_open");
+    assert.equal(closeFailedResult.terminal, true);
   });
 
   await pass("concurrent owner clicks share one in-flight guard and the worker claim", async () => {
@@ -280,7 +316,9 @@ async function main() {
     assert.match(button, /Send E4D Test Email|e4dSendButton/);
     assert.match(button, /sendE4DTestEmailAction\(\)/);
     assert.match(button, /disabled=\{busy \|\| locked\}/);
-    assert.match(button, /if \(busy \|\| locked\) return/);
+    assert.match(button, /inFlight\.current/);
+    assert.match(button, /next\.code === "in_flight"/);
+    assert.match(button, /next\.terminal/);
     assert.doesNotMatch(button, /COMMUNICATIONS_WORKER_SECRET/);
     assert.match(page, /isClubOwnerProfile/);
     assert.match(page, /showE4DOwnerSend/);

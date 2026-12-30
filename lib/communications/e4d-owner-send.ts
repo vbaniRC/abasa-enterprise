@@ -22,6 +22,7 @@ export type E4DOwnerSendView = {
   code: string | null;
   providerAccepted: boolean;
   deliveryProven: boolean;
+  terminal: boolean;
 };
 
 export type E4DOwnerJobState = {
@@ -41,6 +42,7 @@ export type E4DOwnerMessageState = {
   recipientEmail: string | null;
   providerMessageId: string | null;
   deliveredEvent: boolean;
+  failedEvent: boolean;
 };
 
 export type E4DOwnerSendDeps = {
@@ -83,6 +85,19 @@ export function classifyE4DOwnerDelivery(
       code: null,
       providerAccepted: true,
       deliveryProven: true,
+      terminal: true,
+    };
+  }
+  if (
+    message.failedEvent ||
+    ["bounced", "failed", "complained"].includes(message.status)
+  ) {
+    return {
+      outcome: "blocked",
+      code: message.status === "sent" ? "delivery_failed" : message.status,
+      providerAccepted: Boolean(message.providerMessageId),
+      deliveryProven: false,
+      terminal: true,
     };
   }
   if (
@@ -94,17 +109,19 @@ export function classifyE4DOwnerDelivery(
       code: null,
       providerAccepted: true,
       deliveryProven: false,
+      terminal: true,
     };
   }
   return null;
 }
 
-function blocked(code: string): E4DOwnerSendView {
+function blocked(code: string, terminal = false): E4DOwnerSendView {
   return {
     outcome: "blocked",
     code,
     providerAccepted: false,
     deliveryProven: false,
+    terminal,
   };
 }
 
@@ -114,6 +131,20 @@ function unknown(code: string): E4DOwnerSendView {
     code,
     providerAccepted: false,
     deliveryProven: false,
+    terminal: true,
+  };
+}
+
+async function closeOrReport(
+  deps: E4DOwnerSendDeps,
+  result: E4DOwnerSendView
+): Promise<E4DOwnerSendView> {
+  const closed = await deps.closeGates();
+  if (closed) return result;
+  return {
+    ...result,
+    code: "gates_still_open",
+    terminal: true,
   };
 }
 
@@ -134,9 +165,8 @@ export async function runE4DOwnerSend(
   }
 
   const alreadyDelivered = classifyE4DOwnerDelivery(message);
-  if (alreadyDelivered?.outcome === "delivered") {
-    await deps.closeGates();
-    return alreadyDelivered;
+  if (alreadyDelivered) {
+    return closeOrReport(deps, alreadyDelivered);
   }
   if (
     !job ||
@@ -144,59 +174,78 @@ export async function runE4DOwnerSend(
     job.attemptCount !== 0 ||
     job.providerOutcomeUnknown
   ) {
-    await deps.closeGates();
-    if (alreadyDelivered) return alreadyDelivered;
+    if (alreadyDelivered) return closeOrReport(deps, alreadyDelivered);
     if (job?.providerOutcomeUnknown || job?.status === "reconcile") {
-      return unknown("reconcile");
+      return closeOrReport(deps, unknown("reconcile"));
     }
-    return blocked("already_attempted");
+    return closeOrReport(deps, blocked("already_attempted", true));
   }
 
   let workerResult: E4DProcessResult | { ok: false; code: string } | null = null;
   let timedOut = false;
+  let opened = false;
+  let gatesClosed = false;
   try {
-    const opened = await deps.openGates();
-    if (!opened) {
-      return blocked("gate_open_failed");
+    opened = await deps.openGates();
+    if (opened) {
+      try {
+        workerResult = await deps.invokeWorkerOnce();
+      } catch {
+        timedOut = true;
+      }
     }
-    try {
-      workerResult = await deps.invokeWorkerOnce();
-    } catch {
-      timedOut = true;
-    }
+  } catch {
+    timedOut = opened;
   } finally {
-    await deps.closeGates();
+    gatesClosed = await deps.closeGates();
+  }
+
+  const finish = (result: E4DOwnerSendView) =>
+    gatesClosed ? result : { ...result, code: "gates_still_open", terminal: true };
+
+  if (!opened) {
+    return finish(blocked("gate_open_failed"));
   }
 
   if (timedOut || !workerResult) {
-    return unknown("timeout");
+    return finish(unknown("timeout"));
   }
   if (workerResult.ok && workerResult.skipped && workerResult.code === "sending_disabled") {
-    return blocked("sending_disabled");
+    return finish(blocked("sending_disabled"));
   }
+
+  const jobAfter = await deps.readJob();
+  const claimed =
+    !jobAfter ||
+    jobAfter.status !== "queued" ||
+    jobAfter.attemptCount !== 0 ||
+    jobAfter.providerOutcomeUnknown;
+
   if (!workerResult.ok) {
     if (
+      claimed ||
       workerResult.code === "reconcile" ||
       workerResult.code === "e4d_failed" ||
       workerResult.code === "timeout"
     ) {
-      return unknown(workerResult.code);
+      return finish(unknown(workerResult.code));
     }
-    return blocked(workerResult.code);
+    return finish(blocked(workerResult.code));
   }
 
   const latest =
     (deps.waitForDelivery ? await deps.waitForDelivery() : null) ??
     (await deps.readMessage());
   const classified = classifyE4DOwnerDelivery(latest);
-  if (classified) return classified;
+  if (classified) return finish(classified);
   if (workerResult.providerAccepted && workerResult.providerMessageId) {
-    return {
+    return finish({
       outcome: "accepted",
       code: null,
       providerAccepted: true,
       deliveryProven: false,
-    };
+      terminal: true,
+    });
   }
-  return unknown("reconcile");
+  return finish(unknown("reconcile"));
 }

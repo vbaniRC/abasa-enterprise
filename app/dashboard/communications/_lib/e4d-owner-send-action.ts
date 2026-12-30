@@ -52,7 +52,7 @@ async function readJob() {
   const job = await adminClient()
     .from("communication_send_jobs")
     .select(
-      "id, campaign_id, message_id, status, attempt_count, provider_outcome_unknown"
+      "id, campaign_id, message_id, status, attempt_count, provider_outcome_unknown, lease_expires_at"
     )
     .eq("id", E4D_TEST_JOB_ID)
     .eq("campaign_id", E4D_TEST_CAMPAIGN_ID)
@@ -73,6 +73,9 @@ async function readJob() {
     status: String(job.data.status),
     attemptCount: Number(job.data.attempt_count ?? 0),
     providerOutcomeUnknown: job.data.provider_outcome_unknown === true,
+    leaseExpiresAt: job.data.lease_expires_at
+      ? String(job.data.lease_expires_at)
+      : null,
     recipientEmail:
       message.data && !Array.isArray(message.data) && message.data.recipient_email
         ? String(message.data.recipient_email)
@@ -108,6 +111,9 @@ async function readMessage(): Promise<E4DOwnerMessageState | null> {
       : null,
     deliveredEvent: (Array.isArray(events.data) ? events.data : []).some(
       (row) => row.event_type === "delivered"
+    ),
+    failedEvent: (Array.isArray(events.data) ? events.data : []).some((row) =>
+      ["bounced", "failed", "complained"].includes(String(row.event_type ?? ""))
     ),
   };
 }
@@ -160,7 +166,12 @@ async function invokeWorkerOnce() {
 async function waitForDelivery() {
   for (let attempt = 0; attempt < DELIVERY_POLL_ATTEMPTS; attempt += 1) {
     const message = await readMessage();
-    if (message?.status === "delivered" || message?.deliveredEvent) {
+    if (
+      message?.status === "delivered" ||
+      message?.deliveredEvent ||
+      message?.failedEvent ||
+      ["bounced", "failed", "complained"].includes(message?.status ?? "")
+    ) {
       return message;
     }
     await new Promise((resolve) => setTimeout(resolve, DELIVERY_POLL_MS));
@@ -174,7 +185,11 @@ export async function closeFinishedE4DGates() {
   if (access.clubId !== E4D_TEST_CLUB_ID) return;
 
   const job = await readJob();
-  if (!job || job.status === "queued" || job.status === "claimed") return;
+  const leaseActive =
+    job?.status === "claimed" &&
+    Boolean(job.leaseExpiresAt) &&
+    Date.parse(job.leaseExpiresAt ?? "") > Date.now();
+  if (leaseActive || ownerSendInFlight) return;
 
   const controls = await adminClient()
     .from("communication_platform_controls")
@@ -188,20 +203,20 @@ export async function closeFinishedE4DGates() {
 }
 
 export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
-  const access = await getDashboardAccess();
-  const isOwner = Boolean(access.profile && isClubOwnerProfile(access.profile));
-
   if (ownerSendInFlight) {
     return {
       outcome: "blocked",
       code: "in_flight",
       providerAccepted: false,
       deliveryProven: false,
+      terminal: false,
     };
   }
 
   ownerSendInFlight = true;
   try {
+    const access = await getDashboardAccess();
+    const isOwner = Boolean(access.profile && isClubOwnerProfile(access.profile));
     const result = await runE4DOwnerSend({
       isOwner,
       clubId: access.clubId,
@@ -214,6 +229,20 @@ export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
     });
     revalidatePath(EMAILING_PATH);
     return result;
+  } catch {
+    await closeGates();
+    const job = await readJob().catch(() => null);
+    const untouched =
+      job?.status === "queued" &&
+      job.attemptCount === 0 &&
+      job.providerOutcomeUnknown !== true;
+    return {
+      outcome: untouched ? "blocked" : "outcome_unknown",
+      code: untouched ? "send_not_started" : "reconcile",
+      providerAccepted: false,
+      deliveryProven: false,
+      terminal: !untouched,
+    };
   } finally {
     ownerSendInFlight = false;
   }
