@@ -13,6 +13,7 @@ name: Communications E4 isolated tests
       - "supabase/migrations/20261230180000_communications_e4d_controlled_test_v1.sql"
       - "supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql"
       - "supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql"
+      - "supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql"
       - "supabase/ci/communications_e1/**"
       - "supabase/ci/communications_e2/**"
       - "supabase/ci/communications_e3/**"
