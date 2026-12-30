@@ -64,6 +64,7 @@ psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipi
 psql_exec -f supabase/migrations/20261230140000_communications_e4_delivery_v1.sql
 psql_exec -f supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql
 psql_exec -f supabase/migrations/20261230180000_communications_e4d_controlled_test_v1.sql
+psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/01_delivery_tests.sql
 psql_exec -f supabase/ci/communications_e4/02_retry_suppression_tests.sql
@@ -75,8 +76,10 @@ psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipi
 psql_exec -f supabase/migrations/20261230140000_communications_e4_delivery_v1.sql
 psql_exec -f supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql
 psql_exec -f supabase/migrations/20261230180000_communications_e4d_controlled_test_v1.sql
+psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/03_e4d_controlled_test.sql
+psql_exec -f supabase/ci/communications_e4/04_prepare_campaign_privilege_tests.sql
 
 npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts
@@ -87,6 +90,7 @@ npx --yes tsx app/dashboard/communications/_lib/communications-e3.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-template-tab.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-recipient-ux.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-preview-scroll.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-prepare-privilege.test.ts
 npx --yes tsx app/dashboard/_lib/authz.test.ts
 
 echo "E4 isolated communications checks passed."
