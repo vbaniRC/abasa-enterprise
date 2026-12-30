@@ -30,6 +30,11 @@ alter table public.communication_send_jobs
     'queued', 'claimed', 'retry', 'submitted', 'unknown', 'dead', 'cancelled', 'reconcile'
   ));
 
+-- Durable marker: a provider attempt may already have been accepted.
+-- last_error_code is overwritten by later retries, so it cannot carry this fact.
+alter table public.communication_send_jobs
+  add column if not exists provider_outcome_unknown boolean not null default false;
+
 create or replace function private.lock_communication_recipient_email(
   p_club uuid,
   p_email text
@@ -80,15 +85,28 @@ begin
 
   -- Lease expiry never resets attempt_count. Exhausted claimed jobs become
   -- reconcile instead of returning to an unbounded unknown loop.
+  -- A lease that expires after claim is an ambiguous provider outcome, even
+  -- when last_error_code still holds an earlier clean failure such as rate_limited.
   update public.communication_send_jobs as j
     set status = case
           when j.attempt_count >= v_max then 'reconcile'
           when j.provider_attempt_started_at is not null then 'unknown'
           else 'retry'
         end,
+        provider_outcome_unknown = case
+          when j.provider_attempt_started_at is not null then true
+          else j.provider_outcome_unknown
+        end,
         last_error_code = case
-          when j.attempt_count >= v_max then coalesce(j.last_error_code, 'unknown_exhausted')
-          when j.provider_attempt_started_at is not null then coalesce(j.last_error_code, 'unknown_outcome')
+          when j.provider_attempt_started_at is not null
+               and j.last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted')
+            then j.last_error_code
+          when j.attempt_count >= v_max and j.provider_attempt_started_at is not null
+            then 'unknown_exhausted'
+          when j.provider_attempt_started_at is not null
+            then 'unknown_outcome'
+          when j.attempt_count >= v_max
+            then coalesce(j.last_error_code, 'unknown_exhausted')
           else j.last_error_code
         end,
         claimed_at = null,
@@ -149,9 +167,8 @@ begin
         'attempt_count', j.attempt_count,
         'status', j.status,
         'last_error_code', j.last_error_code,
-        'prior_unknown', j.last_error_code in (
-          'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
-        ),
+        'prior_unknown', j.provider_outcome_unknown
+          or j.last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted'),
         'message_status', m.status,
         'provider_message_id', m.provider_message_id,
         'from_display_name', m.from_display_name,
@@ -265,6 +282,7 @@ begin
     update public.communication_send_jobs
       set status = 'submitted',
           last_error_code = null,
+          provider_outcome_unknown = false,
           lease_expires_at = null,
           updated_at = now()
     where id = v_job.id;
@@ -296,12 +314,12 @@ begin
   if v_outcome = 'suppressed' then
     -- A prior unknown outcome may already have been accepted. Do not cancel
     -- or drop the chance to recover the provider id.
-    if v_job.last_error_code in (
-      'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
-    ) then
+    if v_job.provider_outcome_unknown
+       or v_job.last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted') then
       update public.communication_send_jobs
         set status = 'reconcile',
             last_error_code = coalesce(p_error_code, 'suppressed_after_unknown'),
+            provider_outcome_unknown = true,
             lease_expires_at = null,
             updated_at = now()
       where id = v_job.id;
@@ -337,6 +355,7 @@ begin
       update public.communication_send_jobs
         set status = 'reconcile',
             last_error_code = coalesce(p_error_code, 'unknown_exhausted'),
+            provider_outcome_unknown = true,
             lease_expires_at = null,
             updated_at = now()
       where id = v_job.id;
@@ -350,6 +369,7 @@ begin
     update public.communication_send_jobs
       set status = 'unknown',
           last_error_code = coalesce(p_error_code, 'unknown_outcome'),
+          provider_outcome_unknown = true,
           next_attempt_at = now() + interval '15 minutes',
           lease_expires_at = null,
           updated_at = now()
@@ -369,12 +389,12 @@ begin
     return jsonb_build_object('ok', true, 'status', 'retry');
   end if;
 
-  if v_job.last_error_code in (
-    'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
-  ) then
+  if v_job.provider_outcome_unknown
+     or v_job.last_error_code in ('timeout', 'unknown_outcome', 'unknown_exhausted') then
     update public.communication_send_jobs
       set status = 'reconcile',
           last_error_code = coalesce(p_error_code, 'unknown_exhausted'),
+          provider_outcome_unknown = true,
           lease_expires_at = null,
           updated_at = now()
     where id = v_job.id;

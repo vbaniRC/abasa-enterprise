@@ -770,8 +770,8 @@ async function main() {
       },
     });
     assert.equal(sends, 0);
-    assert.deepEqual(suppressed, []);
-    assert.deepEqual(unknowns, ["suppressed"]);
+    assert.deepEqual(suppressed, ["suppressed"]);
+    assert.deepEqual(unknowns, []);
   });
 
   await pass("eligibility lookup failure on an unknown retry stays reconcilable", async () => {
@@ -896,6 +896,10 @@ async function main() {
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /sending_enabled boolean not null default false/);
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /Client-supplied p_email is ignored/);
     assert.match(source("supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql"), /reconcile/);
+    assert.match(
+      source("supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql"),
+      /provider_outcome_unknown/
+    );
     assert.match(source("app/api/communications/process-queue/route.ts"), /revalidate_communication_send_job/);
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);

@@ -97,10 +97,12 @@ export async function processCommunicationQueue(input: {
       }
       if (!eligibility.eligible) {
         const code = eligibility.skipReason || "suppressed";
-        if (job.priorUnknown) {
-          await input.store.markUnknown(job.id, code);
-        } else if (input.store.markSuppressed) {
+        // SQL reconciles when the job already has an unknown provider outcome.
+        // Do not overwrite that durable marker with the skip reason.
+        if (input.store.markSuppressed) {
           await input.store.markSuppressed(job.id, code);
+        } else if (job.priorUnknown) {
+          await input.store.markUnknown(job.id, code);
         } else {
           await input.store.markDead(job.id, code);
         }
