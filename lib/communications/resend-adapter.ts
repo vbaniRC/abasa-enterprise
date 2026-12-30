@@ -8,7 +8,10 @@ import {
   normalizeCommunicationsProviderError,
 } from "@/lib/communications/errors";
 import type { CommunicationsProvider } from "@/lib/communications/provider";
-import { isCommunicationsSendingEnabled } from "@/lib/communications/sending-gate";
+import {
+  isCommunicationsSendingEnabled,
+  isE4DControlledActivationEnabled,
+} from "@/lib/communications/sending-gate";
 import {
   isValidEmail,
   resolveSenderIdentity,
@@ -341,4 +344,15 @@ export function getCommunicationsProvider(
   options: ResendAdapterOptions = {}
 ): CommunicationsProvider {
   return createResendCommunicationsAdapter(options);
+}
+
+export function getE4DCommunicationsProvider(
+  options: ResendAdapterOptions = {}
+): CommunicationsProvider {
+  const enabled = isE4DControlledActivationEnabled(options.sendingEnabled);
+  return createResendCommunicationsAdapter({
+    ...options,
+    sendingEnabled: enabled,
+    fetchImpl: enabled ? (options.fetchImpl ?? fetch) : undefined,
+  });
 }

@@ -6,8 +6,8 @@ import {
   type E4DJobSnapshot,
   type E4DRecipientSelection,
 } from "@/lib/communications/e4d-controlled-test";
-import { getCommunicationsProvider } from "@/lib/communications/resend-adapter";
-import { isCommunicationsSendingEnabled } from "@/lib/communications/sending-gate";
+import { getE4DCommunicationsProvider } from "@/lib/communications/resend-adapter";
+import { isE4DControlledActivationEnabled } from "@/lib/communications/sending-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     .eq("id", true)
     .maybeSingle();
 
-  const sendingEnabled = isCommunicationsSendingEnabled(
+  const sendingEnabled = isE4DControlledActivationEnabled(
     controls.data?.sending_enabled === true
   );
   if (!sendingEnabled) {
@@ -88,8 +88,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const provider = getCommunicationsProvider({
-    sendingEnabled,
+  const provider = getE4DCommunicationsProvider({
+    sendingEnabled: controls.data?.sending_enabled === true,
     verifiedDomain: controls.data?.verified_sending_domain ?? null,
   });
 
