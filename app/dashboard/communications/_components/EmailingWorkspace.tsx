@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ModuleAlert,
@@ -60,6 +60,9 @@ export function EmailingWorkspace({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(loadError);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const templateUseSeq = useRef(0);
+  const pickingTemplateRef = useRef(pickingTemplate);
+  pickingTemplateRef.current = pickingTemplate;
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: "template"; id: string }
     | { kind: "draft"; id: string }
@@ -81,7 +84,9 @@ export function EmailingWorkspace({
 
   useEffect(() => {
     if (!pickingTemplate) {
+      templateUseSeq.current += 1;
       setSelectedTemplateId(null);
+      setBusy(false);
     }
   }, [pickingTemplate]);
 
@@ -140,11 +145,15 @@ export function EmailingWorkspace({
       setError(copy.errorSelectTemplate);
       return;
     }
+    const seq = ++templateUseSeq.current;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const result = await prepareComposeFromTemplateAction(selectedTemplateId);
+      if (seq !== templateUseSeq.current || !pickingTemplateRef.current) {
+        return;
+      }
       if (!result.ok) {
         setError(
           communicationsErrorMessage("code" in result ? result.code : undefined, locale)
@@ -153,9 +162,14 @@ export function EmailingWorkspace({
       }
       navigateTo(composeFromTemplateHref(result.template.id));
     } catch {
+      if (seq !== templateUseSeq.current || !pickingTemplateRef.current) {
+        return;
+      }
       setError(copy.errorNavigate);
     } finally {
-      setBusy(false);
+      if (seq === templateUseSeq.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -181,6 +195,7 @@ export function EmailingWorkspace({
             role="tab"
             aria-selected={tab === key}
             className={tab === key ? ui.btnPrimary : ui.btnSecondary}
+            disabled={busy}
             onClick={() => navigateTo(emailingTabHref(key))}
           >
             {label}
@@ -243,6 +258,7 @@ export function EmailingWorkspace({
               <button
                 type="button"
                 className={ui.btnSecondary}
+                disabled={busy}
                 onClick={() => navigateTo(emailingTabHref("compose"))}
               >
                 {copy.cancel}
@@ -310,6 +326,7 @@ export function EmailingWorkspace({
               <button
                 type="button"
                 className={ui.btnSecondary}
+                disabled={busy}
                 onClick={() => navigateTo(emailingTabHref("compose"))}
               >
                 {copy.backToCompose}

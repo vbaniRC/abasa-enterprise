@@ -66,9 +66,9 @@ export function ComposeWorkspace({
   templateError?: string | null;
 }) {
   const router = useRouter();
-  const startingTemplate = templateError
-    ? null
-    : providedTemplate ?? templates.find((item) => item.id === initialTemplateId) ?? null;
+  const startingTemplate =
+    providedTemplate ??
+    (templateError ? null : templates.find((item) => item.id === initialTemplateId) ?? null);
   const [locale, setLocale] = useState<CommunicationsLocale>("en");
   const [draftId, setDraftId] = useState(draft?.id ?? null);
   const [templateId, setTemplateId] = useState(

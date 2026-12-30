@@ -99,15 +99,19 @@ pass("Use template opens Compose from a server-validated template", () => {
 
   assert.match(workspace, /prepareComposeFromTemplateAction/);
   assert.match(workspace, /composeFromTemplateHref\(result\.template\.id\)/);
+  assert.match(workspace, /seq !== templateUseSeq\.current \|\| !pickingTemplateRef\.current/);
+  assert.match(workspace, /disabled=\{busy\}/);
   assert.doesNotMatch(workspace, /createDraftFromTemplateAction\(selectedTemplateId\)/);
   assert.match(composePage, /getCommunicationTemplate/);
   assert.match(composePage, /isCommunicationRecordId/);
   assert.match(composePage, /startingTemplate/);
   assert.match(composePage, /templateError/);
+  assert.match(compose, /providedTemplate \?\?/);
   assert.match(compose, /startingTemplate\?\.subject/);
   assert.match(compose, /startingTemplate\?\.htmlBody/);
   assert.match(compose, /startingTemplate\?\.brandingEnabled/);
   assert.match(compose, /templateError/);
+  assert.doesNotMatch(compose, /const startingTemplate = templateError\s*\? null/);
   assert.match(actions, /export async function prepareComposeFromTemplateAction/);
   assert.match(actions, /sanitizeCommunicationHtml/);
   const prepare = actions.slice(
