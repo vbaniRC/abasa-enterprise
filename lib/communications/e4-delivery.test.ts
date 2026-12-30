@@ -904,6 +904,17 @@ async function main() {
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);
     assert.doesNotMatch(source("app/api/send-email/route.ts"), /resend-adapter/);
+    assert.match(
+      source("lib/communications/resend-adapter.ts"),
+      /process\.env\.COMMUNICATIONS_RESEND_API_KEY/
+    );
+    assert.doesNotMatch(
+      source("lib/communications/resend-adapter.ts"),
+      /process\.env\.RESEND_API_KEY/
+    );
+    assert.match(source("app/auth/register/page.tsx"), /supabase\.auth\.signUp/);
+    assert.match(source("app/auth/login/page.tsx"), /resetPasswordForEmail/);
+    assert.match(source("app/auth/verify/page.tsx"), /supabase\.auth\.resend/);
   });
 }
 

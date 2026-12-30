@@ -46,6 +46,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
       DATABASE_URL: ""
       RESEND_API_KEY: ""
+      COMMUNICATIONS_RESEND_API_KEY: ""
 
     services:
       postgres:

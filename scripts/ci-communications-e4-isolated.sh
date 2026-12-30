@@ -22,6 +22,10 @@ if [[ -n "${RESEND_API_KEY:-}" ]]; then
   echo "ISOLATION_FAIL: RESEND_API_KEY must not be set for isolated tests"
   exit 1
 fi
+if [[ -n "${COMMUNICATIONS_RESEND_API_KEY:-}" ]]; then
+  echo "ISOLATION_FAIL: COMMUNICATIONS_RESEND_API_KEY must not be set for isolated tests"
+  exit 1
+fi
 
 DB_URL="${SUPABASE_DB_URL:-${DATABASE_URL:-}}"
 if [[ -z "${DB_URL}" ]]; then
