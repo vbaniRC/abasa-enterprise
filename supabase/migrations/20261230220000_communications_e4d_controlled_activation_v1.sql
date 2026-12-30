@@ -38,6 +38,7 @@ declare
   v_selection jsonb;
   v_eligible integer;
   v_recipient public.communication_recipients%rowtype;
+  v_coach public.coaches%rowtype;
   v_attachments integer;
   v_active integer;
   v_expected text := private.communication_e4d_normalize_text(
@@ -148,6 +149,16 @@ begin
     return 'wrong_recipient';
   end if;
 
+  select * into v_coach
+  from public.coaches
+  where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid;
+  if v_coach.id is null
+     or v_coach.club_id is distinct from v_draft.club_id
+     or v_coach.active is not true
+     or lower(btrim(coalesce(v_coach.email, ''))) is distinct from 'vesna@gkaura.com' then
+    return 'wrong_source';
+  end if;
+
   select * into v_controls from public.communication_platform_controls where id;
   if lower(btrim(coalesce(v_controls.from_address, ''))) is distinct from 'notifications@mail.a-basa.com'
      or lower(btrim(coalesce(v_controls.verified_sending_domain, ''))) is distinct from 'mail.a-basa.com' then
@@ -209,6 +220,7 @@ as $$
 declare
   v_gate jsonb;
   v_code text;
+  v_prepared jsonb;
   v_result jsonb;
   v_messages integer;
   v_jobs integer;
@@ -235,39 +247,61 @@ begin
     return jsonb_build_object('ok', false, 'code', v_code);
   end if;
 
-  v_result := public.confirm_communication_campaign_send_unrestricted(p_draft_id);
-  if coalesce((v_result->>'ok')::boolean, false) is not true then
-    return v_result;
+  -- Prepare refreshes the live coach address. Recheck before any queue write.
+  v_prepared := public.prepare_communication_campaign(p_draft_id);
+  if coalesce((v_prepared->>'ok')::boolean, false) is not true then
+    return v_prepared;
+  end if;
+  if (v_prepared->>'campaign_id') is distinct from '2b391b43-afcf-4344-a4da-ee8fa449c0d4' then
+    return jsonb_build_object('ok', false, 'code', 'wrong_campaign');
   end if;
 
-  if (v_result->>'campaign_id') is distinct from '2b391b43-afcf-4344-a4da-ee8fa449c0d4'
-     or coalesce((v_result->>'queued')::integer, 0) is distinct from 1
-     or coalesce((v_result->>'provider_called')::boolean, true) is not false then
-    return jsonb_build_object('ok', false, 'code', 'unexpected_queue');
+  v_code := private.communication_e4d_confirm_code(p_draft_id);
+  if v_code is not null then
+    return jsonb_build_object('ok', false, 'code', v_code);
   end if;
 
-  select count(*) into v_messages
-  from public.communication_messages as m
-  where m.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid;
-  select count(*) into v_jobs
-  from public.communication_send_jobs as j
-  where j.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid
-    and j.status = 'queued';
+  begin
+    v_result := public.confirm_communication_campaign_send_unrestricted(p_draft_id);
+    if coalesce((v_result->>'ok')::boolean, false) is not true then
+      return v_result;
+    end if;
 
-  if v_messages is distinct from 1 or v_jobs is distinct from 1 then
-    return jsonb_build_object('ok', false, 'code', 'unexpected_queue');
-  end if;
+    if (v_result->>'campaign_id') is distinct from '2b391b43-afcf-4344-a4da-ee8fa449c0d4'
+       or coalesce((v_result->>'queued')::integer, 0) is distinct from 1
+       or coalesce((v_result->>'provider_called')::boolean, true) is not false then
+      raise exception 'e4d_unexpected_queue';
+    end if;
 
-  if not exists (
-    select 1
+    select count(*) into v_messages
     from public.communication_messages as m
-    where m.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid
-      and lower(btrim(coalesce(m.recipient_email, ''))) = 'vesna@gkaura.com'
-      and lower(btrim(coalesce(m.from_address, ''))) = 'notifications@mail.a-basa.com'
-      and m.reply_to_email is null
-  ) then
-    return jsonb_build_object('ok', false, 'code', 'unexpected_queue');
-  end if;
+    where m.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid;
+    select count(*) into v_jobs
+    from public.communication_send_jobs as j
+    where j.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid
+      and j.status = 'queued';
+
+    if v_messages is distinct from 1 or v_jobs is distinct from 1 then
+      raise exception 'e4d_unexpected_queue';
+    end if;
+
+    if not exists (
+      select 1
+      from public.communication_messages as m
+      where m.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid
+        and lower(btrim(coalesce(m.recipient_email, ''))) = 'vesna@gkaura.com'
+        and lower(btrim(coalesce(m.from_address, ''))) = 'notifications@mail.a-basa.com'
+        and m.reply_to_email is null
+    ) then
+      raise exception 'e4d_unexpected_queue';
+    end if;
+  exception
+    when raise_exception then
+      if SQLERRM is distinct from 'e4d_unexpected_queue' then
+        raise;
+      end if;
+      return jsonb_build_object('ok', false, 'code', 'unexpected_queue');
+  end;
 
   return v_result || jsonb_build_object('provider_called', false);
 end;

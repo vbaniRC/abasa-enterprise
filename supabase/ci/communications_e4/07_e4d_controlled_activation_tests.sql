@@ -202,6 +202,26 @@ begin
   delete from public.communication_recipients as r where r.campaign_id = other_campaign;
   delete from public.communication_messages as m where m.campaign_id = other_campaign;
 
+  update public.coaches
+    set email = 'changed-coach@example.test'
+  where id = coach_id;
+  result := public.confirm_communication_e4d_campaign_send(draft_id);
+  if result->>'code' is distinct from 'wrong_source'
+     and result->>'code' is distinct from 'wrong_recipient' then
+    raise exception 'refreshed coach address must reject E4D confirm: %', result;
+  end if;
+  if exists (select 1 from public.communication_send_jobs)
+     or exists (select 1 from public.communication_messages) then
+    raise exception 'rejected E4D confirm must not leave a queued job';
+  end if;
+  update public.coaches
+    set email = 'vesna@gkaura.com'
+  where id = coach_id;
+  update public.communication_recipients as r
+    set email_original = 'vesna@gkaura.com',
+        email_normalized = 'vesna@gkaura.com'
+  where r.campaign_id = '2b391b43-afcf-4344-a4da-ee8fa449c0d4'::uuid;
+
   result := public.confirm_communication_e4d_campaign_send(draft_id);
   if coalesce((result->>'ok')::boolean, false) is not true then
     raise exception 'approved E4D campaign must confirm: %', result;
