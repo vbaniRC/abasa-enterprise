@@ -27,6 +27,12 @@ import {
   type CommunicationCategory,
 } from "@/app/dashboard/communications/_lib/validation";
 import {
+  buildPrepareResultDiagnostic,
+  buildPrepareRpcDiagnostic,
+  buildPrepareThrowDiagnostic,
+  serializePrepareDiagnostic,
+} from "@/app/dashboard/communications/_lib/prepare-diagnostic";
+import {
   getMembersAdminClient,
   getMembersAuthClient,
 } from "@/app/dashboard/members/_lib/server";
@@ -79,7 +85,10 @@ type DbClient = {
   rpc: (
     fn: string,
     args?: Record<string, unknown>
-  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  ) => Promise<{
+    data: unknown;
+    error: { message: string; code?: string | null } | null;
+  }>;
 };
 
 function admin() {
@@ -806,18 +815,65 @@ export async function saveCommunicationComposeAction(input: {
   return { ok: true as const, draftId };
 }
 
+function logPrepareDiagnostic(payload: string) {
+  console.error(payload);
+}
+
 export async function prepareCommunicationCampaignAction(draftId: string) {
   await requireCommunicationsManager();
-  const prepared = await rpc("prepare_communication_campaign", {
-    p_draft_id: draftId,
-  });
-  if (!prepared.ok) return prepared;
-  revalidatePath(EMAILING_PATH);
-  return {
-    ok: true as const,
-    campaignId: String(prepared.result.campaign_id ?? ""),
-    status: "draft" as const,
-  };
+  const correlationId = crypto.randomUUID();
+  try {
+    const client = authClient();
+    const { data, error } = await client.rpc("prepare_communication_campaign", {
+      p_draft_id: draftId,
+    });
+    if (error) {
+      logPrepareDiagnostic(
+        serializePrepareDiagnostic(
+          buildPrepareRpcDiagnostic({
+            correlationId,
+            draftId,
+            sqlstate: error.code,
+            message: error.message,
+          })
+        )
+      );
+      return {
+        ok: false as const,
+        code: schemaMissing(error.message) ? "schema_e3" : "save_failed",
+      };
+    }
+    const result = (data ?? {}) as Record<string, unknown>;
+    if (result.ok !== true) {
+      const code = String(result.code ?? "save_failed");
+      logPrepareDiagnostic(
+        serializePrepareDiagnostic(
+          buildPrepareResultDiagnostic({
+            correlationId,
+            draftId,
+            code,
+          })
+        )
+      );
+      return { ok: false as const, code };
+    }
+    revalidatePath(EMAILING_PATH);
+    return {
+      ok: true as const,
+      campaignId: String(result.campaign_id ?? ""),
+      status: "draft" as const,
+    };
+  } catch {
+    logPrepareDiagnostic(
+      serializePrepareDiagnostic(
+        buildPrepareThrowDiagnostic({
+          correlationId,
+          draftId,
+        })
+      )
+    );
+    return { ok: false as const, code: "save_failed" };
+  }
 }
 
 export async function loadComposeReplyReadiness() {
