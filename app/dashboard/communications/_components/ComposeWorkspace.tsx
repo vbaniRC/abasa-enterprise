@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   ModuleAlert,
@@ -34,6 +34,11 @@ import {
   type RecipientSelection,
   type ResolvedRecipient,
 } from "@/app/dashboard/communications/_lib/recipients";
+import {
+  consumePreviewScroll,
+  nextPreviewScrollSeq,
+  shouldApplyPreviewScroll,
+} from "@/app/dashboard/communications/_lib/preview-scroll";
 import {
   personalizationPreviewIdentity,
   recipientPreviewInputsMatch,
@@ -108,6 +113,11 @@ export function ComposeWorkspace({
   const reviewSeq = useRef(0);
   const reviewOwner = useRef(0);
   const prepareOwner = useRef(false);
+  const emailPreviewRef = useRef<HTMLDivElement | null>(null);
+  const recipientPreviewRef = useRef<HTMLDivElement | null>(null);
+  const previewScrollSeq = useRef(0);
+  const pendingEmailPreviewScrollSeq = useRef<number | null>(null);
+  const pendingRecipientScrollSeq = useRef<number | null>(null);
   const previewInputs = useRef<RecipientPreviewInputs | null>(null);
   const latestInputs = useRef<RecipientPreviewInputs>({
     category,
@@ -119,6 +129,10 @@ export function ComposeWorkspace({
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [previewAnnouncement, setPreviewAnnouncement] = useState({
+    id: 0,
+    text: "",
+  });
 
   const copy = communicationsMessages(locale);
   const error = errorCode
@@ -139,6 +153,8 @@ export function ComposeWorkspace({
     reviewSeq.current += 1;
     inspectSeq.current += 1;
     previewInputs.current = null;
+    pendingRecipientScrollSeq.current = null;
+    pendingEmailPreviewScrollSeq.current = null;
     setPreview(null);
     setInspected(null);
     setPersonalization(null);
@@ -189,12 +205,20 @@ export function ComposeWorkspace({
     }
   }
 
-  async function reviewRecipients() {
+  async function reviewRecipients(options?: { scrollOnSuccess?: boolean }) {
     const requested = { category, replyMode, selection };
     const seq = reviewSeq.current + 1;
     reviewSeq.current = seq;
     reviewOwner.current = seq;
     inspectSeq.current += 1;
+    const scrollSeq = options?.scrollOnSuccess
+      ? nextPreviewScrollSeq(previewScrollSeq.current)
+      : null;
+    if (scrollSeq != null) {
+      previewScrollSeq.current = scrollSeq;
+      pendingEmailPreviewScrollSeq.current = null;
+    }
+    pendingRecipientScrollSeq.current = null;
     setInspected(null);
     setPersonalization(null);
     setBusy(true);
@@ -204,6 +228,7 @@ export function ComposeWorkspace({
       if (seq !== reviewSeq.current) return;
       if (!recipientPreviewInputsMatch(requested, latestInputs.current)) return;
       if (!result.ok || !("preview" in result)) {
+        pendingRecipientScrollSeq.current = null;
         setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
         return;
       }
@@ -211,8 +236,15 @@ export function ComposeWorkspace({
       setPreview(result.preview);
       setInspected(null);
       setPersonalization(null);
+      if (
+        scrollSeq != null &&
+        shouldApplyPreviewScroll(scrollSeq, previewScrollSeq.current)
+      ) {
+        pendingRecipientScrollSeq.current = scrollSeq;
+      }
     } catch {
       if (seq !== reviewSeq.current) return;
+      pendingRecipientScrollSeq.current = null;
       setErrorCode("load_failed");
     } finally {
       if (reviewOwner.current === seq) {
@@ -220,6 +252,17 @@ export function ComposeWorkspace({
         if (!prepareOwner.current) setBusy(false);
       }
     }
+  }
+
+  function revealEmailPreview() {
+    setShowEmailPreview((current) => {
+      const next = !current;
+      const seq = nextPreviewScrollSeq(previewScrollSeq.current);
+      previewScrollSeq.current = seq;
+      pendingRecipientScrollSeq.current = null;
+      pendingEmailPreviewScrollSeq.current = next ? seq : null;
+      return next;
+    });
   }
 
   async function inspect(recipient: ResolvedRecipient) {
@@ -297,6 +340,42 @@ export function ComposeWorkspace({
     }
   }
 
+  useLayoutEffect(() => {
+    if (!showEmailPreview) {
+      pendingEmailPreviewScrollSeq.current = null;
+      return;
+    }
+    const result = consumePreviewScroll({
+      pendingSeq: pendingEmailPreviewScrollSeq.current,
+      latestSeq: previewScrollSeq.current,
+      target: emailPreviewRef.current,
+    });
+    pendingEmailPreviewScrollSeq.current = result.pendingSeq;
+    if (!result.scrolled) return;
+    setPreviewAnnouncement((current) => ({
+      id: current.id + 1,
+      text: copy.emailPreviewReady,
+    }));
+  }, [showEmailPreview, copy.emailPreviewReady]);
+
+  useLayoutEffect(() => {
+    if (!preview) {
+      pendingRecipientScrollSeq.current = null;
+      return;
+    }
+    const result = consumePreviewScroll({
+      pendingSeq: pendingRecipientScrollSeq.current,
+      latestSeq: previewScrollSeq.current,
+      target: recipientPreviewRef.current,
+    });
+    pendingRecipientScrollSeq.current = result.pendingSeq;
+    if (!result.scrolled) return;
+    setPreviewAnnouncement((current) => ({
+      id: current.id + 1,
+      text: copy.recipientPreviewReady,
+    }));
+  }, [preview, copy.recipientPreviewReady]);
+
   return (
     <ModuleShell
       eyebrow={copy.eyebrow}
@@ -315,6 +394,11 @@ export function ComposeWorkspace({
         />
       }
     >
+      <p className="sr-only" role="status" aria-live="polite">
+        {previewAnnouncement.text ? (
+          <span key={previewAnnouncement.id}>{previewAnnouncement.text}</span>
+        ) : null}
+      </p>
       {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
       <ModuleAlert tone="warning">{copy.noSendPhase}</ModuleAlert>
@@ -426,7 +510,7 @@ export function ComposeWorkspace({
             type="button"
             className={ui.btnSecondary}
             disabled={busy}
-            onClick={() => void reviewRecipients()}
+            onClick={() => void reviewRecipients({ scrollOnSuccess: true })}
           >
             {copy.resolveRecipients}
           </button>
@@ -434,7 +518,12 @@ export function ComposeWorkspace({
       </ModuleCard>
 
       {preview ? (
-        <ModuleCard title={copy.recipientPreview} description={copy.noSendPhase}>
+        <div
+          ref={recipientPreviewRef}
+          id="compose-recipient-preview"
+          className="scroll-mt-4"
+        >
+          <ModuleCard title={copy.recipientPreview} description={copy.noSendPhase}>
           <div className="grid gap-2 text-sm text-content">
             <p>
               {copy.totalSelected}: {preview.selectedEntityCount}
@@ -491,6 +580,7 @@ export function ComposeWorkspace({
             </table>
           </div>
         </ModuleCard>
+        </div>
       ) : null}
 
       {inspected && personalization ? (
@@ -541,13 +631,18 @@ export function ComposeWorkspace({
         <button
           type="button"
           className={ui.btnSecondary}
-          onClick={() => setShowEmailPreview((current) => !current)}
+          onClick={() => revealEmailPreview()}
         >
           {copy.preview}
         </button>
       </div>
 
       {showEmailPreview ? (
+        <div
+          ref={emailPreviewRef}
+          id="compose-email-preview"
+          className="scroll-mt-4"
+        >
         <ModuleCard title={copy.previewTitle}>
           <EmailPreview
             subject={subject}
@@ -557,6 +652,7 @@ export function ComposeWorkspace({
             copy={copy}
           />
         </ModuleCard>
+        </div>
       ) : null}
     </ModuleShell>
   );
