@@ -99,14 +99,32 @@ create table if not exists public.communication_send_jobs (
 create index if not exists communication_send_jobs_claim_idx
   on public.communication_send_jobs (status, next_attempt_at, created_at);
 
+create table if not exists public.communication_unmatched_provider_events (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null default 'resend',
+  provider_message_id text not null,
+  provider_event_id text not null,
+  event_type text not null,
+  occurred_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  constraint communication_unmatched_provider_events_unique
+    unique (provider, provider_event_id)
+);
+
+create index if not exists communication_unmatched_provider_events_message_idx
+  on public.communication_unmatched_provider_events (provider, provider_message_id);
+
 alter table public.communication_platform_controls enable row level security;
 alter table public.communication_send_jobs enable row level security;
+alter table public.communication_unmatched_provider_events enable row level security;
 
 revoke all on table public.communication_platform_controls from public, anon, authenticated;
 revoke all on table public.communication_send_jobs from public, anon, authenticated;
+revoke all on table public.communication_unmatched_provider_events from public, anon, authenticated;
 grant select on table public.communication_send_jobs to authenticated;
 grant all on table public.communication_platform_controls to service_role;
 grant all on table public.communication_send_jobs to service_role;
+grant all on table public.communication_unmatched_provider_events to service_role;
 
 drop policy if exists communication_send_jobs_select_managers on public.communication_send_jobs;
 create policy communication_send_jobs_select_managers
@@ -127,6 +145,27 @@ as $$
   select coalesce(
     (select c.sending_enabled from public.communication_platform_controls as c where c.id),
     false
+  );
+$$;
+
+create or replace function private.communication_escape_html(p_value text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select replace(
+    replace(
+      replace(
+        replace(coalesce(p_value, ''), '&', '&amp;'),
+        '<',
+        '&lt;'
+      ),
+      '>',
+      '&gt;'
+    ),
+    '"',
+    '&quot;'
   );
 $$;
 
@@ -158,6 +197,29 @@ begin
   v_value := replace(v_value, '{{ club_name }}', coalesce(p_club_name, ''));
   return v_value;
 end;
+$$;
+
+create or replace function private.communication_personalize_html(
+  p_value text,
+  p_club_name text,
+  p_member_first text,
+  p_member_last text,
+  p_parent_first text,
+  p_parent_last text
+)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select private.communication_personalize_text(
+    p_value,
+    private.communication_escape_html(p_club_name),
+    private.communication_escape_html(coalesce(p_member_first, 'Member')),
+    private.communication_escape_html(coalesce(p_member_last, '')),
+    private.communication_escape_html(coalesce(p_parent_first, 'Guardian')),
+    private.communication_escape_html(coalesce(p_parent_last, ''))
+  );
 $$;
 
 create or replace function public.get_communication_delivery_controls()
@@ -594,9 +656,22 @@ begin
     v_subject := private.communication_personalize_text(
       v_draft.subject, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
     );
-    v_html := private.communication_personalize_text(
+    v_html := private.communication_personalize_html(
       v_draft.html_body, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
     );
+    if coalesce(v_draft.branding_enabled, true)
+       and coalesce((v_settings->>'branding_enabled')::boolean, true) then
+      v_html := v_html
+        || '<p>'
+        || private.communication_escape_html(coalesce(v_settings->>'display_name', v_club_name, 'ABASA'))
+        || '</p>';
+      if private.is_valid_communication_email(v_settings->>'reply_to_candidate') then
+        v_html := v_html
+          || '<p>'
+          || private.communication_escape_html(v_settings->>'reply_to_candidate')
+          || '</p>';
+      end if;
+    end if;
     v_text := private.communication_personalize_text(
       v_draft.text_body, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
     );
@@ -701,7 +776,7 @@ begin
       set status = 'claimed',
           claimed_at = now(),
           claimed_by = left(coalesce(p_worker_id, 'worker'), 80),
-          lease_expires_at = now() + interval '5 minutes',
+          lease_expires_at = now() + make_interval(secs => greatest(300, v_limit * 20)),
           attempt_count = j.attempt_count + 1,
           provider_attempt_started_at = now(),
           updated_at = now()
@@ -724,6 +799,7 @@ begin
         'idempotency_key', j.idempotency_key,
         'attempt_count', j.attempt_count,
         'status', j.status,
+        'message_status', m.status,
         'provider_message_id', m.provider_message_id,
         'from_display_name', m.from_display_name,
         'from_address', m.from_address,
@@ -774,6 +850,24 @@ begin
     return jsonb_build_object('ok', true, 'status', 'submitted', 'duplicate', true);
   end if;
 
+  if v_job.status = 'cancelled' then
+    return jsonb_build_object('ok', true, 'status', 'cancelled', 'duplicate', true);
+  end if;
+
+  if exists (
+    select 1
+    from public.communication_messages as m
+    where m.id = v_job.message_id
+      and m.status = 'cancelled'
+  ) then
+    update public.communication_send_jobs
+      set status = 'cancelled',
+          lease_expires_at = null,
+          updated_at = now()
+    where id = v_job.id;
+    return jsonb_build_object('ok', true, 'status', 'cancelled');
+  end if;
+
   select * into v_controls from public.communication_platform_controls where id;
 
   if v_outcome = 'submitted' then
@@ -799,6 +893,7 @@ begin
           updated_at = now()
     where id = v_job.id;
 
+    perform private.apply_unmatched_communication_events(btrim(p_provider_message_id));
     perform private.apply_pending_communication_events(v_job.message_id);
     perform private.refresh_communication_campaign_status(v_job.campaign_id);
     return jsonb_build_object('ok', true, 'status', 'submitted');
@@ -873,7 +968,21 @@ begin
     and m.provider_message_id = btrim(coalesce(p_provider_message_id, ''));
 
   if v_message.id is null then
-    return jsonb_build_object('ok', false, 'code', 'not_found');
+    if length(btrim(coalesce(p_provider_message_id, ''))) = 0
+       or length(btrim(coalesce(p_provider_event_id, ''))) = 0 then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    insert into public.communication_unmatched_provider_events (
+      provider, provider_message_id, provider_event_id, event_type, occurred_at
+    ) values (
+      'resend',
+      btrim(p_provider_message_id),
+      btrim(p_provider_event_id),
+      v_event,
+      coalesce(p_occurred_at, now())
+    )
+    on conflict (provider, provider_event_id) do nothing;
+    return jsonb_build_object('ok', true, 'unmatched', true);
   end if;
 
   if v_event in ('delayed', 'ignored') then
@@ -918,19 +1027,93 @@ exception
 end;
 $$;
 
+create or replace function private.apply_unmatched_communication_events(
+  p_provider_message_id text
+)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  rec record;
+  v_applied integer := 0;
+begin
+  for rec in
+    select *
+    from public.communication_unmatched_provider_events as e
+    where e.provider = 'resend'
+      and e.provider_message_id = btrim(coalesce(p_provider_message_id, ''))
+    order by e.occurred_at, e.created_at, e.id
+  loop
+    perform public.record_communication_provider_event(
+      rec.provider_message_id,
+      rec.provider_event_id,
+      rec.event_type,
+      rec.occurred_at
+    );
+    delete from public.communication_unmatched_provider_events
+    where id = rec.id;
+    v_applied := v_applied + 1;
+  end loop;
+  return v_applied;
+end;
+$$;
+
+create or replace function public.inspect_communication_send_job(
+  p_job_id uuid
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.communication_send_jobs%rowtype;
+  v_message_status text;
+begin
+  if auth.uid() is not null then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+
+  select * into v_job
+  from public.communication_send_jobs
+  where id = p_job_id;
+
+  if v_job.id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  select m.status into v_message_status
+  from public.communication_messages as m
+  where m.id = v_job.message_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'status', v_job.status,
+    'message_status', v_message_status
+  );
+end;
+$$;
+
 revoke all on function private.communication_sending_enabled() from public, anon, authenticated;
+revoke all on function private.communication_escape_html(text) from public, anon, authenticated;
 revoke all on function private.communication_personalize_text(text, text, text, text, text, text) from public, anon, authenticated;
+revoke all on function private.communication_personalize_html(text, text, text, text, text, text) from public, anon, authenticated;
+revoke all on function private.apply_unmatched_communication_events(text) from public, anon, authenticated;
 
 revoke all on function public.get_communication_delivery_controls() from public, anon;
 revoke all on function public.confirm_communication_campaign_send(uuid) from public, anon;
 revoke all on function public.claim_communication_send_jobs(text, integer) from public, anon, authenticated;
 revoke all on function public.complete_communication_send_job(uuid, text, text, text) from public, anon, authenticated;
 revoke all on function public.record_communication_provider_event(text, text, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.inspect_communication_send_job(uuid) from public, anon, authenticated;
 
 grant execute on function public.get_communication_delivery_controls() to authenticated, service_role;
 grant execute on function public.confirm_communication_campaign_send(uuid) to authenticated, service_role;
 grant execute on function public.claim_communication_send_jobs(text, integer) to service_role;
 grant execute on function public.complete_communication_send_job(uuid, text, text, text) to service_role;
 grant execute on function public.record_communication_provider_event(text, text, text, timestamptz) to service_role;
+grant execute on function public.inspect_communication_send_job(uuid) to service_role;
 
 commit;

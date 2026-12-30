@@ -216,6 +216,50 @@ async function main() {
     assert.deepEqual(submitted, ["re_existing"]);
   });
 
+  await pass("cancelled jobs are not sent after claim", async () => {
+    let sends = 0;
+    await processCommunicationQueue({
+      provider: {
+        ...createResendCommunicationsAdapter(),
+        async sendSingle() {
+          sends += 1;
+          return { provider: "resend", providerMessageId: "re_cancel", accepted: true };
+        },
+      },
+      workerId: "w1",
+      sendingEnabled: true,
+      maxBatchSize: 10,
+      maxRetryAttempts: 5,
+      store: {
+        async claim() {
+          return [
+            {
+              id: "job-cancel",
+              clubId: "club",
+              campaignId: "camp",
+              messageId: "msg",
+              idempotencyKey: "e4:cancel",
+              attemptCount: 1,
+              status: "claimed",
+              providerMessageId: null,
+              message,
+            },
+          ];
+        },
+        async isCancelled() {
+          return true;
+        },
+        async markSubmitted() {
+          throw new Error("cancelled job must not complete as submitted");
+        },
+        async markRetry() {},
+        async markUnknown() {},
+        async markDead() {},
+      },
+    });
+    assert.equal(sends, 0);
+  });
+
   await pass("queue stays idle when sending is disabled", async () => {
     const result = await processCommunicationQueue({
       provider: createResendCommunicationsAdapter(),
@@ -417,6 +461,27 @@ async function main() {
     });
     assert.equal(unknown.ok, false);
     assert.equal(unknown.code, "unknown_message");
+    assert.equal(unknown.httpStatus, 503);
+
+    const stored: string[] = [];
+    const unmatched = await processResendWebhook({
+      provider,
+      payload,
+      headers: signedHeaders(payload, secret),
+      secret: `whsec_${secret}`,
+      findMessageByProviderId: async () => null,
+      hasEvent: async () => false,
+      storeUnmatched: async (event) => {
+        stored.push(event.providerMessageId);
+      },
+      recordEvent: async () => {
+        throw new Error("unmatched events must not attach yet");
+      },
+      updateStatus: async () => {},
+      suppress: async () => {},
+    });
+    assert.equal(unmatched.ok, true);
+    assert.deepEqual(stored, ["re_123"]);
 
     assert.equal(applyDeliveryEventStatus("delivered", "sent"), "delivered");
     assert.equal(applyDeliveryEventStatus("sent", "delivered"), "delivered");
@@ -486,6 +551,42 @@ async function main() {
     assert.match(snapshot.subject, /Member/);
     assert.doesNotMatch(snapshot.subject, /Ana/);
     assert.match(snapshot.html, /Parent/);
+  });
+
+  await pass("personalized HTML escapes recipient names", () => {
+    const snapshot = buildPersonalizedSnapshot({
+      subject: "Hello {{member_first_name}}",
+      htmlBody: "<p>Hi {{member_first_name}}</p>",
+      recipient: {
+        key: "member:1",
+        sourceKind: "member",
+        displayName: "Ana",
+        emailOriginal: "ana@example.test",
+        emailNormalized: "ana@example.test",
+        classification: "eligible",
+        memberId: 1,
+        parentId: null,
+        coachId: null,
+        groupId: null,
+        programId: null,
+        relatedMemberIds: [1],
+        relatedMemberNames: ["<b>Ana</b>"],
+        parentFirstName: null,
+        parentLastName: null,
+        memberFirstName: "<b>Ana</b>",
+        memberLastName: "A",
+        sharedAddress: false,
+      },
+      branding: {
+        clubName: "Club A",
+        displayName: "Club A",
+        officialEmail: "office-a@example.test",
+        brandingEnabled: true,
+      },
+      brandingEnabled: true,
+    });
+    assert.match(snapshot.html, /&lt;b&gt;Ana&lt;\/b&gt;/);
+    assert.doesNotMatch(snapshot.html, /<b>Ana<\/b>/);
   });
 
   await pass("E4 sources keep sending closed and never require production credentials", () => {

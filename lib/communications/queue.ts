@@ -16,6 +16,7 @@ export type QueueJob = {
 
 export type QueueStore = {
   claim: (workerId: string, limit: number) => Promise<QueueJob[]>;
+  isCancelled?: (jobId: string) => Promise<boolean>;
   markSubmitted: (jobId: string, providerMessageId: string) => Promise<void>;
   markRetry: (jobId: string, delayMs: number, code: string) => Promise<void>;
   markUnknown: (jobId: string, code: string) => Promise<void>;
@@ -39,6 +40,9 @@ export async function processCommunicationQueue(input: {
 
   for (const job of jobs) {
     if (job.status === "cancelled") {
+      continue;
+    }
+    if (input.store.isCancelled && (await input.store.isCancelled(job.id))) {
       continue;
     }
     if (job.providerMessageId) {

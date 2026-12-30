@@ -23,6 +23,12 @@ export async function processResendWebhook(input: {
     providerMessageId: string
   ) => Promise<StoredDeliveryMessage | null>;
   hasEvent: (providerEventId: string) => Promise<boolean>;
+  storeUnmatched?: (event: {
+    providerMessageId: string;
+    providerEventId: string;
+    eventType: string;
+    occurredAt: string | null;
+  }) => Promise<void>;
   recordEvent: (event: {
     messageId: string;
     clubId: string;
@@ -75,7 +81,16 @@ export async function processResendWebhook(input: {
 
   const message = await input.findMessageByProviderId(event.providerMessageId);
   if (!message) {
-    return { ok: false, code: "unknown_message", httpStatus: 202 };
+    if (input.storeUnmatched) {
+      await input.storeUnmatched({
+        providerMessageId: event.providerMessageId,
+        providerEventId: event.providerEventId,
+        eventType: event.eventType,
+        occurredAt: event.occurredAt,
+      });
+      return { ok: true, ignored: true };
+    }
+    return { ok: false, code: "unknown_message", httpStatus: 503 };
   }
 
   await input.recordEvent({

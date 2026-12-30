@@ -26,7 +26,9 @@ export async function POST(request: Request) {
   };
 
   const client = adminClient();
-  const result = await processResendWebhook({
+  let result;
+  try {
+    result = await processResendWebhook({
     provider: getCommunicationsProvider(),
     payload,
     headers,
@@ -50,29 +52,65 @@ export async function POST(request: Request) {
     },
     async hasEvent(providerEventId) {
       if (!client) return false;
-      const { data } = await client
+      const recorded = await client
         .from("communication_delivery_events")
         .select("id")
         .eq("provider", "resend")
         .eq("provider_event_id", providerEventId)
         .maybeSingle();
-      return Boolean(data);
+      if (recorded.data) return true;
+      const unmatched = await client
+        .from("communication_unmatched_provider_events")
+        .select("id")
+        .eq("provider", "resend")
+        .eq("provider_event_id", providerEventId)
+        .maybeSingle();
+      return Boolean(unmatched.data);
+    },
+    async storeUnmatched(event) {
+      if (!client) {
+        throw new Error("webhook store unavailable");
+      }
+      const recorded = await client.rpc("record_communication_provider_event", {
+        p_provider_message_id: event.providerMessageId,
+        p_provider_event_id: event.providerEventId,
+        p_event_type: event.eventType,
+        p_occurred_at: event.occurredAt,
+      });
+      if (recorded.error) {
+        throw new Error("webhook store failed");
+      }
+      const result = (recorded.data ?? {}) as Record<string, unknown>;
+      if (result.ok !== true && result.code !== "duplicate_event") {
+        throw new Error("webhook store failed");
+      }
     },
     async recordEvent(event) {
-      if (!client) return;
+      if (!client) {
+        throw new Error("webhook store unavailable");
+      }
       const { data } = await client
         .from("communication_messages")
         .select("provider_message_id")
         .eq("id", event.messageId)
         .eq("club_id", event.clubId)
         .maybeSingle();
-      if (!data?.provider_message_id) return;
-      await client.rpc("record_communication_provider_event", {
+      if (!data?.provider_message_id) {
+        throw new Error("webhook message missing provider id");
+      }
+      const recorded = await client.rpc("record_communication_provider_event", {
         p_provider_message_id: data.provider_message_id,
         p_provider_event_id: event.providerEventId,
         p_event_type: event.eventType,
         p_occurred_at: event.occurredAt,
       });
+      if (recorded.error) {
+        throw new Error("webhook store failed");
+      }
+      const result = (recorded.data ?? {}) as Record<string, unknown>;
+      if (result.ok !== true && result.code !== "duplicate_event") {
+        throw new Error("webhook store failed");
+      }
     },
     async updateStatus() {
       // Status changes are applied by record_communication_provider_event.
@@ -80,7 +118,10 @@ export async function POST(request: Request) {
     async suppress() {
       // Suppressions are applied by record_communication_provider_event.
     },
-  });
+    });
+  } catch {
+    return NextResponse.json({ ok: false, code: "store_failed" }, { status: 500 });
+  }
 
   if (!result.ok) {
     return NextResponse.json(

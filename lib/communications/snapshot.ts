@@ -35,8 +35,16 @@ export function buildPersonalizedSnapshot(input: {
     input.branding.clubName
   );
   const subject = renderRecipientPlaceholders(input.subject, values).trim();
+  const htmlValues = {
+    ...values,
+    club_name: escapeHtml(values.club_name),
+    member_first_name: escapeHtml(values.member_first_name),
+    member_last_name: escapeHtml(values.member_last_name),
+    parent_first_name: escapeHtml(values.parent_first_name),
+    parent_last_name: escapeHtml(values.parent_last_name),
+  };
   const personalizedHtml = sanitizeCommunicationHtml(
-    renderRecipientPlaceholders(input.htmlBody, values)
+    renderRecipientPlaceholders(input.htmlBody, htmlValues)
   );
   const showBrand = input.brandingEnabled && input.branding.brandingEnabled;
   const footer = showBrand

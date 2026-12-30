@@ -170,6 +170,8 @@ begin
       and status = 'queued'
       and recipient_email = 'ana@example.test'
       and snapshot_subject = 'Hello Ana'
+      and snapshot_html like '%Club A%'
+      and snapshot_html like '%office-a@example.test%'
       and from_address = 'noreply@mail.abasa.test'
       and reply_to_email = 'office-a@example.test'
   ) then
@@ -201,6 +203,60 @@ begin
       end if;
   end;
 
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.transition_communication_message_status(message_id, 'cancelled');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'manager must cancel a queued message: %', result;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  claimed := public.claim_communication_send_jobs('worker-a', 10);
+  if jsonb_array_length(coalesce(claimed->'jobs', '[]'::jsonb)) <> 0 then
+    raise exception 'cancelled jobs must not be claimed';
+  end if;
+
+  select j.id into job_id
+  from public.communication_send_jobs as j
+  where j.campaign_id = v_campaign_id
+  limit 1;
+  result := public.complete_communication_send_job(job_id, 'unknown', null, 'timeout');
+  if result->>'status' is distinct from 'cancelled' then
+    raise exception 'cancelled job must not be requeued: %', result;
+  end if;
+  if exists (
+    select 1 from public.communication_send_jobs
+    where id = job_id and status is distinct from 'cancelled'
+  ) then
+    raise exception 'cancelled job status must stay cancelled';
+  end if;
+
+  -- Re-open a fresh queued campaign for the remaining delivery checks.
+  update public.communication_platform_controls
+    set sending_enabled = true
+  where id;
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled', 'Hello {{member_first_name}}', '<p>Hi {{member_first_name}}</p>', 'Hi', null
+  );
+  draft_id := (result->>'draft_id')::uuid;
+  result := public.update_communication_compose(
+    draft_id, 'operational', 'reply_enabled',
+    'Hello {{member_first_name}}', '<p>Hi {{member_first_name}}</p>', 'Hi', true,
+    jsonb_build_object('memberIds', jsonb_build_array(member_a_id), 'includeLinkedGuardians', false)
+  );
+  result := public.confirm_communication_campaign_send(draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'second confirm must queue after cancellation coverage: %', result;
+  end if;
+  v_campaign_id := (result->>'campaign_id')::uuid;
+  select id into message_id
+  from public.communication_messages
+  where public.communication_messages.campaign_id = v_campaign_id
+  limit 1;
+
   perform set_config('request.jwt.claim.sub', '', true);
   execute 'reset role';
   claimed := public.claim_communication_send_jobs('worker-a', 10);
@@ -228,15 +284,19 @@ begin
 
   claimed := public.claim_communication_send_jobs('worker-a', 10);
   job_id := ((claimed->'jobs'->0)->>'job_id')::uuid;
+  result := public.record_communication_provider_event('re_123', 'evt-early-delivered', 'delivered', now());
+  if coalesce((result->>'unmatched')::boolean, false) is not true then
+    raise exception 'webhook before provider id must be stored unmatched';
+  end if;
   result := public.complete_communication_send_job(job_id, 'submitted', 're_123', null);
   if result->>'status' is distinct from 'submitted' then
     raise exception 'provider acceptance must record submitted';
   end if;
   if not exists (
     select 1 from public.communication_messages
-    where id = message_id and status = 'sent' and provider_message_id = 're_123'
+    where id = message_id and status = 'delivered' and provider_message_id = 're_123'
   ) then
-    raise exception 'provider acceptance must mark sent, not delivered';
+    raise exception 'early delivered webhook must apply after provider acceptance';
   end if;
 
   result := public.complete_communication_send_job(job_id, 'submitted', 're_123', null);
@@ -260,8 +320,14 @@ begin
     raise exception 'late sent event must not downgrade delivered';
   end if;
 
-  result := public.record_communication_provider_event('missing', 'evt-unknown', 'delivered', now());
-  if result->>'code' is distinct from 'not_found' then
+  result := public.record_communication_provider_event('re_early', 'evt-early', 'delivered', now());
+  if coalesce((result->>'unmatched')::boolean, false) is not true then
+    raise exception 'early webhook must be stored until the provider id exists';
+  end if;
+  if exists (
+    select 1 from public.communication_messages
+    where club_id = club_b and status = 'delivered'
+  ) then
     raise exception 'unknown provider id must not update another club';
   end if;
 

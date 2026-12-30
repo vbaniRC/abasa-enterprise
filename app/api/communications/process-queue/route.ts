@@ -54,7 +54,9 @@ export async function POST(request: Request) {
     verifiedDomain: controls.data?.verified_sending_domain ?? null,
   });
 
-  const result = await processCommunicationQueue({
+  let result;
+  try {
+    result = await processCommunicationQueue({
     provider,
     workerId: "vercel-communications-worker",
     sendingEnabled,
@@ -70,8 +72,15 @@ export async function POST(request: Request) {
           p_worker_id: workerId,
           p_limit: limit,
         });
-        const jobs = Array.isArray((claimed.data as { jobs?: unknown })?.jobs)
-          ? ((claimed.data as { jobs: Record<string, unknown>[] }).jobs)
+        if (claimed.error) {
+          throw new Error("claim failed");
+        }
+        const payload = (claimed.data ?? {}) as { ok?: boolean; jobs?: unknown };
+        if (payload.ok !== true) {
+          throw new Error("claim failed");
+        }
+        const jobs = Array.isArray(payload.jobs)
+          ? (payload.jobs as Record<string, unknown>[])
           : [];
         return jobs.map((job) => ({
           id: String(job.job_id),
@@ -80,7 +89,10 @@ export async function POST(request: Request) {
           messageId: String(job.message_id),
           idempotencyKey: String(job.idempotency_key),
           attemptCount: Number(job.attempt_count ?? 0),
-          status: "claimed",
+          status:
+            job.message_status === "cancelled" || job.status === "cancelled"
+              ? "cancelled"
+              : "claimed",
           providerMessageId: job.provider_message_id
             ? String(job.provider_message_id)
             : null,
@@ -96,40 +108,67 @@ export async function POST(request: Request) {
           },
         }));
       },
-      async markSubmitted(jobId, providerMessageId) {
-        await client.rpc("complete_communication_send_job", {
+      async isCancelled(jobId) {
+        const inspected = await client.rpc("inspect_communication_send_job", {
           p_job_id: jobId,
-          p_outcome: "submitted",
-          p_provider_message_id: providerMessageId,
-          p_error_code: null,
         });
+        if (inspected.error) {
+          throw new Error("inspect failed");
+        }
+        const payload = (inspected.data ?? {}) as {
+          ok?: boolean;
+          status?: string;
+          message_status?: string;
+        };
+        if (payload.ok !== true) {
+          throw new Error("inspect failed");
+        }
+        return payload.status === "cancelled" || payload.message_status === "cancelled";
+      },
+      async markSubmitted(jobId, providerMessageId) {
+        await completeJob(client, jobId, "submitted", providerMessageId, null);
       },
       async markRetry(jobId, _delayMs, code) {
-        await client.rpc("complete_communication_send_job", {
-          p_job_id: jobId,
-          p_outcome: "retry",
-          p_provider_message_id: null,
-          p_error_code: code,
-        });
+        await completeJob(client, jobId, "retry", null, code);
       },
       async markUnknown(jobId, code) {
-        await client.rpc("complete_communication_send_job", {
-          p_job_id: jobId,
-          p_outcome: "unknown",
-          p_provider_message_id: null,
-          p_error_code: code,
-        });
+        await completeJob(client, jobId, "unknown", null, code);
       },
       async markDead(jobId, code) {
-        await client.rpc("complete_communication_send_job", {
-          p_job_id: jobId,
-          p_outcome: "dead",
-          p_provider_message_id: null,
-          p_error_code: code,
-        });
+        await completeJob(client, jobId, "dead", null, code);
       },
     },
-  });
+    });
+  } catch {
+    return NextResponse.json({ ok: false, code: "queue_failed" }, { status: 500 });
+  }
 
   return NextResponse.json({ ok: true, ...result });
+}
+
+async function completeJob(
+  client: {
+    rpc: (
+      fn: string,
+      args: Record<string, unknown>
+    ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  },
+  jobId: string,
+  outcome: string,
+  providerMessageId: string | null,
+  errorCode: string | null
+) {
+  const completed = await client.rpc("complete_communication_send_job", {
+    p_job_id: jobId,
+    p_outcome: outcome,
+    p_provider_message_id: providerMessageId,
+    p_error_code: errorCode,
+  });
+  if (completed.error) {
+    throw new Error("complete failed");
+  }
+  const payload = (completed.data ?? {}) as { ok?: boolean };
+  if (payload.ok !== true) {
+    throw new Error("complete failed");
+  }
 }

@@ -161,6 +161,14 @@ export async function listSentCampaigns() {
       .eq("club_id", access.clubId)
       .eq("campaign_id", campaignId);
 
+    if (messages.error) {
+      return {
+        ok: false as const,
+        code: schemaMissing(messages.error.message) ? "schema_e4" : "load_failed",
+        campaigns: [] as SentCampaignSummary[],
+      };
+    }
+
     const messageRows = (messages.data ?? []) as Record<string, unknown>[];
     summaries.push({
       id: campaignId,
@@ -212,6 +220,10 @@ export async function getSentCampaign(campaignId: string) {
     .eq("club_id", access.clubId)
     .eq("campaign_id", campaignId)
     .order("created_at", { ascending: true });
+
+  if (messages.error) {
+    return { ok: false as const, code: "load_failed" };
+  }
 
   return {
     ok: true as const,
