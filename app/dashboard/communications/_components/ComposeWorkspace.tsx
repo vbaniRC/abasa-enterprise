@@ -34,6 +34,12 @@ import {
   type RecipientSelection,
   type ResolvedRecipient,
 } from "@/app/dashboard/communications/_lib/recipients";
+import {
+  personalizationPreviewIdentity,
+  recipientPreviewInputsMatch,
+  shouldApplyInspectionResult,
+  type RecipientPreviewInputs,
+} from "@/app/dashboard/communications/_lib/recipient-ux";
 
 const LOCALE_KEY = "abasa-communications-locale";
 
@@ -99,6 +105,16 @@ export function ComposeWorkspace({
   } | null>(null);
   const [replyReady, setReplyReady] = useState(false);
   const inspectSeq = useRef(0);
+  const reviewSeq = useRef(0);
+  const reviewOwner = useRef(0);
+  const prepareOwner = useRef(false);
+  const previewInputs = useRef<RecipientPreviewInputs | null>(null);
+  const latestInputs = useRef<RecipientPreviewInputs>({
+    category,
+    replyMode,
+    selection,
+  });
+  latestInputs.current = { category, replyMode, selection };
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,6 +134,19 @@ export function ComposeWorkspace({
       if (result.ok) setReplyReady(result.replyReady);
     });
   }, []);
+
+  useEffect(() => {
+    reviewSeq.current += 1;
+    inspectSeq.current += 1;
+    previewInputs.current = null;
+    setPreview(null);
+    setInspected(null);
+    setPersonalization(null);
+    if (reviewOwner.current !== 0) {
+      reviewOwner.current = 0;
+      if (!prepareOwner.current) setBusy(false);
+    }
+  }, [category, replyMode, selection]);
 
   const selectedTemplate = useMemo(
     () => templates.find((item) => item.id === templateId) ?? null,
@@ -161,54 +190,95 @@ export function ComposeWorkspace({
   }
 
   async function reviewRecipients() {
+    const requested = { category, replyMode, selection };
+    const seq = reviewSeq.current + 1;
+    reviewSeq.current = seq;
+    reviewOwner.current = seq;
+    inspectSeq.current += 1;
+    setInspected(null);
+    setPersonalization(null);
     setBusy(true);
     setErrorCode(null);
     try {
-      const result = await previewCommunicationRecipients({
-        category,
-        replyMode,
-        selection,
-      });
+      const result = await previewCommunicationRecipients(requested);
+      if (seq !== reviewSeq.current) return;
+      if (!recipientPreviewInputsMatch(requested, latestInputs.current)) return;
       if (!result.ok || !("preview" in result)) {
         setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
         return;
       }
+      previewInputs.current = requested;
       setPreview(result.preview);
+      setInspected(null);
+      setPersonalization(null);
     } catch {
+      if (seq !== reviewSeq.current) return;
       setErrorCode("load_failed");
     } finally {
-      setBusy(false);
+      if (reviewOwner.current === seq) {
+        reviewOwner.current = 0;
+        if (!prepareOwner.current) setBusy(false);
+      }
     }
   }
 
   async function inspect(recipient: ResolvedRecipient) {
-    const seq = inspectSeq.current + 1;
-    inspectSeq.current = seq;
-    setInspected(recipient);
-    setPersonalization(null);
-    const result = await previewCommunicationPersonalization({
-      subject,
-      htmlBody,
-      recipientKey: recipient.key,
-      category,
-      replyMode,
-      selection,
-    });
-    if (seq !== inspectSeq.current) return;
-    if (!result.ok || !("preview" in result) || !("values" in result.preview)) {
-      setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+    const snapshot = previewInputs.current;
+    if (
+      !snapshot ||
+      !recipientPreviewInputsMatch(snapshot, { category, replyMode, selection })
+    ) {
+      inspectSeq.current += 1;
+      setInspected(null);
+      setPersonalization(null);
+      setErrorCode("load_failed");
       return;
     }
-    setPersonalization({
-      subject: result.preview.subject,
-      htmlBody: result.preview.htmlBody,
-      usedNeutralMemberFallback: result.preview.values.usedNeutralMemberFallback,
-    });
+    const seq = inspectSeq.current + 1;
+    inspectSeq.current = seq;
+    setErrorCode(null);
+    setInspected(null);
+    setPersonalization(null);
+    try {
+      const result = await previewCommunicationPersonalization({
+        subject,
+        htmlBody,
+        recipientKey: recipient.key,
+        category: snapshot.category,
+        replyMode: snapshot.replyMode,
+        selection: snapshot.selection,
+      });
+      if (!shouldApplyInspectionResult(seq, inspectSeq.current)) return;
+      if (
+        !result.ok ||
+        !("preview" in result) ||
+        !("values" in result.preview) ||
+        !("recipient" in result.preview) ||
+        result.preview.recipient.key !== recipient.key
+      ) {
+        setInspected(null);
+        setPersonalization(null);
+        setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+        return;
+      }
+      setInspected(recipient);
+      setPersonalization({
+        subject: result.preview.subject,
+        htmlBody: result.preview.htmlBody,
+        usedNeutralMemberFallback: result.preview.values.usedNeutralMemberFallback,
+      });
+    } catch {
+      if (!shouldApplyInspectionResult(seq, inspectSeq.current)) return;
+      setInspected(null);
+      setPersonalization(null);
+      setErrorCode("load_failed");
+    }
   }
 
   async function prepare() {
     const savedId = await saveDraft();
     if (!savedId) return;
+    prepareOwner.current = true;
     setBusy(true);
     setErrorCode(null);
     try {
@@ -222,7 +292,8 @@ export function ComposeWorkspace({
     } catch {
       setErrorCode("save_failed");
     } finally {
-      setBusy(false);
+      prepareOwner.current = false;
+      if (reviewOwner.current === 0) setBusy(false);
     }
   }
 
@@ -392,7 +463,7 @@ export function ComposeWorkspace({
             <table className={ui.table}>
               <thead className={ui.thead}>
                 <tr>
-                  <th className={ui.th}>{copy.name}</th>
+                  <th className={ui.th}>{copy.recipientName}</th>
                   <th className={ui.th}>Email</th>
                   <th className={ui.th}>{copy.actions}</th>
                 </tr>
@@ -408,6 +479,7 @@ export function ComposeWorkspace({
                       <button
                         type="button"
                         className={ui.link}
+                        disabled={busy}
                         onClick={() => void inspect(recipient)}
                       >
                         {copy.inspectRecipient}: {classificationLabel(copy, recipient.classification)}
@@ -423,6 +495,16 @@ export function ComposeWorkspace({
 
       {inspected && personalization ? (
         <ModuleCard title={copy.personalizationPreview}>
+          <p className="mb-3 text-sm text-heading">
+            {copy.previewFor}:{" "}
+            {personalizationPreviewIdentity(inspected, copy.classificationMissing)}
+          </p>
+          <p className="mb-3 text-sm text-content-muted">
+            {classificationLabel(copy, inspected.classification)}
+          </p>
+          {inspected.classification === "duplicate" ? (
+            <p className="mb-3 text-sm text-content-muted">{copy.duplicateNoSecondSend}</p>
+          ) : null}
           {inspected.sharedAddress || inspected.relatedMemberIds.length > 1 ? (
             <p className="mb-3 text-sm text-content-muted">{copy.neutralFallback}</p>
           ) : null}
