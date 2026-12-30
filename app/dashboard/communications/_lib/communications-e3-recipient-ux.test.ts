@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
 import {
   personalizationPreviewIdentity,
+  recipientPreviewInputsMatch,
   recipientSelectionActionLabel,
   shouldApplyInspectionResult,
 } from "@/app/dashboard/communications/_lib/recipient-ux";
@@ -189,7 +190,8 @@ pass("10. inspecting an eligible recipient displays that recipient's name and em
   );
   assert.match(compose, /copy\.previewFor/);
   assert.match(compose, /personalizationPreviewIdentity\(inspected/);
-  assert.match(compose, /setInspected\(result\.preview\.recipient\)/);
+  assert.match(compose, /setInspected\(recipient\)/);
+  assert.doesNotMatch(compose, /setInspected\(result\.preview\.recipient\)/);
 });
 
 pass("11. inspecting a duplicate displays the duplicate row identity", () => {
@@ -246,6 +248,25 @@ pass("16. overlapping inspections cannot display stale results", () => {
   assert.equal(shouldApplyInspectionResult(2, 2), true);
   assert.match(compose, /shouldApplyInspectionResult\(seq, inspectSeq\.current\)/);
   assert.match(compose, /result\.preview\.recipient\.key !== recipient\.key/);
+  assert.match(compose, /inspectSeq\.current \+= 1;\s*setInspected\(null\);\s*setPersonalization\(null\);/);
+  assert.match(compose, /disabled=\{busy\}/);
+  assert.equal(
+    recipientPreviewInputsMatch(
+      {
+        category: "operational",
+        replyMode: "no_reply",
+        selection: selection({ memberIds: [1], includeLinkedGuardians: false }),
+      },
+      {
+        category: "marketing",
+        replyMode: "no_reply",
+        selection: selection({ memberIds: [1], includeLinkedGuardians: false }),
+      }
+    ),
+    false
+  );
+  assert.match(compose, /recipientPreviewInputsMatch\(snapshot/);
+  assert.match(compose, /category: snapshot\.category/);
 });
 
 pass("17. cross-tenant information is never exposed", () => {

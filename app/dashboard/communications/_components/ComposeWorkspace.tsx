@@ -36,7 +36,9 @@ import {
 } from "@/app/dashboard/communications/_lib/recipients";
 import {
   personalizationPreviewIdentity,
+  recipientPreviewInputsMatch,
   shouldApplyInspectionResult,
+  type RecipientPreviewInputs,
 } from "@/app/dashboard/communications/_lib/recipient-ux";
 
 const LOCALE_KEY = "abasa-communications-locale";
@@ -103,6 +105,14 @@ export function ComposeWorkspace({
   } | null>(null);
   const [replyReady, setReplyReady] = useState(false);
   const inspectSeq = useRef(0);
+  const reviewSeq = useRef(0);
+  const previewInputs = useRef<RecipientPreviewInputs | null>(null);
+  const latestInputs = useRef<RecipientPreviewInputs>({
+    category,
+    replyMode,
+    selection,
+  });
+  latestInputs.current = { category, replyMode, selection };
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -122,6 +132,15 @@ export function ComposeWorkspace({
       if (result.ok) setReplyReady(result.replyReady);
     });
   }, []);
+
+  useEffect(() => {
+    reviewSeq.current += 1;
+    inspectSeq.current += 1;
+    previewInputs.current = null;
+    setPreview(null);
+    setInspected(null);
+    setPersonalization(null);
+  }, [category, replyMode, selection]);
 
   const selectedTemplate = useMemo(
     () => templates.find((item) => item.id === templateId) ?? null,
@@ -165,29 +184,51 @@ export function ComposeWorkspace({
   }
 
   async function reviewRecipients() {
+    const requested = { category, replyMode, selection };
+    const seq = reviewSeq.current + 1;
+    reviewSeq.current = seq;
+    inspectSeq.current += 1;
+    setInspected(null);
+    setPersonalization(null);
     setBusy(true);
     setErrorCode(null);
     try {
-      const result = await previewCommunicationRecipients({
-        category,
-        replyMode,
-        selection,
-      });
+      const result = await previewCommunicationRecipients(requested);
+      if (seq !== reviewSeq.current) return;
+      if (!recipientPreviewInputsMatch(requested, latestInputs.current)) return;
       if (!result.ok || !("preview" in result)) {
         setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
         return;
       }
+      previewInputs.current = requested;
       setPreview(result.preview);
       setInspected(null);
       setPersonalization(null);
     } catch {
+      if (seq !== reviewSeq.current) return;
       setErrorCode("load_failed");
     } finally {
-      setBusy(false);
+      if (
+        seq === reviewSeq.current ||
+        !recipientPreviewInputsMatch(requested, latestInputs.current)
+      ) {
+        setBusy(false);
+      }
     }
   }
 
   async function inspect(recipient: ResolvedRecipient) {
+    const snapshot = previewInputs.current;
+    if (
+      !snapshot ||
+      !recipientPreviewInputsMatch(snapshot, { category, replyMode, selection })
+    ) {
+      inspectSeq.current += 1;
+      setInspected(null);
+      setPersonalization(null);
+      setErrorCode("load_failed");
+      return;
+    }
     const seq = inspectSeq.current + 1;
     inspectSeq.current = seq;
     setErrorCode(null);
@@ -198,9 +239,9 @@ export function ComposeWorkspace({
         subject,
         htmlBody,
         recipientKey: recipient.key,
-        category,
-        replyMode,
-        selection,
+        category: snapshot.category,
+        replyMode: snapshot.replyMode,
+        selection: snapshot.selection,
       });
       if (!shouldApplyInspectionResult(seq, inspectSeq.current)) return;
       if (
@@ -215,7 +256,7 @@ export function ComposeWorkspace({
         setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
         return;
       }
-      setInspected(result.preview.recipient);
+      setInspected(recipient);
       setPersonalization({
         subject: result.preview.subject,
         htmlBody: result.preview.htmlBody,
@@ -431,6 +472,7 @@ export function ComposeWorkspace({
                       <button
                         type="button"
                         className={ui.link}
+                        disabled={busy}
                         onClick={() => void inspect(recipient)}
                       >
                         {copy.inspectRecipient}: {classificationLabel(copy, recipient.classification)}
