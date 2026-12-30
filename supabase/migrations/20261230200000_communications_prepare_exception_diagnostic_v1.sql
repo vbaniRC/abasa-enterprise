@@ -1,0 +1,572 @@
+-- ABASA Communications E4D: Prepare campaign exception diagnostic.
+-- PREPARED ONLY. Do not apply to production from CI, Vercel, or this agent.
+-- Production execution requires separate explicit approval.
+--
+-- Why this exists:
+--   Prepare campaign fails with SQLSTATE 21000.
+--   The current application diagnostic records SQLSTATE only.
+--   This replacement keeps the Prepare body and adds a handler that returns
+--   a sanitized exception diagnostic: SQLSTATE, allowlisted function frames,
+--   and allowlisted table or constraint names.
+--   Raw PostgreSQL messages, exception context, emails, and row values are
+--   not returned.
+--
+-- This migration does not send email, queue delivery, or change sending gates.
+
+begin;
+
+create or replace function private.sanitize_prepare_exception_frames(p_context text)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_frames jsonb := '[]'::jsonb;
+  v_match text[];
+  v_function text;
+  v_line integer;
+  v_at text;
+  v_allowed text[] := array[
+    'public.prepare_communication_campaign',
+    'private.require_communication_manager',
+    'private.can_manage_club',
+    'private.current_profile_club_id',
+    'private.current_profile_role',
+    'private.current_profile_is_owner',
+    'private.communication_selection_is_safe',
+    'private.communication_selection_ids_bigint',
+    'private.communication_selection_ids_uuid',
+    'private.communication_classify_email',
+    'private.normalize_communication_email',
+    'private.is_valid_communication_email',
+    'private.communication_campaign_is_locked',
+    'private.communication_assert_same_club',
+    'private.enforce_communication_campaign_club',
+    'private.enforce_communication_recipient_club',
+    'private.enforce_communication_recipient_mutable',
+    'private.sanitize_prepare_exception_frames'
+  ];
+  v_at_allowed text[] := array[
+    'SQL statement',
+    'assignment',
+    'RETURN',
+    'PERFORM',
+    'RAISE',
+    'FOR over SELECT rows',
+    'OPEN',
+    'FETCH',
+    'MOVE',
+    'CLOSE',
+    'EXECUTE',
+    'GET DIAGNOSTICS'
+  ];
+begin
+  if p_context is null or length(p_context) = 0 then
+    return '[]'::jsonb;
+  end if;
+
+  for v_match in
+    select regexp_matches(
+      p_context,
+      '(?:PL/pgSQL function|SQL function) "?([a-zA-Z0-9_.]+)"?(?:\([^)]*\))?(?: statement ([0-9]+)| line ([0-9]+) at ([^\n\r]+))',
+      'g'
+    )
+  loop
+    v_function := v_match[1];
+    if v_match[2] is not null then
+      v_line := v_match[2]::integer;
+      v_at := 'SQL statement';
+    else
+      v_line := v_match[3]::integer;
+      v_at := btrim(v_match[4]);
+    end if;
+
+    if v_function = any (v_allowed)
+       and v_line between 1 and 10000 then
+      if not (v_at = any (v_at_allowed)) then
+        v_at := 'statement';
+      end if;
+      v_frames := v_frames || jsonb_build_array(
+        jsonb_build_object(
+          'function', v_function,
+          'line', v_line,
+          'at', v_at
+        )
+      );
+    end if;
+  end loop;
+
+  return v_frames;
+end;
+$$;
+
+revoke all on function private.sanitize_prepare_exception_frames(text) from public, anon, authenticated;
+
+create or replace function public.prepare_communication_campaign(
+  p_draft_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_gate jsonb;
+  v_club uuid;
+  v_uid uuid;
+  v_draft public.communication_drafts%rowtype;
+  v_selection jsonb;
+  v_member_ids bigint[];
+  v_parent_ids bigint[];
+  v_coach_ids uuid[];
+  v_group_ids uuid[];
+  v_program_ids uuid[];
+  v_include_guardians boolean;
+  v_campaign_id uuid;
+  v_key text;
+  v_skip text;
+  v_email text;
+  v_existing uuid;
+  rec record;
+  v_related bigint[];
+  v_sqlstate text;
+  v_context text;
+  v_table text;
+  v_constraint text;
+  v_frames jsonb;
+begin
+  v_gate := private.require_communication_manager();
+  if coalesce((v_gate->>'ok')::boolean, false) is not true then
+    return v_gate;
+  end if;
+
+  v_club := (v_gate->>'club_id')::uuid;
+  v_uid := (v_gate->>'user_id')::uuid;
+
+  select *
+    into v_draft
+  from public.communication_drafts as d
+  where d.id = p_draft_id
+  for update;
+
+  if v_draft.id is null or v_draft.club_id is distinct from v_club then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  if length(btrim(coalesce(v_draft.subject, ''))) = 0 then
+    return jsonb_build_object('ok', false, 'code', 'invalid_subject');
+  end if;
+
+  v_selection := coalesce(v_draft.recipient_selection, '{}'::jsonb);
+  if not private.communication_selection_is_safe(v_selection) then
+    return jsonb_build_object('ok', false, 'code', 'invalid_selection');
+  end if;
+
+  v_member_ids := private.communication_selection_ids_bigint(v_selection, 'memberIds');
+  v_parent_ids := private.communication_selection_ids_bigint(v_selection, 'parentIds');
+  v_coach_ids := private.communication_selection_ids_uuid(v_selection, 'coachIds');
+  v_group_ids := private.communication_selection_ids_uuid(v_selection, 'groupIds');
+  v_program_ids := private.communication_selection_ids_uuid(v_selection, 'programIds');
+  v_include_guardians := coalesce((v_selection ->> 'includeLinkedGuardians')::boolean, true);
+
+  if exists (
+    select 1 from unnest(v_member_ids) as selected(id)
+    left join public.members as m on m.id = selected.id
+    where m.id is null or m.club_id is distinct from v_club
+  ) or exists (
+    select 1 from unnest(v_parent_ids) as selected(id)
+    left join public.parents as p on p.id = selected.id
+    where p.id is null or p.club_id is distinct from v_club
+  ) or exists (
+    select 1 from unnest(v_coach_ids) as selected(id)
+    left join public.coaches as c on c.id = selected.id
+    where c.id is null or c.club_id is distinct from v_club
+  ) or exists (
+    select 1 from unnest(v_group_ids) as selected(id)
+    left join public.groups as g on g.id = selected.id
+    where g.id is null or g.club_id is distinct from v_club
+  ) or exists (
+    select 1 from unnest(v_program_ids) as selected(id)
+    left join public.programs as p on p.id = selected.id
+    where p.id is null or p.club_id is distinct from v_club
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'cross_club');
+  end if;
+
+  v_key := 'e3-draft-' || v_draft.id::text;
+
+  select c.id
+    into v_campaign_id
+  from public.communication_campaigns as c
+  where c.club_id = v_club
+    and c.idempotency_key = v_key
+  for update;
+
+  if v_campaign_id is not null then
+    if exists (
+      select 1
+      from public.communication_campaigns as c
+      where c.id = v_campaign_id
+        and c.status is distinct from 'draft'
+    ) or private.communication_campaign_is_locked(v_campaign_id) then
+      return jsonb_build_object('ok', false, 'code', 'recipients_locked');
+    end if;
+
+    delete from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.club_id = v_club;
+
+    update public.communication_campaigns as c
+       set category = v_draft.category,
+           reply_mode = v_draft.reply_mode,
+           draft_id = v_draft.id,
+           initiated_by = v_uid
+     where c.id = v_campaign_id;
+  else
+    insert into public.communication_campaigns (
+      club_id, draft_id, category, status, reply_mode, initiated_by, idempotency_key
+    ) values (
+      v_club, v_draft.id, v_draft.category, 'draft', v_draft.reply_mode, v_uid, v_key
+    )
+    returning id into v_campaign_id;
+  end if;
+
+  create temporary table if not exists pg_temp.e3_candidates (
+    source_kind text not null,
+    display_name text,
+    email_original text,
+    member_id bigint,
+    parent_id bigint,
+    coach_id uuid,
+    group_id uuid,
+    program_id uuid,
+    related_member_ids bigint[] not null default '{}'::bigint[]
+  ) on commit drop;
+
+  delete from pg_temp.e3_candidates;
+
+  insert into pg_temp.e3_candidates (
+    source_kind, display_name, email_original, member_id, related_member_ids
+  )
+  select
+    'member',
+    btrim(m.first_name || ' ' || m.last_name),
+    m.email,
+    m.id,
+    array[m.id]
+  from public.members as m
+  where m.club_id = v_club
+    and m.id = any (v_member_ids);
+
+  insert into pg_temp.e3_candidates (
+    source_kind, display_name, email_original, member_id, group_id, program_id, related_member_ids
+  )
+  select distinct on (m.id)
+    case when g.id = any (v_group_ids) then 'group' else 'program' end,
+    btrim(m.first_name || ' ' || m.last_name),
+    m.email,
+    m.id,
+    g.id,
+    g.program_id,
+    array[m.id]
+  from public.members as m
+  join public.members_groups as mg on mg.member_id = m.id
+  join public.groups as g on g.id = mg.group_id
+  where m.club_id = v_club
+    and g.club_id = v_club
+    and coalesce(m.active, true)
+    and (
+      g.id = any (v_group_ids)
+      or g.program_id = any (v_program_ids)
+    )
+    and not (m.id = any (v_member_ids))
+  order by m.id, g.id;
+
+  insert into pg_temp.e3_candidates (
+    source_kind, display_name, email_original, parent_id, member_id, related_member_ids
+  )
+  select
+    'parent',
+    btrim(p.first_name || ' ' || p.last_name),
+    p.email,
+    p.id,
+    case
+      when count(distinct m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      ) = 1 then min(m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      )
+      else null
+    end,
+    coalesce(
+      array_agg(distinct m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      ),
+      '{}'::bigint[]
+    )
+  from public.parents as p
+  left join public.members_parents as mp on mp.parent_id = p.id
+  left join public.members as m
+    on m.id = mp.member_id
+   and m.club_id = v_club
+  where p.club_id = v_club
+    and (
+      p.id = any (v_parent_ids)
+      or (
+        v_include_guardians
+        and exists (
+          select 1
+          from public.members_parents as link
+          join public.members as linked
+            on linked.id = link.member_id
+           and linked.club_id = v_club
+          where link.parent_id = p.id
+            and (
+              linked.id = any (v_member_ids)
+              or exists (
+                select 1
+                from public.members_groups as mg
+                join public.groups as g on g.id = mg.group_id
+                where mg.member_id = linked.id
+                  and g.club_id = v_club
+                  and coalesce(linked.active, true)
+                  and (
+                    g.id = any (v_group_ids)
+                    or g.program_id = any (v_program_ids)
+                  )
+              )
+            )
+        )
+      )
+    )
+  group by p.id, p.first_name, p.last_name, p.email;
+
+  insert into pg_temp.e3_candidates (
+    source_kind, display_name, email_original, coach_id
+  )
+  select
+    'coach',
+    btrim(c.first_name || ' ' || c.last_name),
+    c.email,
+    c.id
+  from public.coaches as c
+  where c.club_id = v_club
+    and c.id = any (v_coach_ids);
+
+  for rec in
+    select *
+    from pg_temp.e3_candidates
+    order by
+      coalesce(private.normalize_communication_email(email_original), ''),
+      source_kind,
+      display_name,
+      coalesce(member_id, 0),
+      coalesce(parent_id, 0)
+  loop
+    v_skip := private.communication_classify_email(v_club, v_draft.category, rec.email_original);
+    v_email := private.normalize_communication_email(rec.email_original);
+    v_related := coalesce(rec.related_member_ids, '{}'::bigint[]);
+
+    if v_skip is null and v_email is not null then
+      select r.id
+        into v_existing
+      from public.communication_recipients as r
+      where r.campaign_id = v_campaign_id
+        and r.email_normalized = v_email
+        and r.skip_reason is null;
+
+      if v_existing is not null then
+        update public.communication_recipients as r
+           set related_member_ids = (
+             select coalesce(array_agg(distinct value order by value), '{}'::bigint[])
+             from unnest(r.related_member_ids || v_related) as value
+           ),
+           member_id = case
+             when (
+               select count(distinct value)
+               from unnest(r.related_member_ids || v_related) as value
+             ) = 1 then r.member_id
+             else null
+           end
+         where r.id = v_existing;
+        v_skip := 'duplicate';
+      end if;
+    end if;
+
+    insert into public.communication_recipients (
+      club_id,
+      campaign_id,
+      email_original,
+      email_normalized,
+      display_name,
+      source_kind,
+      member_id,
+      parent_id,
+      coach_id,
+      group_id,
+      program_id,
+      related_member_ids,
+      skip_reason
+    ) values (
+      v_club,
+      v_campaign_id,
+      rec.email_original,
+      v_email,
+      rec.display_name,
+      rec.source_kind,
+      rec.member_id,
+      rec.parent_id,
+      rec.coach_id,
+      rec.group_id,
+      rec.program_id,
+      v_related,
+      v_skip
+    );
+  end loop;
+
+  return jsonb_build_object(
+    'ok', true,
+    'campaign_id', v_campaign_id,
+    'status', 'draft',
+    'queued', false,
+    'provider_called', false
+  );
+exception
+  when others then
+    get stacked diagnostics
+      v_sqlstate = returned_sqlstate,
+      v_context = pg_exception_context,
+      v_table = table_name,
+      v_constraint = constraint_name;
+
+    v_frames := '[]'::jsonb;
+    begin
+      v_frames := private.sanitize_prepare_exception_frames(v_context);
+    exception
+      when others then
+        v_frames := '[]'::jsonb;
+    end;
+
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'save_failed',
+      'diagnostic', jsonb_build_object(
+        'sqlstate', case
+          when v_sqlstate ~ '^[0-9A-Z]{5}$' then v_sqlstate
+          else null
+        end,
+        'frames', v_frames,
+        'table_name', case
+          when v_table in (
+            'communication_drafts',
+            'communication_campaigns',
+            'communication_recipients',
+            'communication_messages',
+            'communication_preferences',
+            'communication_suppressions',
+            'members',
+            'parents',
+            'coaches',
+            'groups',
+            'programs',
+            'members_groups',
+            'members_parents',
+            'profiles'
+          ) then v_table
+          else null
+        end,
+        'constraint_name', case
+          when v_constraint ~ '^[a-z0-9_]+$' then v_constraint
+          else null
+        end
+      )
+    );
+end;
+$$;
+
+revoke all on function public.prepare_communication_campaign(uuid) from public, anon;
+grant execute on function public.prepare_communication_campaign(uuid) to authenticated, service_role;
+
+do $$
+declare
+  v_campaign_owner name;
+begin
+  select pg_get_userbyid(c.relowner)
+    into v_campaign_owner
+  from pg_class as c
+  join pg_namespace as n on n.oid = c.relnamespace
+  where n.nspname = 'public'
+    and c.relname = 'communication_campaigns';
+
+  if v_campaign_owner is null then
+    raise exception 'communications tables are missing';
+  end if;
+
+  execute format(
+    'alter function public.prepare_communication_campaign(uuid) owner to %I',
+    v_campaign_owner
+  );
+  execute format(
+    'alter function private.sanitize_prepare_exception_frames(text) owner to %I',
+    v_campaign_owner
+  );
+  execute format(
+    'grant execute on function private.sanitize_prepare_exception_frames(text) to %I',
+    v_campaign_owner
+  );
+end;
+$$;
+
+alter function public.prepare_communication_campaign(uuid) security definer;
+alter function public.prepare_communication_campaign(uuid) set search_path = '';
+
+commit;
