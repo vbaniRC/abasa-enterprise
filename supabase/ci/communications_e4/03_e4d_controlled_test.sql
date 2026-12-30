@@ -227,6 +227,23 @@ begin
   update public.communication_send_jobs
     set status = 'cancelled'
   where id = job_id;
+  result := public.record_communication_provider_event('re_e4d_cancel', 'evt-e4d-cancel', 'bounced', now());
+  result := public.complete_communication_e4d_test_job(job_id, 'reconcile', 're_e4d_cancel', 'cancelled');
+  if not exists (
+    select 1 from public.communication_messages
+    where id = (
+      select message_id from public.communication_send_jobs where id = job_id
+    )
+      and provider_message_id = 're_e4d_cancel'
+  ) then
+    raise exception 'cancelled E4D completion must keep the accepted provider id';
+  end if;
+  if exists (
+    select 1 from public.communication_unmatched_provider_events
+    where provider_message_id = 're_e4d_cancel'
+  ) then
+    raise exception 'cancelled E4D completion must apply the early webhook';
+  end if;
   result := public.complete_communication_e4d_test_job(job_id, 'reconcile', null, 'cancelled');
   if result->>'status' is distinct from 'cancelled' then
     raise exception 'reconcile must not overwrite a cancelled E4D job: %', result;

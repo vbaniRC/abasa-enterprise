@@ -393,6 +393,9 @@ begin
          and m.status = 'cancelled'
      ) then
     if length(btrim(coalesce(p_provider_message_id, ''))) > 0 then
+      perform pg_advisory_xact_lock(
+        hashtext('communication_provider:' || btrim(p_provider_message_id))::bigint
+      );
       update public.communication_messages
         set provider_message_id = btrim(p_provider_message_id)
       where id = v_job.message_id
@@ -401,6 +404,7 @@ begin
           or provider_message_id = btrim(p_provider_message_id)
         );
       perform private.apply_unmatched_communication_events(btrim(p_provider_message_id));
+      perform private.apply_pending_communication_events(v_job.message_id);
     end if;
     update public.communication_send_jobs
       set status = 'cancelled',
