@@ -124,6 +124,7 @@ async function setGates(sendingEnabled: boolean, e4dOnlyConfirm: boolean) {
     .update({
       sending_enabled: sendingEnabled,
       e4d_only_confirm: e4dOnlyConfirm,
+      updated_at: new Date().toISOString(),
     })
     .eq("id", true)
     .select("sending_enabled, e4d_only_confirm")
@@ -193,16 +194,45 @@ export async function closeFinishedE4DGates() {
 
   const controls = await adminClient()
     .from("communication_platform_controls")
-    .select("sending_enabled, e4d_only_confirm")
+    .select("sending_enabled, e4d_only_confirm, updated_at")
     .eq("id", true)
     .maybeSingle();
   const row = controls.data && !Array.isArray(controls.data) ? controls.data : null;
-  if (row?.sending_enabled === true || row?.e4d_only_confirm === true) {
-    await closeGates();
-  }
+  const gatesOpen = row?.sending_enabled === true || row?.e4d_only_confirm === true;
+  if (!gatesOpen) return;
+
+  const openedAt = row?.updated_at ? Date.parse(String(row.updated_at)) : Number.NaN;
+  const sendWindowFresh =
+    job?.status === "queued" &&
+    Number.isFinite(openedAt) &&
+    Date.now() - openedAt < 90_000;
+  if (sendWindowFresh) return;
+
+  await closeGates();
+}
+
+function isNextRedirect(error: unknown) {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "digest" in error &&
+      String((error as { digest?: unknown }).digest ?? "").startsWith("NEXT_REDIRECT")
+  );
 }
 
 export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
+  const access = await getDashboardAccess();
+  const isOwner = Boolean(access.profile && isClubOwnerProfile(access.profile));
+  if (!isOwner || access.clubId !== E4D_TEST_CLUB_ID) {
+    return {
+      outcome: "blocked",
+      code: "forbidden",
+      providerAccepted: false,
+      deliveryProven: false,
+      terminal: false,
+    };
+  }
+
   if (ownerSendInFlight) {
     return {
       outcome: "blocked",
@@ -215,8 +245,6 @@ export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
 
   ownerSendInFlight = true;
   try {
-    const access = await getDashboardAccess();
-    const isOwner = Boolean(access.profile && isClubOwnerProfile(access.profile));
     const result = await runE4DOwnerSend({
       isOwner,
       clubId: access.clubId,
@@ -229,13 +257,27 @@ export async function sendE4DTestEmailAction(): Promise<E4DOwnerSendView> {
     });
     revalidatePath(EMAILING_PATH);
     return result;
-  } catch {
-    await closeGates();
+  } catch (error) {
+    if (isNextRedirect(error)) throw error;
     const job = await readJob().catch(() => null);
+    const leaseActive =
+      job?.status === "claimed" &&
+      Boolean(job.leaseExpiresAt) &&
+      Date.parse(job.leaseExpiresAt ?? "") > Date.now();
     const untouched =
       job?.status === "queued" &&
       job.attemptCount === 0 &&
       job.providerOutcomeUnknown !== true;
+    const closed = leaseActive ? false : await closeGates();
+    if (!closed) {
+      return {
+        outcome: untouched ? "blocked" : "outcome_unknown",
+        code: "gates_still_open",
+        providerAccepted: false,
+        deliveryProven: false,
+        terminal: true,
+      };
+    }
     return {
       outcome: untouched ? "blocked" : "outcome_unknown",
       code: untouched ? "send_not_started" : "reconcile",

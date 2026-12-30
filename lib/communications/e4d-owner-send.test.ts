@@ -310,6 +310,12 @@ async function main() {
     assert.match(action, /runE4DControlledTestWorker/);
     assert.match(action, /ownerSendInFlight/);
     assert.match(action, /closeGates/);
+    assert.match(action, /isNextRedirect/);
+    assert.match(action, /sendWindowFresh/);
+    assert.match(action, /gates_still_open/);
+    assert.ok(
+      action.indexOf("getDashboardAccess") < action.indexOf("ownerSendInFlight = true")
+    );
     assert.doesNotMatch(action, /process-queue/);
     assert.doesNotMatch(action, /claim_communication_send_jobs/);
     assert.doesNotMatch(action, /COMMUNICATIONS_WORKER_SECRET/);
