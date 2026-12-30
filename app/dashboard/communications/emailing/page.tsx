@@ -6,7 +6,9 @@ import {
   listCommunicationTemplates,
 } from "@/app/dashboard/communications/_lib/actions";
 import { listSentCampaigns } from "@/app/dashboard/communications/_lib/delivery-actions";
+import { closeFinishedE4DGates } from "@/app/dashboard/communications/_lib/e4d-owner-send-action";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
+import { isClubOwnerProfile } from "@/app/dashboard/_lib/authz";
 import { resolveEmailingTab } from "@/app/dashboard/communications/_lib/emailing-navigation";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +19,11 @@ type PageProps = {
 };
 
 export default async function EmailingPage({ searchParams }: PageProps) {
-  await requireCommunicationsManager();
+  const access = await requireCommunicationsManager();
+  const showE4DOwnerSend = isClubOwnerProfile(access.profile);
+  if (showE4DOwnerSend) {
+    await closeFinishedE4DGates();
+  }
   const [templates, drafts, sent] = await Promise.all([
     listCommunicationTemplates(),
     listCommunicationDrafts(),
@@ -39,6 +45,7 @@ export default async function EmailingPage({ searchParams }: PageProps) {
         }
         sentCampaigns={sent.campaigns}
         sentError={!sent.ok ? sent.code : null}
+        showE4DOwnerSend={showE4DOwnerSend}
       />
     </Suspense>
   );
