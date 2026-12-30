@@ -1,0 +1,471 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  ModuleAlert,
+  ModuleCard,
+  ModuleShell,
+  ui,
+} from "@/app/dashboard/_components/ModuleShell";
+import { EmailPreview } from "@/app/dashboard/communications/_components/EmailPreview";
+import { LocaleSwitch } from "@/app/dashboard/communications/_components/LocaleSwitch";
+import { RecipientPicker } from "@/app/dashboard/communications/_components/RecipientPicker";
+import { RichTextEditor } from "@/app/dashboard/communications/_components/RichTextEditor";
+import type { CommunicationBranding, CommunicationTemplateRecord } from "@/app/dashboard/communications/_lib/actions";
+import {
+  loadComposeReplyReadiness,
+  prepareCommunicationCampaignAction,
+  previewCommunicationPersonalization,
+  previewCommunicationRecipients,
+  saveCommunicationComposeAction,
+  type ComposeDraftRecord,
+} from "@/app/dashboard/communications/_lib/compose-actions";
+import {
+  communicationsErrorMessage,
+  communicationsMessages,
+  resolveCommunicationsLocale,
+  type CommunicationsLocale,
+} from "@/app/dashboard/communications/_lib/i18n";
+import {
+  emptyRecipientSelection,
+  type RecipientPreview,
+  type RecipientSelection,
+  type ResolvedRecipient,
+} from "@/app/dashboard/communications/_lib/recipients";
+
+const LOCALE_KEY = "abasa-communications-locale";
+
+function classificationLabel(
+  copy: ReturnType<typeof communicationsMessages>,
+  value: ResolvedRecipient["classification"]
+) {
+  if (value === "missing_email") return copy.classificationMissing;
+  if (value === "invalid_email") return copy.classificationInvalid;
+  if (value === "duplicate") return copy.classificationDuplicate;
+  if (value === "suppressed") return copy.classificationSuppressed;
+  if (value === "unsubscribed") return copy.classificationUnsubscribed;
+  if (value === "preference") return copy.classificationPreference;
+  return copy.classificationEligible;
+}
+
+export function ComposeWorkspace({
+  branding,
+  templates,
+  draft,
+  initialTemplateId,
+}: {
+  branding: CommunicationBranding;
+  templates: CommunicationTemplateRecord[];
+  draft?: ComposeDraftRecord | null;
+  initialTemplateId?: string | null;
+}) {
+  const router = useRouter();
+  const startingTemplate = templates.find((item) => item.id === initialTemplateId);
+  const [locale, setLocale] = useState<CommunicationsLocale>("en");
+  const [draftId, setDraftId] = useState(draft?.id ?? null);
+  const [templateId, setTemplateId] = useState(
+    draft?.templateId ?? startingTemplate?.id ?? ""
+  );
+  const [category, setCategory] = useState<"operational" | "financial" | "marketing">(
+    draft?.category ?? startingTemplate?.category ?? "operational"
+  );
+  const [replyMode, setReplyMode] = useState(draft?.replyMode ?? "reply_enabled");
+  const [subject, setSubject] = useState(
+    draft?.subject ?? startingTemplate?.subject ?? ""
+  );
+  const [htmlBody, setHtmlBody] = useState(
+    draft?.htmlBody ?? startingTemplate?.htmlBody ?? "<p></p>"
+  );
+  const [brandingEnabled, setBrandingEnabled] = useState(
+    draft?.brandingEnabled ?? startingTemplate?.brandingEnabled ?? true
+  );
+  const [selection, setSelection] = useState<RecipientSelection>(
+    draft?.recipientSelection ?? emptyRecipientSelection()
+  );
+  const [preview, setPreview] = useState<RecipientPreview | null>(null);
+  const [inspected, setInspected] = useState<ResolvedRecipient | null>(null);
+  const [personalization, setPersonalization] = useState<{
+    subject: string;
+    htmlBody: string;
+    usedNeutralMemberFallback: boolean;
+  } | null>(null);
+  const [replyReady, setReplyReady] = useState(false);
+  const inspectSeq = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
+
+  const copy = communicationsMessages(locale);
+  const error = errorCode ? communicationsErrorMessage(errorCode, locale) : null;
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(LOCALE_KEY);
+    if (stored) setLocale(resolveCommunicationsLocale(stored));
+    void loadComposeReplyReadiness().then((result) => {
+      if (result.ok) setReplyReady(result.replyReady);
+    });
+  }, []);
+
+  const selectedTemplate = useMemo(
+    () => templates.find((item) => item.id === templateId) ?? null,
+    [templates, templateId]
+  );
+
+  async function saveDraft() {
+    setBusy(true);
+    setErrorCode(null);
+    setNotice(null);
+    try {
+      const result = await saveCommunicationComposeAction({
+        draftId,
+        templateId: templateId || null,
+        category,
+        replyMode,
+        subject,
+        htmlBody,
+        brandingEnabled,
+        selection,
+      });
+      if (!result.ok || !("draftId" in result) || !result.draftId) {
+        if ("draftId" in result && result.draftId) {
+          setDraftId(result.draftId);
+        }
+        setErrorCode(!result.ok && "code" in result ? result.code : "save_failed");
+        return null;
+      }
+      setDraftId(result.draftId);
+      setNotice(copy.saved);
+      if (draft?.id !== result.draftId) {
+        router.replace(`/dashboard/communications/emailing/compose/${result.draftId}`);
+      }
+      return result.draftId;
+    } catch {
+      setErrorCode("save_failed");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewRecipients() {
+    setBusy(true);
+    setErrorCode(null);
+    try {
+      const result = await previewCommunicationRecipients({
+        category,
+        replyMode,
+        selection,
+      });
+      if (!result.ok || !("preview" in result)) {
+        setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+        return;
+      }
+      setPreview(result.preview);
+    } catch {
+      setErrorCode("load_failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function inspect(recipient: ResolvedRecipient) {
+    const seq = inspectSeq.current + 1;
+    inspectSeq.current = seq;
+    setInspected(recipient);
+    setPersonalization(null);
+    const result = await previewCommunicationPersonalization({
+      subject,
+      htmlBody,
+      recipientKey: recipient.key,
+      category,
+      replyMode,
+      selection,
+    });
+    if (seq !== inspectSeq.current) return;
+    if (!result.ok || !("preview" in result) || !("values" in result.preview)) {
+      setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+      return;
+    }
+    setPersonalization({
+      subject: result.preview.subject,
+      htmlBody: result.preview.htmlBody,
+      usedNeutralMemberFallback: result.preview.values.usedNeutralMemberFallback,
+    });
+  }
+
+  async function prepare() {
+    const savedId = await saveDraft();
+    if (!savedId) return;
+    setBusy(true);
+    setErrorCode(null);
+    try {
+      const result = await prepareCommunicationCampaignAction(savedId);
+      if (!result.ok) {
+        setErrorCode("code" in result ? result.code : "save_failed");
+        return;
+      }
+      setNotice(copy.campaignPrepared);
+      await reviewRecipients();
+    } catch {
+      setErrorCode("save_failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModuleShell
+      eyebrow={copy.eyebrow}
+      title={copy.composeTitle}
+      description={copy.noSendPhase}
+      backHref="/dashboard/communications/emailing?tab=compose"
+      backLabel={copy.back}
+      action={
+        <LocaleSwitch
+          locale={locale}
+          copy={copy}
+          onChange={(next) => {
+            setLocale(next);
+            window.localStorage.setItem(LOCALE_KEY, next);
+          }}
+        />
+      }
+    >
+      {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
+      {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
+      <ModuleAlert tone="warning">{copy.noSendPhase}</ModuleAlert>
+
+      <ModuleCard title={copy.composeTitle}>
+        <div className="grid gap-4">
+          <label className={ui.label}>
+            {copy.templateSelect}
+            <select
+              className={ui.input}
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+            >
+              <option value="">{copy.templateNone}</option>
+              {templates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedTemplate ? (
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              onClick={() => {
+                setCategory(selectedTemplate.category);
+                setSubject(selectedTemplate.subject);
+                setHtmlBody(selectedTemplate.htmlBody);
+                setBrandingEnabled(selectedTemplate.brandingEnabled);
+              }}
+            >
+              {copy.applyTemplate}
+            </button>
+          ) : null}
+          <label className={ui.label}>
+            {copy.subject}
+            <input
+              className={ui.input}
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+            />
+          </label>
+          <label className={ui.label}>
+            {copy.category}
+            <select
+              className={ui.input}
+              value={category}
+              onChange={(event) =>
+                setCategory(
+                  event.target.value === "financial" || event.target.value === "marketing"
+                    ? event.target.value
+                    : "operational"
+                )
+              }
+            >
+              <option value="operational">{copy.operational}</option>
+              <option value="financial">{copy.financial}</option>
+              <option value="marketing">{copy.marketing}</option>
+            </select>
+          </label>
+          <label className={ui.label}>
+            {copy.replyMode}
+            <select
+              className={ui.input}
+              value={replyMode}
+              onChange={(event) =>
+                setReplyMode(event.target.value === "no_reply" ? "no_reply" : "reply_enabled")
+              }
+            >
+              <option value="reply_enabled">{copy.replyEnabled}</option>
+              <option value="no_reply">{copy.noReply}</option>
+            </select>
+          </label>
+          <p className="text-sm text-content-muted">{copy.replyReadyHelp}</p>
+          {replyMode === "reply_enabled" && !replyReady ? (
+            <ModuleAlert tone="warning">{copy.replyNotReady}</ModuleAlert>
+          ) : null}
+          <label className="flex items-start gap-3 text-sm text-content">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={brandingEnabled}
+              onChange={(event) => setBrandingEnabled(event.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-heading">{copy.branding}</span>
+              <span className="mt-1 block text-content-muted">{copy.brandingHelp}</span>
+            </span>
+          </label>
+          <div>
+            <p id="compose-body-label" className={ui.label}>
+              {copy.body}
+            </p>
+            <RichTextEditor
+              value={htmlBody}
+              onChange={setHtmlBody}
+              copy={copy}
+              labelledBy="compose-body-label"
+            />
+          </div>
+        </div>
+      </ModuleCard>
+
+      <ModuleCard title={copy.recipients}>
+        <RecipientPicker copy={copy} selection={selection} onChange={setSelection} />
+        <div className="mt-4">
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            disabled={busy}
+            onClick={() => void reviewRecipients()}
+          >
+            {copy.resolveRecipients}
+          </button>
+        </div>
+      </ModuleCard>
+
+      {preview ? (
+        <ModuleCard title={copy.recipientPreview} description={copy.noSendPhase}>
+          <div className="grid gap-2 text-sm text-content">
+            <p>
+              {copy.totalSelected}: {preview.selectedEntityCount}
+            </p>
+            <p>
+              {copy.uniqueEligible}: {preview.uniqueEligibleCount}
+            </p>
+            <p>
+              {copy.excludedRecipients}: {preview.excludedCount}
+            </p>
+            <p>
+              {copy.sharedAddresses}: {preview.sharedAddressCount}
+            </p>
+            <p>
+              {copy.relatedMembers}: {preview.relatedMemberCount}
+            </p>
+            <p>
+              {copy.category}: {copy[preview.category]}
+            </p>
+            <p>
+              {copy.replyMode}:{" "}
+              {preview.replyMode === "no_reply" ? copy.noReply : copy.replyEnabled}
+            </p>
+          </div>
+          <div className={`${ui.tableWrap} mt-4`}>
+            <table className={ui.table}>
+              <thead className={ui.thead}>
+                <tr>
+                  <th className={ui.th}>{copy.name}</th>
+                  <th className={ui.th}>Email</th>
+                  <th className={ui.th}>{copy.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.recipients.map((recipient) => (
+                  <tr key={recipient.key} className={ui.tr}>
+                    <td className={ui.td}>{recipient.displayName}</td>
+                    <td className={ui.td}>
+                      {recipient.emailNormalized ?? classificationLabel(copy, recipient.classification)}
+                    </td>
+                    <td className={ui.td}>
+                      <button
+                        type="button"
+                        className={ui.link}
+                        onClick={() => void inspect(recipient)}
+                      >
+                        {copy.inspectRecipient}: {classificationLabel(copy, recipient.classification)}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </ModuleCard>
+      ) : null}
+
+      {inspected && personalization ? (
+        <ModuleCard title={copy.personalizationPreview}>
+          {inspected.sharedAddress || inspected.relatedMemberIds.length > 1 ? (
+            <p className="mb-3 text-sm text-content-muted">{copy.neutralFallback}</p>
+          ) : null}
+          <p className="text-sm text-heading">{personalization.subject}</p>
+          <div
+            className="prose mt-3 max-w-none text-sm"
+            dangerouslySetInnerHTML={{ __html: personalization.htmlBody }}
+          />
+          {inspected.relatedMemberNames.length > 0 ? (
+            <p className="mt-3 text-sm text-content-muted">
+              {copy.relatedMembers}: {inspected.relatedMemberNames.join(", ")}
+            </p>
+          ) : null}
+        </ModuleCard>
+      ) : null}
+
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          className={ui.btnPrimary}
+          disabled={busy}
+          onClick={() => void saveDraft()}
+        >
+          {copy.saveDraft}
+        </button>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          disabled={busy}
+          onClick={() => void prepare()}
+        >
+          {copy.prepareCampaign}
+        </button>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          onClick={() => setShowEmailPreview((current) => !current)}
+        >
+          {copy.preview}
+        </button>
+      </div>
+
+      {showEmailPreview ? (
+        <ModuleCard title={copy.previewTitle}>
+          <EmailPreview
+            subject={subject}
+            htmlBody={htmlBody}
+            brandingEnabled={brandingEnabled}
+            branding={branding}
+            copy={copy}
+          />
+        </ModuleCard>
+      ) : null}
+    </ModuleShell>
+  );
+}

@@ -145,8 +145,19 @@ export function EmailingWorkspace({
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
 
       {tab === "compose" ? (
-        <ModuleCard title={copy.composeTitle}>
+        <ModuleCard title={copy.composeTitle} description={copy.noSendPhase}>
           <p className="text-sm leading-6 text-content-muted">{copy.composeBody}</p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link href="/dashboard/communications/emailing/compose" className={ui.btnPrimary}>
+              {copy.startBlank}
+            </Link>
+            <Link
+              href="/dashboard/communications/emailing?tab=templates"
+              className={ui.btnSecondary}
+            >
+              {copy.startFromTemplate}
+            </Link>
+          </div>
         </ModuleCard>
       ) : null}
 
@@ -250,6 +261,12 @@ export function EmailingWorkspace({
                             >
                               {copy.preview}
                             </Link>
+                            <Link
+                              className={ui.link}
+                              href={`/dashboard/communications/emailing/compose?template=${template.id}`}
+                            >
+                              {copy.startFromTemplate}
+                            </Link>
                             <button
                               type="button"
                               className={ui.link}
@@ -304,6 +321,12 @@ export function EmailingWorkspace({
                       <td className={ui.td}>{draft.updatedAt.slice(0, 16).replace("T", " ")}</td>
                       <td className={ui.td}>
                         <div className="flex flex-wrap gap-2">
+                          <Link
+                            className={ui.link}
+                            href={`/dashboard/communications/emailing/compose/${draft.id}`}
+                          >
+                            {copy.openCompose}
+                          </Link>
                           <Link
                             className={ui.link}
                             href={`/dashboard/communications/emailing/drafts/${draft.id}`}
