@@ -9,18 +9,34 @@ export type QueueJob = {
   messageId: string;
   idempotencyKey: string;
   attemptCount: number;
-  status: "queued" | "claimed" | "retry" | "submitted" | "unknown" | "dead" | "cancelled";
+  status:
+    | "queued"
+    | "claimed"
+    | "retry"
+    | "submitted"
+    | "unknown"
+    | "dead"
+    | "cancelled"
+    | "reconcile";
   providerMessageId: string | null;
   message: OutboundEmailMessage;
+};
+
+export type SendEligibility = {
+  eligible: boolean;
+  cancelled?: boolean;
+  skipReason?: string | null;
 };
 
 export type QueueStore = {
   claim: (workerId: string, limit: number) => Promise<QueueJob[]>;
   isCancelled?: (jobId: string) => Promise<boolean>;
+  revalidate?: (jobId: string) => Promise<SendEligibility>;
   markSubmitted: (jobId: string, providerMessageId: string) => Promise<void>;
   markRetry: (jobId: string, delayMs: number, code: string) => Promise<void>;
   markUnknown: (jobId: string, code: string) => Promise<void>;
   markDead: (jobId: string, code: string) => Promise<void>;
+  markSuppressed?: (jobId: string, code: string) => Promise<void>;
 };
 
 export async function processCommunicationQueue(input: {
@@ -39,7 +55,7 @@ export async function processCommunicationQueue(input: {
   let processed = 0;
 
   for (const job of jobs) {
-    if (job.status === "cancelled") {
+    if (job.status === "cancelled" || job.status === "reconcile") {
       continue;
     }
     if (input.store.isCancelled && (await input.store.isCancelled(job.id))) {
@@ -49,6 +65,43 @@ export async function processCommunicationQueue(input: {
       await input.store.markSubmitted(job.id, job.providerMessageId);
       processed += 1;
       continue;
+    }
+    if (job.attemptCount > input.maxRetryAttempts) {
+      await input.store.markUnknown(job.id, "unknown_exhausted");
+      processed += 1;
+      continue;
+    }
+
+    if (input.store.revalidate) {
+      let eligibility: SendEligibility;
+      try {
+        eligibility = await input.store.revalidate(job.id);
+      } catch {
+        if (job.attemptCount < input.maxRetryAttempts) {
+          await input.store.markRetry(
+            job.id,
+            retryDelayMs(job.attemptCount + 1),
+            "eligibility_unavailable"
+          );
+        } else {
+          await input.store.markDead(job.id, "eligibility_unavailable");
+        }
+        processed += 1;
+        continue;
+      }
+      if (eligibility.cancelled) {
+        continue;
+      }
+      if (!eligibility.eligible) {
+        const code = eligibility.skipReason || "suppressed";
+        if (input.store.markSuppressed) {
+          await input.store.markSuppressed(job.id, code);
+        } else {
+          await input.store.markDead(job.id, code);
+        }
+        processed += 1;
+        continue;
+      }
     }
 
     try {
