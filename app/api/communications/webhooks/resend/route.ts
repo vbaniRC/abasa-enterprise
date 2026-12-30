@@ -58,14 +58,7 @@ export async function POST(request: Request) {
         .eq("provider", "resend")
         .eq("provider_event_id", providerEventId)
         .maybeSingle();
-      if (recorded.data) return true;
-      const unmatched = await client
-        .from("communication_unmatched_provider_events")
-        .select("id")
-        .eq("provider", "resend")
-        .eq("provider_event_id", providerEventId)
-        .maybeSingle();
-      return Boolean(unmatched.data);
+      return Boolean(recorded.data);
     },
     async storeUnmatched(event) {
       if (!client) {

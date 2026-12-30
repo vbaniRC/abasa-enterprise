@@ -608,6 +608,14 @@ async function main() {
     assert.match(source("app/dashboard/communications/_lib/delivery-actions.ts"), /sending_disabled/);
     assert.match(source("app/dashboard/communications/_lib/delivery-actions.ts"), /requireCommunicationsManager/);
     assert.match(source("app/api/communications/webhooks/resend/route.ts"), /verifyWebhookSignature|processResendWebhook/);
+    assert.doesNotMatch(
+      source("app/api/communications/webhooks/resend/route.ts"),
+      /communication_unmatched_provider_events/
+    );
+    assert.match(
+      source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"),
+      /Provider acceptance is irreversible/
+    );
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /sending_enabled boolean not null default false/);
     assert.match(source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"), /Client-supplied p_email is ignored/);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);

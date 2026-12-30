@@ -850,24 +850,6 @@ begin
     return jsonb_build_object('ok', true, 'status', 'submitted', 'duplicate', true);
   end if;
 
-  if v_job.status = 'cancelled' then
-    return jsonb_build_object('ok', true, 'status', 'cancelled', 'duplicate', true);
-  end if;
-
-  if exists (
-    select 1
-    from public.communication_messages as m
-    where m.id = v_job.message_id
-      and m.status = 'cancelled'
-  ) then
-    update public.communication_send_jobs
-      set status = 'cancelled',
-          lease_expires_at = null,
-          updated_at = now()
-    where id = v_job.id;
-    return jsonb_build_object('ok', true, 'status', 'cancelled');
-  end if;
-
   select * into v_controls from public.communication_platform_controls where id;
 
   if v_outcome = 'submitted' then
@@ -875,9 +857,44 @@ begin
       return jsonb_build_object('ok', false, 'code', 'invalid');
     end if;
 
+    perform pg_advisory_xact_lock(
+      hashtext('communication_provider:' || btrim(p_provider_message_id))::bigint
+    );
+
+    -- Provider acceptance is irreversible. Persist the id even if a manager
+    -- cancelled while the send was in flight, so later webhooks can match.
     update public.communication_messages
-      set provider_message_id = btrim(p_provider_message_id),
-          status = case when status = 'queued' then 'sending' else status end
+      set provider_message_id = btrim(p_provider_message_id)
+    where id = v_job.message_id
+      and (
+        provider_message_id is null
+        or provider_message_id = btrim(p_provider_message_id)
+      );
+
+    if v_job.status = 'cancelled'
+       or exists (
+         select 1
+         from public.communication_messages as m
+         where m.id = v_job.message_id
+           and m.status = 'cancelled'
+       ) then
+      update public.communication_send_jobs
+        set status = 'cancelled',
+            lease_expires_at = null,
+            updated_at = now()
+      where id = v_job.id;
+      perform private.apply_unmatched_communication_events(btrim(p_provider_message_id));
+      perform private.apply_pending_communication_events(v_job.message_id);
+      perform private.refresh_communication_campaign_status(v_job.campaign_id);
+      return jsonb_build_object(
+        'ok', true,
+        'status', 'cancelled',
+        'provider_message_id', btrim(p_provider_message_id)
+      );
+    end if;
+
+    update public.communication_messages
+      set status = case when status = 'queued' then 'sending' else status end
     where id = v_job.message_id;
 
     update public.communication_messages
@@ -897,6 +914,24 @@ begin
     perform private.apply_pending_communication_events(v_job.message_id);
     perform private.refresh_communication_campaign_status(v_job.campaign_id);
     return jsonb_build_object('ok', true, 'status', 'submitted');
+  end if;
+
+  if v_job.status = 'cancelled' then
+    return jsonb_build_object('ok', true, 'status', 'cancelled', 'duplicate', true);
+  end if;
+
+  if exists (
+    select 1
+    from public.communication_messages as m
+    where m.id = v_job.message_id
+      and m.status = 'cancelled'
+  ) then
+    update public.communication_send_jobs
+      set status = 'cancelled',
+          lease_expires_at = null,
+          updated_at = now()
+    where id = v_job.id;
+    return jsonb_build_object('ok', true, 'status', 'cancelled');
   end if;
 
   if v_outcome = 'unknown' then
@@ -962,16 +997,21 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden');
   end if;
 
+  if length(btrim(coalesce(p_provider_message_id, ''))) = 0
+     or length(btrim(coalesce(p_provider_event_id, ''))) = 0 then
+    return jsonb_build_object('ok', false, 'code', 'invalid');
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtext('communication_provider:' || btrim(p_provider_message_id))::bigint
+  );
+
   select * into v_message
   from public.communication_messages as m
   where m.provider = 'resend'
-    and m.provider_message_id = btrim(coalesce(p_provider_message_id, ''));
+    and m.provider_message_id = btrim(p_provider_message_id);
 
   if v_message.id is null then
-    if length(btrim(coalesce(p_provider_message_id, ''))) = 0
-       or length(btrim(coalesce(p_provider_event_id, ''))) = 0 then
-      return jsonb_build_object('ok', false, 'code', 'invalid');
-    end if;
     insert into public.communication_unmatched_provider_events (
       provider, provider_message_id, provider_event_id, event_type, occurred_at
     ) values (
@@ -982,7 +1022,16 @@ begin
       coalesce(p_occurred_at, now())
     )
     on conflict (provider, provider_event_id) do nothing;
-    return jsonb_build_object('ok', true, 'unmatched', true);
+
+    -- Submission may have stored the provider id after the first lookup.
+    select * into v_message
+    from public.communication_messages as m
+    where m.provider = 'resend'
+      and m.provider_message_id = btrim(p_provider_message_id);
+
+    if v_message.id is null then
+      return jsonb_build_object('ok', true, 'unmatched', true);
+    end if;
   end if;
 
   if v_event in ('delayed', 'ignored') then
@@ -991,12 +1040,22 @@ begin
     ) values (
       v_message.club_id, v_message.id, 'resend', btrim(p_provider_event_id), v_event, coalesce(p_occurred_at, now())
     );
+    delete from public.communication_unmatched_provider_events
+    where provider = 'resend'
+      and provider_event_id = btrim(p_provider_event_id);
     return jsonb_build_object('ok', true, 'status_changed', false);
   end if;
 
   v_recorded := public.record_communication_delivery_event(
     v_message.id, p_provider_event_id, v_event, p_occurred_at
   );
+
+  if coalesce((v_recorded->>'ok')::boolean, false) is true
+     or v_recorded->>'code' = 'duplicate_event' then
+    delete from public.communication_unmatched_provider_events
+    where provider = 'resend'
+      and provider_event_id = btrim(p_provider_event_id);
+  end if;
 
   if v_event in ('bounced', 'complained') then
     v_email := private.normalize_communication_email(v_message.recipient_email);

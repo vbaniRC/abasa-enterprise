@@ -21,6 +21,7 @@ declare
   member_user uuid := '55555555-5555-4555-8555-555555555555';
   owner_b uuid := '66666666-6666-4666-8666-666666666666';
   member_a_id bigint;
+  member_race_id bigint;
   member_b_id bigint;
   parent_a_id bigint;
   draft_id uuid;
@@ -45,6 +46,10 @@ begin
   insert into public.members (club_id, first_name, last_name, email)
   values (club_a, 'Ana', 'A', 'ana@example.test')
   returning id into member_a_id;
+
+  insert into public.members (club_id, first_name, last_name, email)
+  values (club_a, 'Ria', 'Race', 'cancel-race@example.test')
+  returning id into member_race_id;
 
   insert into public.members (club_id, first_name, last_name, email)
   values (club_b, 'Boris', 'B', 'boris@example.test')
@@ -339,6 +344,85 @@ begin
       and reason = 'complaint'
   ) then
     raise exception 'complaint must create a club suppression';
+  end if;
+
+  insert into public.communication_unmatched_provider_events (
+    provider, provider_message_id, provider_event_id, event_type, occurred_at
+  ) values (
+    'resend', 're_123', 'evt-leftover-delivered', 'delivered', now()
+  );
+  result := public.record_communication_provider_event('re_123', 'evt-leftover-delivered', 'delivered', now());
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'leftover unmatched event must apply after the provider id exists: %', result;
+  end if;
+  if exists (
+    select 1 from public.communication_unmatched_provider_events
+    where provider_event_id = 'evt-leftover-delivered'
+  ) then
+    raise exception 'applied unmatched event must leave the unmatched buffer';
+  end if;
+
+  update public.communication_platform_controls
+    set sending_enabled = true
+  where id;
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled', 'Cancel race', '<p>Hi {{member_first_name}}</p>', 'Hi', null
+  );
+  draft_id := (result->>'draft_id')::uuid;
+  result := public.update_communication_compose(
+    draft_id, 'operational', 'reply_enabled',
+    'Cancel race', '<p>Hi {{member_first_name}}</p>', 'Hi', true,
+    jsonb_build_object('memberIds', jsonb_build_array(member_race_id), 'includeLinkedGuardians', false)
+  );
+  result := public.confirm_communication_campaign_send(draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'cancel-race confirm must queue: %', result;
+  end if;
+  v_campaign_id := (result->>'campaign_id')::uuid;
+  select id into message_id
+  from public.communication_messages
+  where public.communication_messages.campaign_id = v_campaign_id
+  limit 1;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  claimed := public.claim_communication_send_jobs('worker-a', 10);
+  job_id := ((claimed->'jobs'->0)->>'job_id')::uuid;
+  if job_id is null then
+    raise exception 'cancel-race claim must return the queued job';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.transition_communication_message_status(message_id, 'cancelled');
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'manager must cancel a claimed queued message: %', result;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  result := public.complete_communication_send_job(job_id, 'submitted', 're_cancel_late', null);
+  if result->>'status' is distinct from 'cancelled' then
+    raise exception 'late provider acceptance must keep the cancelled job terminal: %', result;
+  end if;
+  if not exists (
+    select 1 from public.communication_messages
+    where id = message_id
+      and status = 'cancelled'
+      and provider_message_id = 're_cancel_late'
+  ) then
+    raise exception 'cancelled acceptance must still store the provider message id';
+  end if;
+  result := public.record_communication_provider_event('re_cancel_late', 'evt-cancel-bounce', 'bounced', now());
+  if not exists (
+    select 1 from public.communication_suppressions
+    where club_id = club_a
+      and email_normalized = 'cancel-race@example.test'
+      and reason = 'bounce'
+  ) then
+    raise exception 'bounce after cancelled acceptance must still suppress: %', result;
   end if;
 
   perform set_config('request.jwt.claim.sub', owner_coach_a::text, true);
