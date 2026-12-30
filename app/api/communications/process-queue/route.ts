@@ -89,6 +89,7 @@ export async function POST(request: Request) {
           messageId: String(job.message_id),
           idempotencyKey: String(job.idempotency_key),
           attemptCount: Number(job.attempt_count ?? 0),
+          priorUnknown: job.prior_unknown === true,
           status:
             job.message_status === "cancelled" || job.status === "cancelled"
               ? "cancelled"

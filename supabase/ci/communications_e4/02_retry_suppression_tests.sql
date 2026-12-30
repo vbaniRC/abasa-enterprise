@@ -7,6 +7,7 @@ declare
   owner_a uuid := '11111111-1111-4111-8111-111111111111';
   owner_b uuid := '66666666-6666-4666-8666-666666666666';
   member_retry_id bigint;
+  member_unknown_suppress_id bigint;
   member_lease_id bigint;
   member_bounce_id bigint;
   member_complaint_id bigint;
@@ -36,6 +37,9 @@ begin
   insert into public.members (club_id, first_name, last_name, email)
   values (club_a, 'Retry', 'Case', 'retry-case@example.test')
   returning id into member_retry_id;
+  insert into public.members (club_id, first_name, last_name, email)
+  values (club_a, 'UnknownSuppress', 'Case', 'unknown-suppress@example.test')
+  returning id into member_unknown_suppress_id;
   insert into public.members (club_id, first_name, last_name, email)
   values (club_a, 'Lease', 'Case', 'lease-case@example.test')
   returning id into member_lease_id;
@@ -137,6 +141,30 @@ begin
   if jsonb_array_length(coalesce(claimed->'jobs', '[]'::jsonb)) <> 0 then
     raise exception 'exhausted jobs must not be submitted again';
   end if;
+
+  update public.communication_platform_controls
+    set max_queued_per_club = 1
+  where id;
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled', 'Queue limit', '<p>Hi</p>', 'Hi', null
+  );
+  draft_id := (result->>'draft_id')::uuid;
+  perform public.update_communication_compose(
+    draft_id, 'operational', 'reply_enabled',
+    'Queue limit', '<p>Hi</p>', 'Hi', true,
+    jsonb_build_object('memberIds', jsonb_build_array(member_lease_id), 'includeLinkedGuardians', false)
+  );
+  result := public.confirm_communication_campaign_send(draft_id);
+  if result->>'code' is distinct from 'queue_limit' then
+    raise exception 'reconcile jobs must still consume the club queue limit: %', result;
+  end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  update public.communication_platform_controls
+    set max_queued_per_club = 500
+  where id;
   claimed := public.claim_communication_send_jobs('worker-b', 10);
   if jsonb_array_length(coalesce(claimed->'jobs', '[]'::jsonb)) <> 0 then
     raise exception 'concurrent workers must not bypass the retry ceiling';
@@ -145,6 +173,58 @@ begin
   result := public.complete_communication_send_job(job_id, 'unknown', null, 'timeout');
   if result->>'status' is distinct from 'reconcile' then
     raise exception 'reconcile completion must stay terminal: %', result;
+  end if;
+
+  -- Unknown outcome followed by suppression must reconcile, not cancel.
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled', 'Unknown suppress', '<p>Hi</p>', 'Hi', null
+  );
+  draft_id := (result->>'draft_id')::uuid;
+  perform public.update_communication_compose(
+    draft_id, 'operational', 'reply_enabled',
+    'Unknown suppress', '<p>Hi</p>', 'Hi', true,
+    jsonb_build_object('memberIds', jsonb_build_array(member_unknown_suppress_id), 'includeLinkedGuardians', false)
+  );
+  result := public.confirm_communication_campaign_send(draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'unknown-suppress confirm must queue: %', result;
+  end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  claimed := public.claim_communication_send_jobs('worker-a', 10);
+  job_id := ((claimed->'jobs'->0)->>'job_id')::uuid;
+  result := public.complete_communication_send_job(job_id, 'unknown', null, 'timeout');
+  update public.communication_send_jobs set next_attempt_at = now() where id = job_id;
+  claimed := public.claim_communication_send_jobs('worker-a', 10);
+  if coalesce((claimed->'jobs'->0->>'prior_unknown')::boolean, false) is not true then
+    raise exception 'unknown retry claim must expose prior_unknown';
+  end if;
+  job_id := ((claimed->'jobs'->0)->>'job_id')::uuid;
+  perform set_config('request.jwt.claim.sub', owner_a::text, true);
+  execute 'set local role authenticated';
+  result := public.add_communication_suppression('unknown-suppress@example.test', 'bounce', null, null);
+  perform set_config('request.jwt.claim.sub', '', true);
+  execute 'reset role';
+  result := public.revalidate_communication_send_job(job_id);
+  if result->>'skip_reason' is distinct from 'suppressed' then
+    raise exception 'unknown retry must still see later suppression: %', result;
+  end if;
+  result := public.complete_communication_send_job(job_id, 'unknown', null, 'suppressed');
+  if result->>'status' is distinct from 'reconcile' then
+    raise exception 'suppressed unknown retry must reconcile rather than cancel: %', result;
+  end if;
+  if exists (
+    select 1 from public.communication_messages as m
+    join public.communication_send_jobs as j on j.message_id = m.id
+    where j.id = job_id and (m.status = 'cancelled' or j.status = 'cancelled')
+  ) then
+    raise exception 'unknown retry must not cancel a possibly accepted send';
+  end if;
+  result := public.complete_communication_send_job(job_id, 'dead', null, 'eligibility_unavailable');
+  if result->>'status' is distinct from 'reconcile' then
+    raise exception 'eligibility failure after unknown must stay reconcilable: %', result;
   end if;
 
   -- Lease expiry must not reset attempts.

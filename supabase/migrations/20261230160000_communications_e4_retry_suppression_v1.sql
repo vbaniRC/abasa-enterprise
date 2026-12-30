@@ -88,6 +88,7 @@ begin
         end,
         last_error_code = case
           when j.attempt_count >= v_max then coalesce(j.last_error_code, 'unknown_exhausted')
+          when j.provider_attempt_started_at is not null then coalesce(j.last_error_code, 'unknown_outcome')
           else j.last_error_code
         end,
         claimed_at = null,
@@ -147,6 +148,10 @@ begin
         'idempotency_key', j.idempotency_key,
         'attempt_count', j.attempt_count,
         'status', j.status,
+        'last_error_code', j.last_error_code,
+        'prior_unknown', j.last_error_code in (
+          'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
+        ),
         'message_status', m.status,
         'provider_message_id', m.provider_message_id,
         'from_display_name', m.from_display_name,
@@ -289,6 +294,24 @@ begin
   end if;
 
   if v_outcome = 'suppressed' then
+    -- A prior unknown outcome may already have been accepted. Do not cancel
+    -- or drop the chance to recover the provider id.
+    if v_job.last_error_code in (
+      'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
+    ) then
+      update public.communication_send_jobs
+        set status = 'reconcile',
+            last_error_code = coalesce(p_error_code, 'suppressed_after_unknown'),
+            lease_expires_at = null,
+            updated_at = now()
+      where id = v_job.id;
+      return jsonb_build_object(
+        'ok', true,
+        'status', 'reconcile',
+        'code', 'suppressed_after_unknown'
+      );
+    end if;
+
     update public.communication_send_jobs
       set status = 'cancelled',
           last_error_code = coalesce(p_error_code, 'suppressed'),
@@ -346,6 +369,22 @@ begin
     return jsonb_build_object('ok', true, 'status', 'retry');
   end if;
 
+  if v_job.last_error_code in (
+    'timeout', 'unknown_outcome', 'unknown_exhausted', 'eligibility_unavailable'
+  ) then
+    update public.communication_send_jobs
+      set status = 'reconcile',
+          last_error_code = coalesce(p_error_code, 'unknown_exhausted'),
+          lease_expires_at = null,
+          updated_at = now()
+    where id = v_job.id;
+    return jsonb_build_object(
+      'ok', true,
+      'status', 'reconcile',
+      'code', 'unknown_exhausted'
+    );
+  end if;
+
   update public.communication_send_jobs
     set status = 'dead',
         last_error_code = coalesce(p_error_code, 'failed'),
@@ -388,14 +427,19 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden');
   end if;
 
+  -- Match manager cancellation lock order: campaign, message, then job.
   select * into v_job
   from public.communication_send_jobs
-  where id = p_job_id
-  for update;
+  where id = p_job_id;
 
   if v_job.id is null then
     return jsonb_build_object('ok', false, 'code', 'not_found');
   end if;
+
+  select * into v_campaign
+  from public.communication_campaigns
+  where id = v_job.campaign_id
+  for update;
 
   select * into v_message
   from public.communication_messages
@@ -407,9 +451,9 @@ begin
   where id = v_job.recipient_id
   for update;
 
-  select * into v_campaign
-  from public.communication_campaigns
-  where id = v_job.campaign_id
+  select * into v_job
+  from public.communication_send_jobs
+  where id = p_job_id
   for update;
 
   if v_message.id is null or v_recipient.id is null or v_campaign.id is null then
@@ -712,6 +756,309 @@ exception
 end;
 $$;
 
+create or replace function public.transition_communication_message_status(
+  p_message_id uuid,
+  p_next_status text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_gate jsonb;
+  v_club uuid;
+  v_message public.communication_messages%rowtype;
+  v_campaign_id uuid;
+  v_next text := lower(btrim(coalesce(p_next_status, '')));
+begin
+  v_gate := private.require_communication_manager();
+  if coalesce((v_gate->>'ok')::boolean, false) is not true then
+    return v_gate;
+  end if;
+
+  if v_next is distinct from 'cancelled' then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+
+  v_club := (v_gate->>'club_id')::uuid;
+
+  select m.campaign_id into v_campaign_id
+  from public.communication_messages as m
+  where m.id = p_message_id;
+
+  if v_campaign_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  perform 1 from public.communication_campaigns as c where c.id = v_campaign_id for update;
+
+  select * into v_message
+  from public.communication_messages as m
+  where m.id = p_message_id
+  for update;
+
+  if v_message.club_id is distinct from v_club then
+    return jsonb_build_object('ok', false, 'code', 'cross_club');
+  end if;
+
+  if not private.communication_status_can_transition(v_message.status, 'cancelled') then
+    return jsonb_build_object('ok', false, 'code', 'invalid_transition');
+  end if;
+
+  update public.communication_messages
+    set status = 'cancelled'
+  where id = v_message.id;
+
+  update public.communication_send_jobs
+    set status = 'cancelled',
+        updated_at = now()
+  where message_id = v_message.id
+    and status in ('queued', 'retry', 'claimed', 'unknown', 'reconcile');
+
+  perform private.refresh_communication_campaign_status(v_message.campaign_id);
+  return jsonb_build_object('ok', true, 'status', 'cancelled');
+end;
+$$;
+
+create or replace function public.confirm_communication_campaign_send(
+  p_draft_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_gate jsonb;
+  v_club uuid;
+  v_uid uuid;
+  v_prepared jsonb;
+  v_campaign_id uuid;
+  v_draft public.communication_drafts%rowtype;
+  v_campaign public.communication_campaigns%rowtype;
+  v_controls public.communication_platform_controls%rowtype;
+  v_settings jsonb;
+  v_from text;
+  v_domain text;
+  v_reply text;
+  v_club_name text;
+  v_eligible integer := 0;
+  v_sent_today integer := 0;
+  v_queued integer := 0;
+  rec record;
+  v_message_id uuid;
+  v_member_first text;
+  v_member_last text;
+  v_parent_first text;
+  v_parent_last text;
+  v_related_count integer;
+  v_subject text;
+  v_html text;
+  v_text text;
+  v_key text;
+begin
+  v_gate := private.require_communication_manager();
+  if coalesce((v_gate->>'ok')::boolean, false) is not true then
+    return v_gate;
+  end if;
+
+  v_club := (v_gate->>'club_id')::uuid;
+  v_uid := (v_gate->>'user_id')::uuid;
+
+  select * into v_draft
+  from public.communication_drafts as d
+  where d.id = p_draft_id;
+
+  if v_draft.id is null or v_draft.club_id is distinct from v_club then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  select * into v_controls from public.communication_platform_controls where id;
+  if coalesce(v_controls.sending_enabled, false) is not true then
+    return jsonb_build_object('ok', false, 'code', 'sending_disabled');
+  end if;
+
+  v_from := private.normalize_communication_email(v_controls.from_address);
+  v_domain := lower(btrim(coalesce(v_controls.verified_sending_domain, '')));
+  if v_from is null
+     or v_domain = ''
+     or v_domain = 'abasa.invalid'
+     or split_part(v_from, '@', 2) is distinct from v_domain then
+    return jsonb_build_object('ok', false, 'code', 'invalid_sender');
+  end if;
+
+  v_prepared := public.prepare_communication_campaign(p_draft_id);
+  if coalesce((v_prepared->>'ok')::boolean, false) is not true then
+    return v_prepared;
+  end if;
+  v_campaign_id := (v_prepared->>'campaign_id')::uuid;
+
+  select * into v_draft from public.communication_drafts where id = p_draft_id;
+  select * into v_campaign from public.communication_campaigns where id = v_campaign_id for update;
+
+  if v_campaign.status is distinct from 'draft' or private.communication_campaign_is_locked(v_campaign_id) then
+    return jsonb_build_object('ok', false, 'code', 'already_submitted');
+  end if;
+
+  v_settings := public.get_communication_sender_settings();
+  if v_campaign.reply_mode = 'reply_enabled' then
+    if coalesce((v_settings->>'reply_to_confirmed')::boolean, false) is not true
+       or not private.is_valid_communication_email(v_settings->>'reply_to_email') then
+      return jsonb_build_object('ok', false, 'code', 'missing_reply_to');
+    end if;
+    v_reply := v_settings->>'reply_to_email';
+  else
+    v_reply := null;
+  end if;
+
+  select c.name into v_club_name from public.club as c where c.id = v_club;
+
+  select count(*) into v_eligible
+  from public.communication_recipients as r
+  where r.campaign_id = v_campaign_id
+    and r.skip_reason is null
+    and r.email_normalized is not null;
+
+  for rec in
+    select r.*
+    from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.skip_reason is null
+  loop
+    if private.communication_classify_email(v_club, v_campaign.category, rec.email_normalized) is not null then
+      return jsonb_build_object('ok', false, 'code', 'recipient_ineligible');
+    end if;
+  end loop;
+
+  select count(*) into v_sent_today
+  from public.communication_messages as m
+  where m.club_id = v_club
+    and m.submitted_at >= date_trunc('day', now());
+
+  select count(*) into v_queued
+  from public.communication_send_jobs as j
+  where j.club_id = v_club
+    and j.status in ('queued', 'claimed', 'retry', 'unknown', 'reconcile');
+
+  if v_eligible <= 0 then
+    return jsonb_build_object('ok', false, 'code', 'no_eligible_recipients');
+  end if;
+  if v_eligible > v_controls.campaign_recipient_limit then
+    return jsonb_build_object('ok', false, 'code', 'campaign_limit');
+  end if;
+  if v_sent_today + v_eligible > v_controls.club_daily_limit then
+    return jsonb_build_object('ok', false, 'code', 'daily_limit');
+  end if;
+  if v_queued + v_eligible > v_controls.max_queued_per_club then
+    return jsonb_build_object('ok', false, 'code', 'queue_limit');
+  end if;
+
+  for rec in
+    select r.*
+    from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.skip_reason is null
+      and r.email_normalized is not null
+    order by r.email_normalized, r.id
+  loop
+    v_related_count := coalesce(array_length(rec.related_member_ids, 1), 0);
+    v_member_first := 'Member';
+    v_member_last := '';
+    v_parent_first := 'Guardian';
+    v_parent_last := '';
+
+    if v_related_count = 1 then
+      select m.first_name, m.last_name
+        into v_member_first, v_member_last
+      from public.members as m
+      where m.id = rec.related_member_ids[1]
+        and m.club_id = v_club;
+    end if;
+
+    if rec.parent_id is not null then
+      select p.first_name, p.last_name
+        into v_parent_first, v_parent_last
+      from public.parents as p
+      where p.id = rec.parent_id
+        and p.club_id = v_club;
+    end if;
+
+    v_subject := private.communication_personalize_text(
+      v_draft.subject, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
+    );
+    v_html := private.communication_personalize_html(
+      v_draft.html_body, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
+    );
+    if coalesce(v_draft.branding_enabled, true)
+       and coalesce((v_settings->>'branding_enabled')::boolean, true) then
+      v_html := v_html
+        || '<p>'
+        || private.communication_escape_html(coalesce(v_settings->>'display_name', v_club_name, 'ABASA'))
+        || '</p>';
+      if private.is_valid_communication_email(v_settings->>'reply_to_candidate') then
+        v_html := v_html
+          || '<p>'
+          || private.communication_escape_html(v_settings->>'reply_to_candidate')
+          || '</p>';
+      end if;
+    end if;
+    v_text := private.communication_personalize_text(
+      v_draft.text_body, v_club_name, v_member_first, v_member_last, v_parent_first, v_parent_last
+    );
+    v_key := 'e4:' || v_club::text || ':' || v_campaign_id::text || ':' || rec.id::text;
+
+    insert into public.communication_messages (
+      club_id, campaign_id, status, category, snapshot_subject, snapshot_html, snapshot_text,
+      from_display_name, from_address, reply_to_email, created_by, submitted_at,
+      recipient_email, recipient_name, idempotency_key
+    ) values (
+      v_club, v_campaign_id, 'draft', v_campaign.category, v_subject, v_html, coalesce(v_text, ''),
+      coalesce(v_settings->>'display_name', v_club_name, 'ABASA'),
+      v_from, v_reply, v_uid, now(),
+      rec.email_normalized, rec.display_name, v_key
+    )
+    returning id into v_message_id;
+
+    update public.communication_recipients
+      set message_id = v_message_id
+    where id = rec.id;
+  end loop;
+
+  update public.communication_messages
+    set status = 'queued'
+  where campaign_id = v_campaign_id
+    and status = 'draft'
+    and idempotency_key is not null;
+
+  insert into public.communication_send_jobs (
+    club_id, campaign_id, message_id, recipient_id, idempotency_key, status
+  )
+  select
+    m.club_id,
+    m.campaign_id,
+    m.id,
+    r.id,
+    m.idempotency_key,
+    'queued'
+  from public.communication_messages as m
+  join public.communication_recipients as r
+    on r.message_id = m.id
+   and r.campaign_id = m.campaign_id
+  where m.campaign_id = v_campaign_id
+    and m.status = 'queued';
+
+  perform private.refresh_communication_campaign_status(v_campaign_id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'campaign_id', v_campaign_id,
+    'queued', v_eligible,
+    'provider_called', false
+  );
+end;
+$$;
+
 revoke all on function private.lock_communication_recipient_email(uuid, text) from public, anon, authenticated;
 
 revoke all on function public.claim_communication_send_jobs(text, integer) from public, anon, authenticated;
@@ -720,6 +1067,8 @@ revoke all on function public.revalidate_communication_send_job(uuid) from publi
 revoke all on function public.record_communication_provider_event(text, text, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.add_communication_suppression(text, text, text, uuid) from public, anon;
 revoke all on function public.save_communication_preference(text, boolean, boolean, boolean) from public, anon;
+revoke all on function public.transition_communication_message_status(uuid, text) from public, anon;
+revoke all on function public.confirm_communication_campaign_send(uuid) from public, anon;
 
 grant execute on function public.claim_communication_send_jobs(text, integer) to service_role;
 grant execute on function public.complete_communication_send_job(uuid, text, text, text) to service_role;
@@ -727,5 +1076,7 @@ grant execute on function public.revalidate_communication_send_job(uuid) to serv
 grant execute on function public.record_communication_provider_event(text, text, text, timestamptz) to service_role;
 grant execute on function public.add_communication_suppression(text, text, text, uuid) to authenticated, service_role;
 grant execute on function public.save_communication_preference(text, boolean, boolean, boolean) to authenticated, service_role;
+grant execute on function public.transition_communication_message_status(uuid, text) to authenticated, service_role;
+grant execute on function public.confirm_communication_campaign_send(uuid) to authenticated, service_role;
 
 commit;

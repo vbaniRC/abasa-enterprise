@@ -18,6 +18,7 @@ export type QueueJob = {
     | "dead"
     | "cancelled"
     | "reconcile";
+  priorUnknown?: boolean;
   providerMessageId: string | null;
   message: OutboundEmailMessage;
 };
@@ -77,7 +78,9 @@ export async function processCommunicationQueue(input: {
       try {
         eligibility = await input.store.revalidate(job.id);
       } catch {
-        if (job.attemptCount < input.maxRetryAttempts) {
+        if (job.priorUnknown) {
+          await input.store.markUnknown(job.id, "eligibility_unavailable");
+        } else if (job.attemptCount < input.maxRetryAttempts) {
           await input.store.markRetry(
             job.id,
             retryDelayMs(job.attemptCount + 1),
@@ -94,7 +97,9 @@ export async function processCommunicationQueue(input: {
       }
       if (!eligibility.eligible) {
         const code = eligibility.skipReason || "suppressed";
-        if (input.store.markSuppressed) {
+        if (job.priorUnknown) {
+          await input.store.markUnknown(job.id, code);
+        } else if (input.store.markSuppressed) {
           await input.store.markSuppressed(job.id, code);
         } else {
           await input.store.markDead(job.id, code);
