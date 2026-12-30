@@ -1,8 +1,10 @@
 import { ComposeWorkspace } from "@/app/dashboard/communications/_components/ComposeWorkspace";
 import {
+  getCommunicationTemplate,
   listCommunicationTemplates,
   loadCommunicationBranding,
 } from "@/app/dashboard/communications/_lib/actions";
+import { isCommunicationRecordId } from "@/app/dashboard/communications/_lib/emailing-navigation";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { ModuleAlert, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
@@ -23,6 +25,12 @@ export default async function ComposePage({
   const templateId = Array.isArray(searchParams?.template)
     ? searchParams?.template[0]
     : searchParams?.template;
+  const requestedTemplateId = templateId?.trim() || null;
+  const loadedTemplate = requestedTemplateId
+    ? isCommunicationRecordId(requestedTemplateId)
+      ? await getCommunicationTemplate(requestedTemplateId)
+      : { ok: false as const, code: "not_found" }
+    : null;
 
   if (!branding.ok) {
     return (
@@ -44,7 +52,17 @@ export default async function ComposePage({
     <ComposeWorkspace
       branding={branding.branding}
       templates={templates.templates}
-      initialTemplateId={templateId ?? null}
+      initialTemplateId={
+        loadedTemplate?.ok ? loadedTemplate.template.id : requestedTemplateId
+      }
+      startingTemplate={loadedTemplate?.ok ? loadedTemplate.template : null}
+      templateError={
+        requestedTemplateId && !loadedTemplate?.ok
+          ? loadedTemplate?.code ?? "not_found"
+          : templates.ok
+            ? null
+            : "load_failed"
+      }
     />
   );
 }

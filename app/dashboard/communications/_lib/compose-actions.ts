@@ -768,7 +768,7 @@ export async function saveCommunicationComposeAction(input: {
   if (input.templateId) {
     const template = await getCommunicationTemplate(input.templateId);
     if (!template.ok) {
-      return { ok: false as const, code: "not_found" };
+      return { ok: false as const, code: template.code };
     }
   }
 
