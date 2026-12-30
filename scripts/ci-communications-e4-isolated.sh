@@ -80,6 +80,7 @@ psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/03_e4d_controlled_test.sql
 psql_exec -f supabase/ci/communications_e4/04_prepare_campaign_privilege_tests.sql
+psql_exec -f supabase/ci/communications_e4/05_prepare_campaign_diagnostic_tests.sql
 
 npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts
@@ -91,6 +92,7 @@ npx --yes tsx app/dashboard/communications/_lib/communications-e3-template-tab.t
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-recipient-ux.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-preview-scroll.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-prepare-privilege.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-prepare-diagnostic.test.ts
 npx --yes tsx app/dashboard/_lib/authz.test.ts
 
 echo "E4 isolated communications checks passed."
