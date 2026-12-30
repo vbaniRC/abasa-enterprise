@@ -1,8 +1,10 @@
-import { COMMUNICATIONS_SENDING_ENABLED } from "@/lib/communications/sending-gate";
+import { E4D_CONTROLLED_ACTIVATION_ENABLED } from "@/lib/communications/sending-gate";
 import type { CommunicationsProvider } from "@/lib/communications/provider";
 import type { OutboundEmailMessage } from "@/lib/communications/types";
 
 export const E4D_TEST_CLUB_ID = "8d68c250-ee1d-4f72-b2f1-474078e4a177";
+export const E4D_TEST_CAMPAIGN_ID = "2b391b43-afcf-4344-a4da-ee8fa449c0d4";
+export const E4D_TEST_DRAFT_ID = "2e3f98a5-deeb-4e70-99bd-10522705c9f9";
 export const E4D_TEST_COACH_ID = "933fc3d0-47f9-454e-a1bc-45e72c02cdb3";
 export const E4D_TEST_RECIPIENT = "vesna@gkaura.com";
 export const E4D_TEST_SUBJECT = "ABASA Communications E4D - Controlled Delivery Test";
@@ -109,6 +111,91 @@ export function e4dSelectionIsAuthorised(selection: E4DRecipientSelection | null
     coachIds[0] === E4D_TEST_COACH_ID &&
     selection.includeLinkedGuardians === false
   );
+}
+
+export type E4DConfirmSnapshot = {
+  draftId: string;
+  campaignId: string | null;
+  clubId: string;
+  status: string | null;
+  category: string | null;
+  replyMode: string | null;
+  subject: string | null;
+  text: string | null;
+  html: string | null;
+  brandingEnabled: boolean | null;
+  selection: E4DRecipientSelection | null;
+  attachmentCount: number;
+  eligibleRecipientCount: number;
+  recipientEmail: string | null;
+  sourceKind: string | null;
+  coachId: string | null;
+  activeJobCount: number;
+  fromAddress: string | null;
+  verifiedDomain: string | null;
+};
+
+export function validateE4DConfirmSnapshot(
+  snapshot: E4DConfirmSnapshot
+): { ok: true } | { ok: false; code: string } {
+  if (snapshot.draftId !== E4D_TEST_DRAFT_ID) {
+    return { ok: false, code: "not_authorised" };
+  }
+  if (snapshot.campaignId !== E4D_TEST_CAMPAIGN_ID) {
+    return { ok: false, code: "wrong_campaign" };
+  }
+  if (snapshot.clubId !== E4D_TEST_CLUB_ID) {
+    return { ok: false, code: "wrong_club" };
+  }
+  if (snapshot.status !== "draft") {
+    return { ok: false, code: "already_submitted" };
+  }
+  if (snapshot.activeJobCount !== 0) {
+    return { ok: false, code: "active_jobs" };
+  }
+  if (snapshot.eligibleRecipientCount !== 1) {
+    return { ok: false, code: "recipient_count" };
+  }
+  if ((snapshot.recipientEmail ?? "").trim().toLowerCase() !== E4D_TEST_RECIPIENT) {
+    return { ok: false, code: "wrong_recipient" };
+  }
+  if (snapshot.sourceKind !== "coach" || snapshot.coachId !== E4D_TEST_COACH_ID) {
+    return { ok: false, code: "wrong_source" };
+  }
+  if (!e4dSelectionIsAuthorised(snapshot.selection)) {
+    return { ok: false, code: "audience_expansion" };
+  }
+  if (snapshot.category !== "operational") {
+    return { ok: false, code: "wrong_category" };
+  }
+  if (snapshot.replyMode !== "no_reply") {
+    return { ok: false, code: "reply_not_allowed" };
+  }
+  if (snapshot.brandingEnabled !== false) {
+    return { ok: false, code: "branding_not_allowed" };
+  }
+  if ((snapshot.subject ?? "").trim() !== E4D_TEST_SUBJECT) {
+    return { ok: false, code: "wrong_subject" };
+  }
+  if (normalizeE4DText(snapshot.text) !== normalizeE4DText(E4D_TEST_BODY)) {
+    return { ok: false, code: "wrong_body" };
+  }
+  if (
+    normalizeE4DText(String(snapshot.html ?? "").replace(/<[^>]+>/g, " ")) !==
+    normalizeE4DText(E4D_TEST_BODY)
+  ) {
+    return { ok: false, code: "wrong_body" };
+  }
+  if (snapshot.attachmentCount !== 0) {
+    return { ok: false, code: "attachments_not_allowed" };
+  }
+  if (
+    (snapshot.fromAddress ?? "").trim().toLowerCase() !== E4D_TEST_FROM_ADDRESS ||
+    (snapshot.verifiedDomain ?? "").trim().toLowerCase() !== E4D_TEST_DOMAIN
+  ) {
+    return { ok: false, code: "sender_not_configured" };
+  }
+  return { ok: true };
 }
 
 export function validateE4DJobSnapshot(job: E4DJobSnapshot): { ok: true } | { ok: false; code: string } {
@@ -269,7 +356,7 @@ export async function processE4DControlledTest(input: {
   workerId: string;
   sendingEnabled: boolean;
 }): Promise<E4DProcessResult> {
-  if (!COMMUNICATIONS_SENDING_ENABLED || !input.sendingEnabled) {
+  if (!E4D_CONTROLLED_ACTIVATION_ENABLED || !input.sendingEnabled) {
     return { ok: true, skipped: true, code: "sending_disabled" };
   }
   return executeE4DAuthorisedSend(input);

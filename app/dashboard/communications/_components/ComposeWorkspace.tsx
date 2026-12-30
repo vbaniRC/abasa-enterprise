@@ -23,6 +23,8 @@ import {
   type ComposeDraftRecord,
 } from "@/app/dashboard/communications/_lib/compose-actions";
 import { confirmCommunicationSendAction } from "@/app/dashboard/communications/_lib/delivery-actions";
+import { E4D_TEST_DRAFT_ID } from "@/lib/communications/e4d-controlled-test";
+import { E4D_CONTROLLED_ACTIVATION_ENABLED } from "@/lib/communications/sending-gate";
 import {
   communicationsErrorMessage,
   communicationsMessages,
@@ -632,10 +634,19 @@ export function ComposeWorkspace({
         <button
           type="button"
           className={ui.btnSecondary}
-          disabled
+          disabled={
+            busy ||
+            !E4D_CONTROLLED_ACTIVATION_ENABLED ||
+            draftId !== E4D_TEST_DRAFT_ID
+          }
           title={copy.sendingDisabled}
           onClick={() => {
-            if (draftId) void confirmCommunicationSendAction(draftId);
+            if (
+              E4D_CONTROLLED_ACTIVATION_ENABLED &&
+              draftId === E4D_TEST_DRAFT_ID
+            ) {
+              void confirmCommunicationSendAction(draftId);
+            }
           }}
         >
           {copy.confirmSending}

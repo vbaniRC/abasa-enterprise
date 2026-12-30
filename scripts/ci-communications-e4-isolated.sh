@@ -67,6 +67,7 @@ psql_exec -f supabase/migrations/20261230180000_communications_e4d_controlled_te
 psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql
 psql_exec -f supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
 psql_exec -f supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
+psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/01_delivery_tests.sql
 psql_exec -f supabase/ci/communications_e4/02_retry_suppression_tests.sql
@@ -81,11 +82,14 @@ psql_exec -f supabase/migrations/20261230180000_communications_e4d_controlled_te
 psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql
 psql_exec -f supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
 psql_exec -f supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
+psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/03_e4d_controlled_test.sql
 psql_exec -f supabase/ci/communications_e4/04_prepare_campaign_privilege_tests.sql
 psql_exec -f supabase/ci/communications_e4/05_prepare_campaign_diagnostic_tests.sql
 psql_exec -f supabase/ci/communications_e4/06_prepare_without_temp_table_tests.sql
+psql_exec -f supabase/ci/communications_e4/07_e4d_controlled_activation_tests.sql
+bash supabase/ci/communications_e4/08_e4d_confirm_lock_order_tests.sh
 
 npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts

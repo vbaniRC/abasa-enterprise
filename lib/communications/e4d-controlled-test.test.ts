@@ -6,20 +6,31 @@ import { resolve } from "node:path";
 import { resolveCommunicationRecipients } from "@/app/dashboard/communications/_lib/recipients";
 import {
   E4D_TEST_BODY,
+  E4D_TEST_CAMPAIGN_ID,
   E4D_TEST_CLUB_ID,
   E4D_TEST_COACH_ID,
+  E4D_TEST_DRAFT_ID,
   E4D_TEST_FROM_ADDRESS,
   E4D_TEST_IDEMPOTENCY_KEY,
   E4D_TEST_RECIPIENT,
   E4D_TEST_SUBJECT,
   executeE4DAuthorisedSend,
   processE4DControlledTest,
+  validateE4DConfirmSnapshot,
   validateE4DJobSnapshot,
+  type E4DConfirmSnapshot,
   type E4DJobSnapshot,
   type E4DStore,
 } from "./e4d-controlled-test";
-import { createResendCommunicationsAdapter } from "./resend-adapter";
-import { COMMUNICATIONS_SENDING_ENABLED } from "./sending-gate";
+import {
+  createResendCommunicationsAdapter,
+  getCommunicationsProvider,
+  getE4DCommunicationsProvider,
+} from "./resend-adapter";
+import {
+  COMMUNICATIONS_SENDING_ENABLED,
+  E4D_CONTROLLED_ACTIVATION_ENABLED,
+} from "./sending-gate";
 import { processResendWebhook } from "./webhook";
 
 function pass(label: string, fn: () => void | Promise<void>) {
@@ -32,6 +43,42 @@ function pass(label: string, fn: () => void | Promise<void>) {
 
 function source(path: string) {
   return readFileSync(resolve(path), "utf8");
+}
+
+function authorisedConfirm(
+  overrides: Partial<E4DConfirmSnapshot> = {}
+): E4DConfirmSnapshot {
+  return {
+    draftId: E4D_TEST_DRAFT_ID,
+    campaignId: E4D_TEST_CAMPAIGN_ID,
+    clubId: E4D_TEST_CLUB_ID,
+    status: "draft",
+    category: "operational",
+    replyMode: "no_reply",
+    subject: E4D_TEST_SUBJECT,
+    text: E4D_TEST_BODY,
+    html: E4D_TEST_BODY.split("\n\n")
+      .map((paragraph) => `<p>${paragraph}</p>`)
+      .join(""),
+    brandingEnabled: false,
+    selection: {
+      memberIds: [],
+      parentIds: [],
+      coachIds: [E4D_TEST_COACH_ID],
+      groupIds: [],
+      programIds: [],
+      includeLinkedGuardians: false,
+    },
+    attachmentCount: 0,
+    eligibleRecipientCount: 1,
+    recipientEmail: E4D_TEST_RECIPIENT,
+    sourceKind: "coach",
+    coachId: E4D_TEST_COACH_ID,
+    activeJobCount: 0,
+    fromAddress: E4D_TEST_FROM_ADDRESS,
+    verifiedDomain: "mail.a-basa.com",
+    ...overrides,
+  };
 }
 
 function authorisedJob(overrides: Partial<E4DJobSnapshot> = {}): E4DJobSnapshot {
@@ -274,6 +321,41 @@ async function main() {
     );
   });
 
+  await pass("approved campaign confirm snapshot is accepted", () => {
+    assert.deepEqual(validateE4DConfirmSnapshot(authorisedConfirm()), { ok: true });
+  });
+
+  await pass("unapproved campaigns, extra recipients, and branding are rejected", () => {
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ draftId: "11111111-1111-4111-8111-111111111111" })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ campaignId: "22222222-2222-4222-8222-222222222222" })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ eligibleRecipientCount: 2 })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ brandingEnabled: true })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ fromAddress: null, verifiedDomain: null })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ activeJobCount: 1 })).ok,
+      false
+    );
+    assert.equal(
+      validateE4DConfirmSnapshot(authorisedConfirm({ status: "queued" })).ok,
+      false
+    );
+  });
+
   await pass("closed application gate does not claim or send", async () => {
     const { provider, calls } = mockProvider(async () => "re_should_not_send");
     const { store, state } = memoryStore(authorisedJob());
@@ -284,10 +366,46 @@ async function main() {
       sendingEnabled: true,
     });
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, false);
     assert.equal(result.ok, true);
     if (result.ok) assert.equal(result.code, "sending_disabled");
     assert.equal(calls.length, 0);
     assert.equal(state.claims, 0);
+  });
+
+  await pass("closed E4D provider does not send and general provider stays closed", async () => {
+    const general = getCommunicationsProvider({
+      sendingEnabled: true,
+      apiKey: "test-key",
+      verifiedDomain: "mail.a-basa.com",
+    });
+    const e4d = getE4DCommunicationsProvider({
+      sendingEnabled: true,
+      apiKey: "test-key",
+      verifiedDomain: "mail.a-basa.com",
+    });
+    await assert.rejects(() =>
+      general.sendSingle({
+        idempotencyKey: "general",
+        fromDisplayName: "ABASA",
+        fromAddress: E4D_TEST_FROM_ADDRESS,
+        to: E4D_TEST_RECIPIENT,
+        subject: E4D_TEST_SUBJECT,
+        html: "<p>Test</p>",
+        text: E4D_TEST_BODY,
+      })
+    );
+    await assert.rejects(() =>
+      e4d.sendSingle({
+        idempotencyKey: E4D_TEST_IDEMPOTENCY_KEY,
+        fromDisplayName: "ABASA",
+        fromAddress: E4D_TEST_FROM_ADDRESS,
+        to: E4D_TEST_RECIPIENT,
+        subject: E4D_TEST_SUBJECT,
+        html: "<p>Test</p>",
+        text: E4D_TEST_BODY,
+      })
+    );
   });
 
   await pass("closed database gate does not claim or send", async () => {
@@ -477,24 +595,65 @@ async function main() {
     const migration = source(
       "supabase/migrations/20261230180000_communications_e4d_controlled_test_v1.sql"
     );
+    const activation = source(
+      "supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql"
+    );
+    const confirmAction = source("app/dashboard/communications/_lib/delivery-actions.ts");
+    const compose = source("app/dashboard/communications/_components/ComposeWorkspace.tsx");
+    const batch = source("app/api/communications/process-queue/route.ts");
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, false);
     assert.match(
       source("lib/communications/sending-gate.ts"),
       /export const COMMUNICATIONS_SENDING_ENABLED = false/
+    );
+    assert.match(
+      source("lib/communications/sending-gate.ts"),
+      /export const E4D_CONTROLLED_ACTIVATION_ENABLED = false/
     );
     assert.match(route, /COMMUNICATIONS_WORKER_SECRET/);
     assert.match(route, /if \(!secret\) return false/);
     assert.match(route, /status: 401/);
     assert.match(route, /processE4DControlledTest/);
+    assert.match(route, /getE4DCommunicationsProvider/);
     assert.doesNotMatch(route, /executeE4DAuthorisedSend/);
     assert.match(route, /claim_communication_e4d_test_job/);
     assert.doesNotMatch(route, /claim_communication_send_jobs/);
     assert.doesNotMatch(route, /process\.env\.COMMUNICATIONS_SENDING_ENABLED/);
     assert.doesNotMatch(processor, /process\.env\.COMMUNICATIONS_SENDING_ENABLED/);
     assert.match(processor, /E4D_TEST_IDEMPOTENCY_KEY/);
+    assert.match(processor, /E4D_TEST_CAMPAIGN_ID/);
+    assert.match(processor, /E4D_TEST_DRAFT_ID/);
     assert.match(migration, /PREPARED ONLY/);
     assert.match(migration, /communication_e4d_job_reserved/);
     assert.doesNotMatch(migration, /sending_enabled\s*=\s*true/);
+    assert.match(activation, /PREPARED ONLY/);
+    assert.match(activation, /e4d_only_confirm boolean not null default false/);
+    assert.match(activation, /confirm_communication_e4d_campaign_send/);
+    assert.match(activation, /prepare_communication_campaign/);
+    assert.match(activation, /e4d_unexpected_queue/);
+    const draftLock = activation.indexOf(
+      "from public.communication_drafts\n  where id = p_draft_id\n  for update;"
+    );
+    const coachLock = activation.indexOf(
+      "from public.coaches\n  where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid\n  for no key update;"
+    );
+    assert.ok(draftLock >= 0 && coachLock > draftLock);
+    assert.doesNotMatch(
+      activation,
+      /where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid\s+for update;/
+    );
+    assert.match(activation, /not_found/);
+    assert.doesNotMatch(activation, /sending_enabled\s*=\s*true/);
+    assert.doesNotMatch(activation, /e4d_only_confirm\s*=\s*true/);
+    assert.match(confirmAction, /confirm_communication_e4d_campaign_send/);
+    assert.doesNotMatch(confirmAction, /rpc\("confirm_communication_campaign_send"/);
+    assert.match(confirmAction, /E4D_TEST_DRAFT_ID/);
+    assert.match(compose, /E4D_CONTROLLED_ACTIVATION_ENABLED/);
+    assert.match(compose, /E4D_TEST_DRAFT_ID/);
+    assert.match(batch, /isCommunicationsSendingEnabled/);
+    assert.doesNotMatch(batch, /isE4DControlledActivationEnabled/);
+    assert.doesNotMatch(batch, /getE4DCommunicationsProvider/);
     assert.doesNotMatch(processor, /grvomwpejsgokxcandkr/);
     assert.doesNotMatch(route, /grvomwpejsgokxcandkr/);
   });

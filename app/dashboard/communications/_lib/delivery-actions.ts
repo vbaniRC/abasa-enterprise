@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { isCommunicationRecordId } from "@/app/dashboard/communications/_lib/emailing-navigation";
-import { COMMUNICATIONS_SENDING_ENABLED } from "@/lib/communications/sending-gate";
+import {
+  E4D_TEST_DRAFT_ID,
+} from "@/lib/communications/e4d-controlled-test";
+import {
+  COMMUNICATIONS_SENDING_ENABLED,
+  E4D_CONTROLLED_ACTIVATION_ENABLED,
+} from "@/lib/communications/sending-gate";
 import {
   getMembersAdminClient,
   getMembersAuthClient,
@@ -49,6 +55,7 @@ function schemaMissing(message: string | undefined) {
   return Boolean(
     message &&
       (/confirm_communication_campaign_send/i.test(message) ||
+        /confirm_communication_e4d_campaign_send/i.test(message) ||
         /communication_platform_controls/i.test(message) ||
         /schema cache/i.test(message))
   );
@@ -97,15 +104,18 @@ export async function loadDeliveryGate() {
 
 export async function confirmCommunicationSendAction(draftId: string) {
   await requireCommunicationsManager();
-  if (!COMMUNICATIONS_SENDING_ENABLED) {
+  if (!E4D_CONTROLLED_ACTIVATION_ENABLED || COMMUNICATIONS_SENDING_ENABLED) {
     return { ok: false as const, code: "sending_disabled" };
   }
   if (!isCommunicationRecordId(draftId)) {
     return { ok: false as const, code: "invalid" };
   }
+  if (draftId !== E4D_TEST_DRAFT_ID) {
+    return { ok: false as const, code: "not_authorised" };
+  }
 
   const client = authClient();
-  const { data, error } = await client.rpc("confirm_communication_campaign_send", {
+  const { data, error } = await client.rpc("confirm_communication_e4d_campaign_send", {
     p_draft_id: draftId,
   });
   if (error) {
