@@ -301,6 +301,7 @@ end;
 $$;
 
 \i supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
+\i supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
 
 do $$
 declare
@@ -390,4 +391,5 @@ end;
 $$;
 
 \i supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
+\i supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
 
