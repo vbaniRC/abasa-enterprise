@@ -107,6 +107,7 @@ export function ComposeWorkspace({
   const inspectSeq = useRef(0);
   const reviewSeq = useRef(0);
   const reviewOwner = useRef(0);
+  const prepareOwner = useRef(false);
   const previewInputs = useRef<RecipientPreviewInputs | null>(null);
   const latestInputs = useRef<RecipientPreviewInputs>({
     category,
@@ -143,7 +144,7 @@ export function ComposeWorkspace({
     setPersonalization(null);
     if (reviewOwner.current !== 0) {
       reviewOwner.current = 0;
-      setBusy(false);
+      if (!prepareOwner.current) setBusy(false);
     }
   }, [category, replyMode, selection]);
 
@@ -216,7 +217,7 @@ export function ComposeWorkspace({
     } finally {
       if (reviewOwner.current === seq) {
         reviewOwner.current = 0;
-        setBusy(false);
+        if (!prepareOwner.current) setBusy(false);
       }
     }
   }
@@ -277,6 +278,7 @@ export function ComposeWorkspace({
   async function prepare() {
     const savedId = await saveDraft();
     if (!savedId) return;
+    prepareOwner.current = true;
     setBusy(true);
     setErrorCode(null);
     try {
@@ -290,7 +292,8 @@ export function ComposeWorkspace({
     } catch {
       setErrorCode("save_failed");
     } finally {
-      setBusy(false);
+      prepareOwner.current = false;
+      if (reviewOwner.current === 0) setBusy(false);
     }
   }
 

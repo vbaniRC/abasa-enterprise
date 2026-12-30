@@ -268,7 +268,9 @@ pass("16. overlapping inspections cannot display stale results", () => {
   assert.match(compose, /recipientPreviewInputsMatch\(snapshot/);
   assert.match(compose, /category: snapshot\.category/);
   assert.match(compose, /reviewOwner\.current === seq/);
-  assert.match(compose, /if \(reviewOwner\.current !== 0\) \{\s*reviewOwner\.current = 0;\s*setBusy\(false\);/);
+  assert.match(compose, /if \(reviewOwner\.current !== 0\) \{\s*reviewOwner\.current = 0;\s*if \(!prepareOwner\.current\) setBusy\(false\);/);
+  assert.match(compose, /prepareOwner\.current = true/);
+  assert.match(compose, /prepareOwner\.current = false/);
 });
 
 pass("17. cross-tenant information is never exposed", () => {
