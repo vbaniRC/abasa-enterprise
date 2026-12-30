@@ -13,6 +13,7 @@ import {
   emptyRecipientSelection,
   type RecipientSelection,
 } from "@/app/dashboard/communications/_lib/recipients";
+import { recipientSelectionActionLabel } from "@/app/dashboard/communications/_lib/recipient-ux";
 
 const KINDS: Array<{
   kind: RecipientSearchHit["kind"];
@@ -153,7 +154,12 @@ export function RecipientPicker({
               {hit.label}
               {hit.detail ? ` · ${hit.detail}` : ""}
             </span>
-            <span>{selected(hit) ? copy.remove : copy.selectedCount}</span>
+            <span>
+              {recipientSelectionActionLabel(selected(hit), {
+                select: copy.select,
+                remove: copy.remove,
+              })}
+            </span>
           </button>
         ))}
       </div>
