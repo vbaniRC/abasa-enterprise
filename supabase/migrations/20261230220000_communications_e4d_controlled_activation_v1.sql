@@ -239,10 +239,18 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_authorised');
   end if;
 
+  -- Match Prepare's lock order: draft first, then the coach. FOR NO KEY UPDATE
+  -- still blocks coach email or active changes, and it does not conflict with
+  -- the FOR KEY SHARE lock that a recipient insert takes on coaches.id.
+  perform 1
+  from public.communication_drafts
+  where id = p_draft_id
+  for update;
+
   perform 1
   from public.coaches
   where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid
-  for update;
+  for no key update;
 
   if not private.communication_e4d_only_confirm() then
     return jsonb_build_object('ok', false, 'code', 'e4d_inactive');

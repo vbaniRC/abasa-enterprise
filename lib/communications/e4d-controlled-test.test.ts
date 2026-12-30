@@ -632,7 +632,17 @@ async function main() {
     assert.match(activation, /confirm_communication_e4d_campaign_send/);
     assert.match(activation, /prepare_communication_campaign/);
     assert.match(activation, /e4d_unexpected_queue/);
-    assert.match(activation, /for update/);
+    const draftLock = activation.indexOf(
+      "from public.communication_drafts\n  where id = p_draft_id\n  for update;"
+    );
+    const coachLock = activation.indexOf(
+      "from public.coaches\n  where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid\n  for no key update;"
+    );
+    assert.ok(draftLock >= 0 && coachLock > draftLock);
+    assert.doesNotMatch(
+      activation,
+      /where id = '933fc3d0-47f9-454e-a1bc-45e72c02cdb3'::uuid\s+for update;/
+    );
     assert.match(activation, /not_found/);
     assert.doesNotMatch(activation, /sending_enabled\s*=\s*true/);
     assert.doesNotMatch(activation, /e4d_only_confirm\s*=\s*true/);

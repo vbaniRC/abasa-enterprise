@@ -89,6 +89,7 @@ psql_exec -f supabase/ci/communications_e4/04_prepare_campaign_privilege_tests.s
 psql_exec -f supabase/ci/communications_e4/05_prepare_campaign_diagnostic_tests.sql
 psql_exec -f supabase/ci/communications_e4/06_prepare_without_temp_table_tests.sql
 psql_exec -f supabase/ci/communications_e4/07_e4d_controlled_activation_tests.sql
+bash supabase/ci/communications_e4/08_e4d_confirm_lock_order_tests.sh
 
 npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts
