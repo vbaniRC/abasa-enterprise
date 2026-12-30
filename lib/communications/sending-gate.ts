@@ -5,10 +5,11 @@
 export const COMMUNICATIONS_SENDING_ENABLED = false;
 
 /**
- * Controlled E4D activation stays closed in this change.
- * A later approved deploy may open only this flag. General sending stays closed.
+ * Controlled E4D activation is open for the authorised campaign only.
+ * General sending stays closed. Database sending_enabled still has to be true
+ * before Confirm or the E4D worker can proceed.
  */
-export const E4D_CONTROLLED_ACTIVATION_ENABLED = false;
+export const E4D_CONTROLLED_ACTIVATION_ENABLED = true;
 
 export const COMMUNICATIONS_DEFAULT_LIMITS = {
   clubDailyLimit: 200,
