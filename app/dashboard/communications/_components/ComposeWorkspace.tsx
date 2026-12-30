@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ModuleAlert,
@@ -91,7 +91,8 @@ export function ComposeWorkspace({
     htmlBody: string;
     usedNeutralMemberFallback: boolean;
   } | null>(null);
-  const [replyReady, setReplyReady] = useState(true);
+  const [replyReady, setReplyReady] = useState(false);
+  const inspectSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -128,7 +129,10 @@ export function ComposeWorkspace({
         brandingEnabled,
         selection,
       });
-      if (!result.ok || !("draftId" in result)) {
+      if (!result.ok || !("draftId" in result) || !result.draftId) {
+        if ("draftId" in result && result.draftId) {
+          setDraftId(result.draftId);
+        }
         setErrorCode(!result.ok && "code" in result ? result.code : "save_failed");
         return null;
       }
@@ -168,7 +172,10 @@ export function ComposeWorkspace({
   }
 
   async function inspect(recipient: ResolvedRecipient) {
+    const seq = inspectSeq.current + 1;
+    inspectSeq.current = seq;
     setInspected(recipient);
+    setPersonalization(null);
     const result = await previewCommunicationPersonalization({
       subject,
       htmlBody,
@@ -177,6 +184,7 @@ export function ComposeWorkspace({
       replyMode,
       selection,
     });
+    if (seq !== inspectSeq.current) return;
     if (!result.ok || !("preview" in result) || !("values" in result.preview)) {
       setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
       return;
@@ -189,7 +197,7 @@ export function ComposeWorkspace({
   }
 
   async function prepare() {
-    const savedId = draftId ?? (await saveDraft());
+    const savedId = await saveDraft();
     if (!savedId) return;
     setBusy(true);
     setErrorCode(null);
@@ -405,7 +413,7 @@ export function ComposeWorkspace({
 
       {inspected && personalization ? (
         <ModuleCard title={copy.personalizationPreview}>
-          {personalization.usedNeutralMemberFallback ? (
+          {inspected.sharedAddress || inspected.relatedMemberIds.length > 1 ? (
             <p className="mb-3 text-sm text-content-muted">{copy.neutralFallback}</p>
           ) : null}
           <p className="text-sm text-heading">{personalization.subject}</p>

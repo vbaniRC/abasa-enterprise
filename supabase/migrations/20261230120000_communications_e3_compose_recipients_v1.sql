@@ -406,8 +406,68 @@ begin
     btrim(p.first_name || ' ' || p.last_name),
     p.email,
     p.id,
-    case when count(distinct mp.member_id) = 1 then min(mp.member_id) else null end,
-    coalesce(array_agg(distinct mp.member_id) filter (where mp.member_id is not null), '{}'::bigint[])
+    case
+      when count(distinct m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      ) = 1 then min(m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      )
+      else null
+    end,
+    coalesce(
+      array_agg(distinct m.id) filter (
+        where m.id is not null
+          and (
+            p.id = any (v_parent_ids)
+            or m.id = any (v_member_ids)
+            or exists (
+              select 1
+              from public.members_groups as audience_mg
+              join public.groups as audience_g on audience_g.id = audience_mg.group_id
+              where audience_mg.member_id = m.id
+                and audience_g.club_id = v_club
+                and coalesce(m.active, true)
+                and (
+                  audience_g.id = any (v_group_ids)
+                  or audience_g.program_id = any (v_program_ids)
+                )
+            )
+          )
+      ),
+      '{}'::bigint[]
+    )
   from public.parents as p
   left join public.members_parents as mp on mp.parent_id = p.id
   left join public.members as m
@@ -484,7 +544,14 @@ begin
            set related_member_ids = (
              select coalesce(array_agg(distinct value order by value), '{}'::bigint[])
              from unnest(r.related_member_ids || v_related) as value
-           )
+           ),
+           member_id = case
+             when (
+               select count(distinct value)
+               from unnest(r.related_member_ids || v_related) as value
+             ) = 1 then r.member_id
+             else null
+           end
          where r.id = v_existing;
         v_skip := 'duplicate';
       end if;

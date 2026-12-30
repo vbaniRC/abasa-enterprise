@@ -276,6 +276,24 @@ begin
   ) <> 1 then
     raise exception 'shared address was not deduplicated';
   end if;
+  if exists (
+    select 1 from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.email_normalized = 'shared@example.test'
+      and r.skip_reason is null
+      and r.member_id is not null
+      and coalesce(array_length(r.related_member_ids, 1), 0) > 1
+  ) then
+    raise exception 'shared address kept a single member identity';
+  end if;
+  if not exists (
+    select 1 from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.parent_id = parent_shared
+      and r.related_member_ids @> array[member_ana, member_boris]
+  ) then
+    raise exception 'explicit shared parent missed a linked member';
+  end if;
 
   perform private.e3_as(owner_b);
   result := public.prepare_communication_campaign(draft_id);
@@ -337,6 +355,44 @@ begin
   );
   if result->>'ok' is distinct from 'true' then
     raise exception 'owner+coach compose failed';
+  end if;
+
+  execute 'reset role';
+  insert into public.members_parents (member_id, parent_id, relation)
+  values (member_other, parent_ok, 'guardian');
+
+  perform private.e3_as(owner_a);
+  result := public.update_communication_compose(
+    draft_id, 'operational', 'no_reply', 'Hello club', '<p>Hello</p>', 'Hello', true,
+    jsonb_build_object(
+      'memberIds', jsonb_build_array(member_ana),
+      'includeLinkedGuardians', true
+    )
+  );
+  if result->>'ok' is distinct from 'true' then
+    raise exception 'audience compose save failed';
+  end if;
+  result := public.prepare_communication_campaign(draft_id);
+  if result->>'ok' is distinct from 'true' then
+    raise exception 'cross-club parent link aborted prepare: %', result;
+  end if;
+  v_campaign_id := (result->>'campaign_id')::uuid;
+  execute 'reset role';
+  if exists (
+    select 1 from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and member_other = any (r.related_member_ids)
+  ) then
+    raise exception 'foreign member leaked into related members';
+  end if;
+  if not exists (
+    select 1 from public.communication_recipients as r
+    where r.campaign_id = v_campaign_id
+      and r.parent_id = parent_shared
+      and r.related_member_ids @> array[member_ana]
+      and not (r.related_member_ids @> array[member_boris])
+  ) then
+    raise exception 'linked guardian was not scoped to the selected audience';
   end if;
 end;
 $$;

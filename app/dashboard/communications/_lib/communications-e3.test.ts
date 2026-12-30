@@ -291,6 +291,60 @@ pass("cross-tenant IDs are rejected and client emails are not authoritative", ()
   assert.equal(selectionContainsClientEmails({ memberIds: [1] }), false);
 });
 
+pass("explicitly selected parents keep every linked club member", () => {
+  const result = resolveCommunicationRecipients({
+    clubId: CLUB,
+    category: "operational",
+    replyMode: "no_reply",
+    selection: parseRecipientSelection({
+      parentIds: [10],
+      includeLinkedGuardians: false,
+    }),
+    directory: directory({ suppressions: [] }),
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const parent = result.preview.recipients.find((row) => row.parentId === 10);
+  assert.deepEqual(parent?.relatedMemberIds, [1, 2]);
+  assert.equal(parent?.sharedAddress, true);
+});
+
+pass("linked guardians stay scoped to the selected audience", () => {
+  const result = resolveCommunicationRecipients({
+    clubId: CLUB,
+    category: "operational",
+    replyMode: "no_reply",
+    selection: parseRecipientSelection({
+      memberIds: [1],
+      includeLinkedGuardians: true,
+    }),
+    directory: directory({ suppressions: [] }),
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const parent = result.preview.recipients.find((row) => row.parentId === 10);
+  assert.deepEqual(parent?.relatedMemberIds, [1]);
+  assert.equal(parent?.sharedAddress, false);
+});
+
+pass("coach recipients are not treated as shared addresses", () => {
+  const result = resolveCommunicationRecipients({
+    clubId: CLUB,
+    category: "operational",
+    replyMode: "no_reply",
+    selection: parseRecipientSelection({
+      coachIds: [COACH_A],
+      includeLinkedGuardians: false,
+    }),
+    directory: directory({ suppressions: [] }),
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const coach = result.preview.recipients.find((row) => row.coachId === COACH_A);
+  assert.equal(coach?.sharedAddress, false);
+  assert.equal(coach?.relatedMemberIds.length, 0);
+});
+
 pass("shared-address personalization uses a neutral member fallback", () => {
   const result = resolveCommunicationRecipients({
     clubId: CLUB,
@@ -356,8 +410,15 @@ pass("E3 UI and actions stay manager gated, club scoped, and non-sending", () =>
   assert.doesNotMatch(actions, /add_communication_recipient/);
   assert.match(compose, /noSendPhase/);
   assert.match(compose, /prepareCampaign/);
+  assert.match(compose, /const savedId = await saveDraft\(\)/);
+  assert.match(compose, /inspected\.sharedAddress/);
+  assert.match(compose, /inspectSeq/);
   assert.doesNotMatch(compose, /Send email/);
   assert.doesNotMatch(compose, />Send</);
+  assert.match(actions, /loadPaged/);
+  assert.match(actions, /replyToConfirmed/);
+  assert.doesNotMatch(actions, /getCommunicationDraft/);
+  assert.match(migration, /m\.club_id = v_club/);
   assert.match(picker, /searchCommunicationRecipients/);
   assert.match(workspace, /startBlank/);
   assert.match(migration, /prepare_communication_campaign/);

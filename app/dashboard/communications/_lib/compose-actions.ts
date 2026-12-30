@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import {
-  getCommunicationDraft,
   getCommunicationTemplate,
   loadCommunicationBranding,
 } from "@/app/dashboard/communications/_lib/actions";
@@ -13,7 +12,6 @@ import {
   renderRecipientPlaceholders,
 } from "@/app/dashboard/communications/_lib/personalization";
 import {
-  emptyRecipientSelection,
   parseRecipientSelection,
   RECIPIENT_SEARCH_LIMIT,
   resolveCommunicationRecipients,
@@ -35,6 +33,9 @@ import {
 import { toQuotedIlikeContains } from "@/app/dashboard/members/_lib/member-search";
 
 const EMAILING_PATH = "/dashboard/communications/emailing";
+const PAGE_SIZE = 500;
+const IN_CHUNK = 100;
+const MAX_PAGES = 40;
 
 export type RecipientSearchHit = {
   id: string;
@@ -67,6 +68,7 @@ type FilterBuilder = {
   ilike: (column: string, pattern: string) => FilterBuilder;
   order: (column: string, options: { ascending: boolean }) => FilterBuilder;
   limit: (count: number) => Promise<QueryResult>;
+  range: (from: number, to: number) => Promise<QueryResult>;
   maybeSingle: () => Promise<QueryResult>;
 } & PromiseLike<QueryResult>;
 
@@ -122,6 +124,46 @@ function rows(data: QueryResult["data"]) {
   return Array.isArray(data) ? data : [data];
 }
 
+function chunks<T>(values: T[], size: number) {
+  const groups: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    groups.push(values.slice(index, index + size));
+  }
+  return groups;
+}
+
+async function loadPaged(
+  run: (from: number, to: number) => Promise<QueryResult>
+) {
+  const collected: Record<string, unknown>[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await run(from, from + PAGE_SIZE - 1);
+    if (error) return null;
+    const pageRows = rows(data);
+    collected.push(...pageRows);
+    if (pageRows.length < PAGE_SIZE) return collected;
+  }
+  return null;
+}
+
+async function loadByIds(
+  ids: Array<string | number>,
+  run: (
+    chunk: Array<string | number>,
+    from: number,
+    to: number
+  ) => Promise<QueryResult>
+) {
+  const collected: Record<string, unknown>[] = [];
+  for (const chunk of chunks(ids, IN_CHUNK)) {
+    const page = await loadPaged((from, to) => run(chunk, from, to));
+    if (!page) return null;
+    collected.push(...page);
+  }
+  return collected;
+}
+
 export async function getComposeDraft(draftId: string) {
   await requireCommunicationsManager();
   const client = authClient();
@@ -133,25 +175,14 @@ export async function getComposeDraft(draftId: string) {
     .eq("id", draftId)
     .maybeSingle();
 
-  if (query.error || !query.data) {
-    const fallback = await getCommunicationDraft(draftId);
-    if (!fallback.ok) {
-      return { ok: false as const, code: "not_found" };
-    }
+  if (query.error) {
     return {
-      ok: true as const,
-      draft: {
-        id: fallback.draft.id,
-        templateId: fallback.draft.templateId,
-        category: fallback.draft.category,
-        replyMode: "reply_enabled" as const,
-        subject: fallback.draft.subject,
-        htmlBody: fallback.draft.htmlBody,
-        brandingEnabled: fallback.draft.brandingEnabled,
-        recipientSelection: emptyRecipientSelection(),
-        updatedAt: fallback.draft.updatedAt,
-      },
+      ok: false as const,
+      code: schemaMissing(query.error.message) ? "schema_e3" : "load_failed",
     };
+  }
+  if (!query.data) {
+    return { ok: false as const, code: "not_found" };
   }
 
   const row = query.data as Record<string, unknown>;
@@ -313,24 +344,49 @@ export async function searchCommunicationRecipients(input: {
 async function loadDirectory(
   clubId: string,
   selection: RecipientSelection
-): Promise<RecipientDirectory> {
+): Promise<RecipientDirectory | null> {
   const supabase = admin();
-  const [groups, programs, preferences, suppressions] = await Promise.all([
-    supabase.from("groups").select("id, club_id, program_id, name").eq("club_id", clubId),
-    supabase.from("programs").select("id, club_id, name").eq("club_id", clubId),
-    supabase
-      .from("communication_preferences")
-      .select(
-        "email_normalized, operational_allowed, financial_allowed, marketing_allowed"
-      )
-      .eq("club_id", clubId),
-    supabase
-      .from("communication_suppressions")
-      .select("email_normalized, reason, category")
-      .eq("club_id", clubId),
+  const [clubGroups, clubPrograms, preferences, suppressions] = await Promise.all([
+    loadPaged((from, to) =>
+      supabase
+        .from("groups")
+        .select("id, club_id, program_id, name")
+        .eq("club_id", clubId)
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    loadPaged((from, to) =>
+      supabase
+        .from("programs")
+        .select("id, club_id, name")
+        .eq("club_id", clubId)
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    loadPaged((from, to) =>
+      supabase
+        .from("communication_preferences")
+        .select(
+          "email_normalized, operational_allowed, financial_allowed, marketing_allowed"
+        )
+        .eq("club_id", clubId)
+        .order("email_normalized", { ascending: true })
+        .range(from, to)
+    ),
+    loadPaged((from, to) =>
+      supabase
+        .from("communication_suppressions")
+        .select("email_normalized, reason, category")
+        .eq("club_id", clubId)
+        .order("email_normalized", { ascending: true })
+        .range(from, to)
+    ),
   ]);
 
-  const clubGroups = rows(groups.data);
+  if (!clubGroups || !clubPrograms || !preferences || !suppressions) {
+    return null;
+  }
+
   const selectedGroupIds = new Set(selection.groupIds);
   for (const group of clubGroups) {
     if (selection.programIds.includes(String(group.program_id))) {
@@ -340,66 +396,116 @@ async function loadDirectory(
 
   const memberships =
     selectedGroupIds.size > 0
-      ? await supabase
-          .from("members_groups")
-          .select("member_id, group_id")
-          .in("group_id", Array.from(selectedGroupIds))
-      : { data: [] as Array<Record<string, unknown>> };
+      ? await loadByIds(Array.from(selectedGroupIds), (chunk, from, to) =>
+          supabase
+            .from("members_groups")
+            .select("member_id, group_id")
+            .in("group_id", chunk)
+            .order("member_id", { ascending: true })
+            .order("group_id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!memberships) return null;
 
-  const memberIds = new Set(selection.memberIds);
-  for (const row of rows(memberships.data)) {
+  const audienceMemberIds = new Set(selection.memberIds);
+  for (const row of memberships) {
+    audienceMemberIds.add(Number(row.member_id));
+  }
+
+  const selectedParentLinks =
+    selection.parentIds.length > 0
+      ? await loadByIds(selection.parentIds, (chunk, from, to) =>
+          supabase
+            .from("members_parents")
+            .select("member_id, parent_id")
+            .in("parent_id", chunk)
+            .order("member_id", { ascending: true })
+            .order("parent_id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!selectedParentLinks) return null;
+
+  const memberIds = new Set(audienceMemberIds);
+  for (const row of selectedParentLinks) {
     memberIds.add(Number(row.member_id));
   }
 
   const members =
     memberIds.size > 0
-      ? await supabase
-          .from("members")
-          .select("id, club_id, first_name, last_name, email, active")
-          .eq("club_id", clubId)
-          .in("id", Array.from(memberIds))
-      : { data: [] as Array<Record<string, unknown>> };
+      ? await loadByIds(Array.from(memberIds), (chunk, from, to) =>
+          supabase
+            .from("members")
+            .select("id, club_id, first_name, last_name, email, active")
+            .eq("club_id", clubId)
+            .in("id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!members) return null;
 
-  const guardians =
-    memberIds.size > 0
-      ? await supabase
-          .from("members_parents")
-          .select("member_id, parent_id")
-          .in("member_id", Array.from(memberIds))
-      : { data: [] as Array<Record<string, unknown>> };
+  const clubMemberIds = new Set(members.map((row) => Number(row.id)));
+  const audienceIds = Array.from(audienceMemberIds).filter((id) =>
+    clubMemberIds.has(id)
+  );
+  const memberGuardianLinks =
+    audienceIds.length > 0
+      ? await loadByIds(audienceIds, (chunk, from, to) =>
+          supabase
+            .from("members_parents")
+            .select("member_id, parent_id")
+            .in("member_id", chunk)
+            .order("member_id", { ascending: true })
+            .order("parent_id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!memberGuardianLinks) return null;
 
+  const guardianRows = [...memberGuardianLinks, ...selectedParentLinks];
   const parentIds = new Set(selection.parentIds);
   if (selection.includeLinkedGuardians) {
-    for (const row of rows(guardians.data)) {
+    for (const row of memberGuardianLinks) {
       parentIds.add(Number(row.parent_id));
     }
   }
 
   const parents =
     parentIds.size > 0
-      ? await supabase
-          .from("parents")
-          .select("id, club_id, first_name, last_name, email")
-          .eq("club_id", clubId)
-          .in("id", Array.from(parentIds))
-      : { data: [] as Array<Record<string, unknown>> };
+      ? await loadByIds(Array.from(parentIds), (chunk, from, to) =>
+          supabase
+            .from("parents")
+            .select("id, club_id, first_name, last_name, email")
+            .eq("club_id", clubId)
+            .in("id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!parents) return null;
 
   const coaches =
     selection.coachIds.length > 0
-      ? await supabase
-          .from("coaches")
-          .select("id, club_id, first_name, last_name, email, active")
-          .eq("club_id", clubId)
-          .in("id", selection.coachIds)
-      : { data: [] as Array<Record<string, unknown>> };
+      ? await loadByIds(selection.coachIds, (chunk, from, to) =>
+          supabase
+            .from("coaches")
+            .select("id, club_id, first_name, last_name, email, active")
+            .eq("club_id", clubId)
+            .in("id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to)
+        )
+      : [];
+  if (!coaches) return null;
 
   const clubGroupIds = new Set(clubGroups.map((row) => String(row.id)));
-  const clubMemberIds = new Set(rows(members.data).map((row) => Number(row.id)));
-  const clubParentIds = new Set(rows(parents.data).map((row) => Number(row.id)));
+  const clubParentIds = new Set(parents.map((row) => Number(row.id)));
 
   return {
     clubId,
-    members: rows(members.data).map((row) => ({
+    members: members.map((row) => ({
       id: Number(row.id),
       clubId: String(row.club_id),
       firstName: String(row.first_name ?? ""),
@@ -407,14 +513,14 @@ async function loadDirectory(
       email: row.email ? String(row.email) : null,
       active: row.active !== false,
     })),
-    parents: rows(parents.data).map((row) => ({
+    parents: parents.map((row) => ({
       id: Number(row.id),
       clubId: String(row.club_id),
       firstName: String(row.first_name ?? ""),
       lastName: String(row.last_name ?? ""),
       email: row.email ? String(row.email) : null,
     })),
-    coaches: rows(coaches.data).map((row) => ({
+    coaches: coaches.map((row) => ({
       id: String(row.id),
       clubId: String(row.club_id),
       firstName: String(row.first_name ?? ""),
@@ -422,18 +528,18 @@ async function loadDirectory(
       email: row.email ? String(row.email) : null,
       active: row.active !== false,
     })),
-    groups: rows(groups.data).map((row) => ({
+    groups: clubGroups.map((row) => ({
       id: String(row.id),
       clubId: String(row.club_id),
       programId: String(row.program_id),
       name: String(row.name ?? ""),
     })),
-    programs: rows(programs.data).map((row) => ({
+    programs: clubPrograms.map((row) => ({
       id: String(row.id),
       clubId: String(row.club_id),
       name: String(row.name ?? ""),
     })),
-    memberships: rows(memberships.data)
+    memberships: memberships
       .filter(
         (row) =>
           clubMemberIds.has(Number(row.member_id)) &&
@@ -443,7 +549,7 @@ async function loadDirectory(
         memberId: Number(row.member_id),
         groupId: String(row.group_id),
       })),
-    guardians: rows(guardians.data)
+    guardians: guardianRows
       .filter(
         (row) =>
           clubMemberIds.has(Number(row.member_id)) &&
@@ -453,13 +559,13 @@ async function loadDirectory(
         memberId: Number(row.member_id),
         parentId: Number(row.parent_id),
       })),
-    preferences: rows(preferences.data).map((row) => ({
+    preferences: preferences.map((row) => ({
       emailNormalized: String(row.email_normalized),
       operationalAllowed: row.operational_allowed !== false,
       financialAllowed: row.financial_allowed !== false,
       marketingAllowed: row.marketing_allowed === true,
     })),
-    suppressions: rows(suppressions.data).map((row) => ({
+    suppressions: suppressions.map((row) => ({
       emailNormalized: String(row.email_normalized),
       reason: row.reason as RecipientDirectory["suppressions"][number]["reason"],
       category:
@@ -578,6 +684,9 @@ export async function previewCommunicationRecipients(input: {
 
   const selection = parseRecipientSelection(input.selection);
   const directory = await loadDirectory(access.clubId, selection);
+  if (!directory) {
+    return { ok: false as const, code: "load_failed" };
+  }
   const resolved = resolveCommunicationRecipients({
     clubId: access.clubId,
     category: input.category,
@@ -690,7 +799,7 @@ export async function saveCommunicationComposeAction(input: {
     p_recipient_selection: selection,
   });
   if (!updated.ok) {
-    return updated;
+    return { ...updated, draftId };
   }
 
   revalidatePath(EMAILING_PATH);
@@ -721,7 +830,10 @@ export async function loadComposeReplyReadiness() {
       : null;
   return {
     ok: true as const,
-    replyReady: data?.reply_ready === true,
+    replyReady:
+      data?.reply_to_confirmed === true &&
+      typeof data?.reply_to_email === "string" &&
+      data.reply_to_email.includes("@"),
     replyToConfirmed: data?.reply_to_confirmed === true,
     replyToEmail:
       typeof data?.reply_to_email === "string" ? data.reply_to_email : null,

@@ -372,6 +372,8 @@ export function communicationsErrorMessage(
       return copy.errorSchema;
     case "schema_e3":
       return copy.errorSchemaE3;
+    case "load_failed":
+      return copy.errorLoad;
     case "invalid_selection":
       return copy.errorInvalidSelection;
     case "cross_club":
