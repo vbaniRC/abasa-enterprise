@@ -32,12 +32,12 @@ pass("ticker sits in the bottom-right and respects safe areas", () => {
   assert.match(styles, /z-index:\s*30/);
 });
 
-pass("scrolling pauses on hover and keyboard focus", () => {
+pass("scrolling pauses on hover and keeps moving after keyboard focus", () => {
   assert.match(styles, /pulse-marquee/);
   assert.match(styles, /mask-image:\s*linear-gradient/);
   assert.match(styles, /\.ticker:hover \.track/);
-  assert.match(styles, /\.ticker:focus-visible \.track/);
-  assert.match(styles, /\.ticker:focus-within \.track/);
+  assert.doesNotMatch(styles, /\.ticker:focus-visible \.track/);
+  assert.doesNotMatch(styles, /\.ticker:focus-within \.track/);
   assert.match(styles, /animation-play-state:\s*paused/);
 });
 
@@ -45,23 +45,33 @@ pass("reduced motion disables the marquee and shows static text", () => {
   assert.match(styles, /prefers-reduced-motion:\s*reduce/);
   assert.match(styles, /animation:\s*none\s*!important/);
   assert.match(styles, /text-overflow:\s*ellipsis/);
+  const reduced = styles.slice(styles.lastIndexOf("prefers-reduced-motion"));
+  assert.match(reduced, /\.ticker \.viewport \{[\s\S]*display:\s*none/);
+  assert.match(reduced, /\.ticker \.idle \{[\s\S]*display:\s*block/);
+  assert.match(source, /className=\{styles\.idle\}[\s\S]*ABASA Pulse/);
 });
 
-pass("short ticker text stays static and long panel text wraps", () => {
-  assert.match(source, /setTickerOverflows/);
-  assert.match(source, /scrollWidth - gap/);
-  assert.match(source, /tickerOverflows \? styles\.track : styles\.trackStatic/);
+pass("collapsed ticker scrolls the signature on one line", () => {
+  assert.match(
+    source,
+    /ABASA Pulse Dashboard · Powered by Microsoft Copilot · Human Vision\. AI Intelligence\. One Future\./
+  );
   assert.match(source, /styles\.viewportScrolling/);
-  assert.match(source, /break-words/);
-  assert.match(styles, /\.trackStatic/);
+  assert.match(source, /styles\.track/);
+  assert.match(source, /animationDuration: signatureDuration/);
+  assert.match(source, /PULSE_SIGNATURE_SEPARATOR/);
+  assert.match(source, /aria-hidden="true"/);
+  assert.match(styles, /\.copy \{[\s\S]*white-space:\s*nowrap/);
+  assert.match(styles, /\.ticker \{[\s\S]*overflow:\s*hidden/);
   assert.match(styles, /\.viewportScrolling/);
-  assert.match(styles, /\.copyGap/);
+  assert.match(source, /break-words/);
+  assert.doesNotMatch(source, /pulseTickerText/);
+  assert.doesNotMatch(source, /setTickerOverflows/);
 });
 
-pass("idle state does not invent messages or animate", () => {
+pass("collapsed ticker does not invent notification messages", () => {
   assert.match(source, /ABASA Pulse/);
-  assert.match(source, /tickerText \?/);
-  assert.match(source, /pulseTickerText\(notifications\)/);
+  assert.match(source, /notifications\.map/);
   assert.doesNotMatch(source, /Training schedule updates/);
   assert.doesNotMatch(source, /Membership payment/);
 });
