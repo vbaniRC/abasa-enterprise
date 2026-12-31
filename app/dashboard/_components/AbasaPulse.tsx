@@ -1,13 +1,10 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 
-import {
-  pulseTickerDurationSeconds,
-  pulseTickerText,
-} from "@/app/dashboard/_lib/abasa-pulse-ticker";
+import { pulseTickerDurationSeconds } from "@/app/dashboard/_lib/abasa-pulse-ticker";
 
 import styles from "./AbasaPulse.module.css";
 
@@ -53,9 +50,6 @@ export function AbasaPulse({
   const panelId = useId();
   const restoreFocusRef = useRef(false);
   const focusCloseOnExpandRef = useRef(false);
-  const viewportRef = useRef<HTMLSpanElement>(null);
-  const copyRef = useRef<HTMLSpanElement>(null);
-  const [tickerOverflows, setTickerOverflows] = useState(false);
 
   function updateCollapsed(next: boolean) {
     setCollapsed(next);
@@ -104,45 +98,9 @@ export function AbasaPulse({
       ? `Hello, ${firstName.trim()}!`
       : "Hello!";
 
-  const tickerText = pulseTickerText(notifications);
-  const tickerDuration = tickerText
-    ? `${pulseTickerDurationSeconds(tickerText)}s`
-    : undefined;
   const signatureDuration = `${pulseTickerDurationSeconds(
     `${PULSE_SIGNATURE}${PULSE_SIGNATURE_SEPARATOR}`
   )}s`;
-
-  useLayoutEffect(() => {
-    if (!collapsed || !tickerText) {
-      setTickerOverflows(false);
-      return;
-    }
-
-    const viewport = viewportRef.current;
-    const copy = copyRef.current;
-    if (!viewport || !copy) {
-      return;
-    }
-
-    function measure() {
-      const nextViewport = viewportRef.current;
-      const nextCopy = copyRef.current;
-      if (!nextViewport || !nextCopy) {
-        return;
-      }
-      // Ignore the marquee gap padding. Scroll only when the text itself
-      // is wider than the visible track.
-      const gap = Number.parseFloat(getComputedStyle(nextCopy).paddingRight) || 0;
-      const textWidth = nextCopy.scrollWidth - gap;
-      setTickerOverflows(textWidth > nextViewport.clientWidth + 1);
-    }
-
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(copy);
-    return () => observer.disconnect();
-  }, [collapsed, tickerText]);
 
   function collapseAndRestoreFocus() {
     restoreFocusRef.current = true;
@@ -168,49 +126,32 @@ export function AbasaPulse({
           className={styles.ticker}
         >
           <span className={styles.dot} aria-hidden="true" />
-          <span className="sr-only">
-            {tickerText ?? "ABASA Pulse"}
-          </span>
-          {tickerText ? (
+          <span className="sr-only">{PULSE_SIGNATURE}</span>
+          <span
+            className={`${styles.viewport} ${styles.viewportScrolling}`}
+            aria-hidden="true"
+          >
             <span
-              ref={viewportRef}
-              className={
-                tickerOverflows
-                  ? `${styles.viewport} ${styles.viewportScrolling}`
-                  : styles.viewport
-              }
-              aria-hidden="true"
+              className={styles.track}
+              style={{ animationDuration: signatureDuration }}
             >
-              <span
-                className={tickerOverflows ? styles.track : styles.trackStatic}
-                style={
-                  tickerOverflows
-                    ? { animationDuration: tickerDuration }
-                    : undefined
-                }
-              >
-                <span
-                  ref={copyRef}
-                  className={
-                    tickerOverflows
-                      ? `${styles.copy} ${styles.copyGap}`
-                      : styles.copy
-                  }
-                >
-                  {tickerText}
+              <span className={styles.copy}>
+                {PULSE_SIGNATURE}
+                <span className={styles.signatureSeparator}>
+                  {PULSE_SIGNATURE_SEPARATOR}
                 </span>
-                {tickerOverflows ? (
-                  <span className={`${styles.copy} ${styles.copyGap}`}>
-                    {tickerText}
-                  </span>
-                ) : null}
+              </span>
+              <span className={styles.copy}>
+                {PULSE_SIGNATURE}
+                <span className={styles.signatureSeparator}>
+                  {PULSE_SIGNATURE_SEPARATOR}
+                </span>
               </span>
             </span>
-          ) : (
-            <span className={styles.idle} aria-hidden="true">
-              ABASA Pulse
-            </span>
-          )}
+          </span>
+          <span className={styles.idle} aria-hidden="true">
+            ABASA Pulse
+          </span>
         </button>
       ) : (
         <section
