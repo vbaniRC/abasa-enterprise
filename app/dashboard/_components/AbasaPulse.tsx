@@ -299,6 +299,32 @@ export function AbasaPulse({
             >
               Open Dashboard
             </Link>
+
+            <div
+              className={styles.signature}
+              aria-label="ABASA Pulse and Microsoft Copilot"
+            >
+              <p className="sr-only">
+                ABASA Pulse Dashboard. Powered by Microsoft Copilot. ABASA Pulse
+                × Microsoft Copilot. Human Vision. AI Intelligence. One Future.
+              </p>
+              <div className={styles.signatureStage} aria-hidden="true">
+                <div className={`${styles.sequence} ${styles.sequenceA}`}>
+                  <p className={styles.signatureTitle}>ABASA Pulse Dashboard</p>
+                  <p className={styles.copilotCredit}>
+                    Powered by Microsoft Copilot
+                  </p>
+                </div>
+                <div className={`${styles.sequence} ${styles.sequenceB}`}>
+                  <p className={styles.signatureTitle}>
+                    ✨ ABASA Pulse × Microsoft Copilot
+                  </p>
+                  <p className={styles.signatureLine}>
+                    Human Vision. AI Intelligence. One Future.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       )}

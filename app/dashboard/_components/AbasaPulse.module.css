@@ -127,6 +127,123 @@
   }
 }
 
+.signature {
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg, rgb(56 189 248 / 0.08), rgb(139 92 246 / 0.1)),
+    #11151c;
+  padding: 10px 12px;
+}
+
+.signatureStage {
+  position: relative;
+  min-height: 5.25rem;
+}
+
+.sequence {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.sequenceA {
+  animation: pulse-signature-a 14s ease-in-out infinite;
+}
+
+.sequenceB {
+  animation: pulse-signature-b 14s ease-in-out infinite;
+}
+
+.signatureTitle,
+.signatureLine,
+.copilotCredit {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.signatureTitle {
+  color: #f3f4f6;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.signatureLine {
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
+.copilotCredit {
+  color: #ddd6fe;
+  font-size: 11px;
+  font-weight: 500;
+  text-shadow:
+    0 0 10px rgb(139 92 246 / 0.42),
+    0 0 16px rgb(56 189 248 / 0.22);
+}
+
+:global([data-ui-theme="stripe"]) .signature,
+:global([data-ui-theme="horizon"]) .signature {
+  border-color: rgb(15 23 42 / 0.12);
+  background:
+    linear-gradient(135deg, rgb(79 70 229 / 0.08), rgb(14 116 144 / 0.08)),
+    #f8fafc;
+}
+
+:global([data-ui-theme="stripe"]) .signatureTitle,
+:global([data-ui-theme="horizon"]) .signatureTitle {
+  color: #111827;
+}
+
+:global([data-ui-theme="stripe"]) .signatureLine,
+:global([data-ui-theme="horizon"]) .signatureLine {
+  color: #374151;
+}
+
+:global([data-ui-theme="stripe"]) .copilotCredit,
+:global([data-ui-theme="horizon"]) .copilotCredit {
+  color: #4338ca;
+  text-shadow:
+    0 0 8px rgb(99 102 241 / 0.28),
+    0 0 12px rgb(14 165 233 / 0.16);
+}
+
+@keyframes pulse-signature-a {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  48%,
+  92% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes pulse-signature-b {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  48%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dot::after {
     animation: none;
@@ -150,5 +267,18 @@
 
   .copy + .copy {
     display: none;
+  }
+
+  .signatureStage {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sequence {
+    position: static;
+    animation: none;
+    opacity: 1;
   }
 }

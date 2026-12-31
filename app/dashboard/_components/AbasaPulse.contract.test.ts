@@ -104,6 +104,29 @@ pass("restores focus to the compact ticker after close", () => {
   assert.match(source, /event\.key !== "Escape"/);
 });
 
+pass("expanded panel shows the looping Copilot signature without logos", () => {
+  assert.match(source, /ABASA Pulse Dashboard/);
+  assert.match(source, /Powered by Microsoft Copilot/);
+  assert.match(source, /ABASA Pulse × Microsoft Copilot/);
+  assert.match(source, /Human Vision\. AI Intelligence\. One Future\./);
+  assert.match(source, /styles\.signature/);
+  assert.match(source, /aria-hidden="true"/);
+  assert.doesNotMatch(source, /microsoft\.com|copilot-logo|Microsoft logo/i);
+  assert.match(styles, /pulse-signature-a/);
+  assert.match(styles, /pulse-signature-b/);
+  assert.match(styles, /text-shadow/);
+  assert.match(styles, /data-ui-theme="stripe"/);
+  assert.match(styles, /data-ui-theme="horizon"/);
+  assert.match(styles, /overflow-wrap:\s*anywhere/);
+});
+
+pass("reduced motion shows both signature sequences as static text", () => {
+  const reduced = styles.slice(styles.lastIndexOf("prefers-reduced-motion"));
+  assert.match(reduced, /\.sequence \{[\s\S]*animation:\s*none/);
+  assert.match(reduced, /\.sequence \{[\s\S]*opacity:\s*1/);
+  assert.match(reduced, /\.signatureStage \{[\s\S]*flex-direction:\s*column/);
+});
+
 pass("exports AbasaPulseProps and client directive", () => {
   assert.match(source, /"use client"/);
   assert.match(source, /export type AbasaPulseProps/);
