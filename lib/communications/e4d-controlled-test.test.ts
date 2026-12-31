@@ -618,14 +618,17 @@ async function main() {
       source("lib/communications/sending-gate.ts"),
       /export const E4D_CONTROLLED_ACTIVATION_ENABLED = true/
     );
+    const worker = source("lib/communications/e4d-worker-run.ts");
     assert.match(route, /COMMUNICATIONS_WORKER_SECRET/);
     assert.match(route, /if \(!secret\) return false/);
     assert.match(route, /status: 401/);
-    assert.match(route, /processE4DControlledTest/);
-    assert.match(route, /getE4DCommunicationsProvider/);
+    assert.match(route, /runE4DControlledTestWorker/);
+    assert.match(worker, /processE4DControlledTest/);
+    assert.match(worker, /getE4DCommunicationsProvider/);
     assert.doesNotMatch(route, /executeE4DAuthorisedSend/);
-    assert.match(route, /claim_communication_e4d_test_job/);
+    assert.match(worker, /claim_communication_e4d_test_job/);
     assert.doesNotMatch(route, /claim_communication_send_jobs/);
+    assert.doesNotMatch(worker, /claim_communication_send_jobs/);
     assert.doesNotMatch(route, /process\.env\.COMMUNICATIONS_SENDING_ENABLED/);
     assert.doesNotMatch(processor, /process\.env\.COMMUNICATIONS_SENDING_ENABLED/);
     assert.match(processor, /E4D_TEST_IDEMPOTENCY_KEY/);

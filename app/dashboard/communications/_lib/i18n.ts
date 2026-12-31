@@ -204,6 +204,20 @@ const EN = {
   coaches: "Coaches",
   groups: "Groups",
   programs: "Programs",
+  e4dSendTitle: "E4D controlled delivery",
+  e4dSendHelp:
+    "Send the existing authorised test email to vesna@gkaura.com once. General sending stays disabled.",
+  e4dSendButton: "Send E4D Test Email",
+  e4dSendConfirm:
+    "This sends the existing queued E4D test email once. It will not retry.",
+  e4dResultAccepted:
+    "Accepted: the provider accepted the message. Delivery is not confirmed yet.",
+  e4dResultDelivered: "Delivered: the delivery webhook confirmed receipt.",
+  e4dResultBlocked: "Blocked: the E4D test email was not sent.",
+  e4dResultUnknown:
+    "Outcome unknown: do not retry. Check Sent history before any later action.",
+  e4dResultGatesOpen:
+    "The send window may still be open. Do not retry. Reload this page to close the database gates.",
 };
 
 const HR: typeof EN = {
@@ -404,6 +418,20 @@ const HR: typeof EN = {
   coaches: "Treneri",
   groups: "Grupe",
   programs: "Programi",
+  e4dSendTitle: "E4D kontrolirana isporuka",
+  e4dSendHelp:
+    "Pošaljite postojeću odobrenu testnu e-poruku na vesna@gkaura.com jednom. Opće slanje ostaje isključeno.",
+  e4dSendButton: "Send E4D Test Email",
+  e4dSendConfirm:
+    "Ovo jednom šalje postojeću E4D testnu e-poruku iz reda. Ponovni pokušaj se ne radi.",
+  e4dResultAccepted:
+    "Prihvaćeno: pružatelj je prihvatio poruku. Isporuka još nije potvrđena.",
+  e4dResultDelivered: "Isporučeno: webhook isporuke potvrdio je primitak.",
+  e4dResultBlocked: "Blokirano: E4D testna e-poruka nije poslana.",
+  e4dResultUnknown:
+    "Ishod nepoznat: nemojte ponovno slati. Provjerite povijest poslanih poruka prije bilo kakve daljnje radnje.",
+  e4dResultGatesOpen:
+    "Prozor slanja možda je još otvoren. Nemojte ponovno slati. Osvježite ovu stranicu da se zatvore vrata baze.",
 };
 
 export type CommunicationsCopy = typeof EN;

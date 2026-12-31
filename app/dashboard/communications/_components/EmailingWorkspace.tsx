@@ -12,6 +12,7 @@ import {
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
 import { ConfirmDialog } from "@/app/dashboard/communications/_components/ConfirmDialog";
+import { E4DOwnerSendButton } from "@/app/dashboard/communications/_components/E4DOwnerSendButton";
 import { SentHistory } from "@/app/dashboard/communications/_components/SentHistory";
 import type { SentCampaignSummary } from "@/app/dashboard/communications/_lib/delivery-actions";
 import { LocaleSwitch } from "@/app/dashboard/communications/_components/LocaleSwitch";
@@ -47,6 +48,7 @@ export function EmailingWorkspace({
   loadError,
   sentCampaigns = [],
   sentError = null,
+  showE4DOwnerSend = false,
 }: {
   initialTab: EmailingTab;
   templates: CommunicationTemplateRecord[];
@@ -54,6 +56,7 @@ export function EmailingWorkspace({
   loadError: string | null;
   sentCampaigns?: SentCampaignSummary[];
   sentError?: string | null;
+  showE4DOwnerSend?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -217,6 +220,8 @@ export function EmailingWorkspace({
         </ModuleAlert>
       ) : null}
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
+
+      {showE4DOwnerSend ? <E4DOwnerSendButton copy={copy} /> : null}
 
       {tab === "compose" && !pickingTemplate ? (
         <ModuleCard title={copy.composeTitle} description={copy.noSendPhase}>

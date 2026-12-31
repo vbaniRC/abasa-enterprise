@@ -4,6 +4,8 @@ import type { OutboundEmailMessage } from "@/lib/communications/types";
 
 export const E4D_TEST_CLUB_ID = "8d68c250-ee1d-4f72-b2f1-474078e4a177";
 export const E4D_TEST_CAMPAIGN_ID = "2b391b43-afcf-4344-a4da-ee8fa449c0d4";
+export const E4D_TEST_JOB_ID = "43d859ae-5c23-4591-bd92-4588c0a2b2ae";
+export const E4D_TEST_MESSAGE_ID = "e3e96e1c-bcbf-488c-b723-a2e80257f6e0";
 export const E4D_TEST_DRAFT_ID = "2e3f98a5-deeb-4e70-99bd-10522705c9f9";
 export const E4D_TEST_COACH_ID = "933fc3d0-47f9-454e-a1bc-45e72c02cdb3";
 export const E4D_TEST_RECIPIENT = "vesna@gkaura.com";
