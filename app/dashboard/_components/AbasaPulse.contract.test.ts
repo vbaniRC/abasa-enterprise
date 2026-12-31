@@ -104,6 +104,36 @@ pass("restores focus to the compact ticker after close", () => {
   assert.match(source, /event\.key !== "Escape"/);
 });
 
+pass("expanded panel scrolls one Copilot signature line without logos", () => {
+  assert.match(
+    source,
+    /ABASA Pulse Dashboard · Powered by Microsoft Copilot · Human Vision\. AI Intelligence\. One Future\./
+  );
+  assert.match(source, /styles\.signatureTrack/);
+  assert.match(source, /styles\.signatureCopy/);
+  assert.match(source, /aria-hidden="true"/);
+  assert.doesNotMatch(source, /microsoft\.com|copilot-logo|Microsoft logo/i);
+  assert.doesNotMatch(source, /Your Club at a Glance/);
+  assert.doesNotMatch(source, /sequenceA|sequenceB|signatureStage/);
+  assert.match(source, /PULSE_SIGNATURE_SEPARATOR/);
+  assert.match(source, /styles\.signatureSeparator/);
+  assert.match(styles, /\.signatureCopy \{[\s\S]*white-space:\s*nowrap/);
+  assert.match(styles, /\.signatureCopy \{[\s\S]*line-height:\s*var\(--line-height-normal\)/);
+  assert.match(styles, /\.signatureViewport \{[\s\S]*margin-top:\s*0\.125rem/);
+  assert.match(styles, /\.signatureTrack \{[\s\S]*pulse-marquee/);
+  assert.match(styles, /text-shadow/);
+  assert.doesNotMatch(styles, /min-height:\s*5\.25rem/);
+  assert.doesNotMatch(styles, /overflow-wrap:\s*anywhere/);
+});
+
+pass("reduced motion keeps the signature on one static line", () => {
+  const reduced = styles.slice(styles.lastIndexOf("prefers-reduced-motion"));
+  assert.match(reduced, /\.signatureTrack \{[\s\S]*animation:\s*none/);
+  assert.match(reduced, /\.signatureCopy \{[\s\S]*text-overflow:\s*ellipsis/);
+  assert.match(reduced, /\.signatureCopy \+ \.signatureCopy,[\s\S]*\.signatureSeparator \{[\s\S]*display:\s*none/);
+  assert.doesNotMatch(reduced, /flex-direction:\s*column/);
+});
+
 pass("exports AbasaPulseProps and client directive", () => {
   assert.match(source, /"use client"/);
   assert.match(source, /export type AbasaPulseProps/);

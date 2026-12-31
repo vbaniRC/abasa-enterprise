@@ -33,6 +33,10 @@ function formatMetric(value: number | null) {
   return value === null ? "—" : String(value);
 }
 
+const PULSE_SIGNATURE =
+  "ABASA Pulse Dashboard · Powered by Microsoft Copilot · Human Vision. AI Intelligence. One Future.";
+const PULSE_SIGNATURE_SEPARATOR = " · ";
+
 export function AbasaPulse({
   firstName,
   activeMembers,
@@ -104,6 +108,9 @@ export function AbasaPulse({
   const tickerDuration = tickerText
     ? `${pulseTickerDurationSeconds(tickerText)}s`
     : undefined;
+  const signatureDuration = `${pulseTickerDurationSeconds(
+    `${PULSE_SIGNATURE}${PULSE_SIGNATURE_SEPARATOR}`
+  )}s`;
 
   useLayoutEffect(() => {
     if (!collapsed || !tickerText) {
@@ -212,7 +219,7 @@ export function AbasaPulse({
           className="max-h-[min(32rem,calc(100dvh-2rem))] w-[min(20rem,calc(100vw-7rem))] overflow-y-auto rounded-2xl border border-white/10 bg-[#080A0F] shadow-lg shadow-black/30"
         >
           <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#080A0F] px-4 py-3">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center gap-2">
                 <span
                   className="h-2 w-2 shrink-0 rounded-full bg-[#38BDF8]"
@@ -222,9 +229,26 @@ export function AbasaPulse({
                   ABASA Pulse
                 </h2>
               </div>
-              <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                Your Club at a Glance
-              </p>
+              <p className="sr-only">{PULSE_SIGNATURE}</p>
+              <div className={styles.signatureViewport} aria-hidden="true">
+                <div
+                  className={styles.signatureTrack}
+                  style={{ animationDuration: signatureDuration }}
+                >
+                  <span className={styles.signatureCopy}>
+                    {PULSE_SIGNATURE}
+                    <span className={styles.signatureSeparator}>
+                      {PULSE_SIGNATURE_SEPARATOR}
+                    </span>
+                  </span>
+                  <span className={styles.signatureCopy}>
+                    {PULSE_SIGNATURE}
+                    <span className={styles.signatureSeparator}>
+                      {PULSE_SIGNATURE_SEPARATOR}
+                    </span>
+                  </span>
+                </div>
+              </div>
             </div>
             <button
               ref={closeButtonRef}

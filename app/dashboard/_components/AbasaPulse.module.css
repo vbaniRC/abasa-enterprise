@@ -127,6 +127,43 @@
   }
 }
 
+.signatureViewport {
+  margin-top: 0.125rem;
+  max-width: 100%;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 8px,
+    #000 calc(100% - 8px),
+    transparent
+  );
+}
+
+.signatureTrack {
+  display: flex;
+  width: max-content;
+  animation-name: pulse-marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.signatureCopy {
+  flex: 0 0 auto;
+  color: #ddd6fe;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+  white-space: nowrap;
+  text-shadow:
+    0 0 8px rgb(139 92 246 / 0.38),
+    0 0 12px rgb(56 189 248 / 0.2);
+}
+
+.signatureSeparator {
+  color: #a78bfa;
+  text-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dot::after {
     animation: none;
@@ -149,6 +186,22 @@
   }
 
   .copy + .copy {
+    display: none;
+  }
+
+  .signatureTrack {
+    width: 100%;
+    animation: none;
+  }
+
+  .signatureCopy {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .signatureCopy + .signatureCopy,
+  .signatureSeparator {
     display: none;
   }
 }
