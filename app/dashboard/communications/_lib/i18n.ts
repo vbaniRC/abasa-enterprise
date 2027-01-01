@@ -50,6 +50,8 @@ const EN = {
     "This member has one linked parent, so parent placeholders use that parent’s name.",
   errorInvalidPersonalizationParent:
     "The selected parent is not linked to this member in the current club.",
+  personalizeParentCleared:
+    "The previously selected parent is no longer linked to this member. Choose a linked parent again if parent placeholders should use a name.",
   updated: "Last updated",
   actions: "Actions",
   createTemplate: "Create template",
@@ -304,6 +306,8 @@ const HR: typeof EN = {
     "Ovaj član ima jednog povezanog roditelja, pa rezervirana mjesta koriste ime tog roditelja.",
   errorInvalidPersonalizationParent:
     "Odabrani roditelj nije povezan s ovim članom u trenutačnom klubu.",
+  personalizeParentCleared:
+    "Prethodno odabrani roditelj više nije povezan s ovim članom. Ponovno odaberite povezanog roditelja ako rezervirana mjesta trebaju koristiti ime.",
   updated: "Zadnje ažuriranje",
   actions: "Radnje",
   createTemplate: "Novi predložak",

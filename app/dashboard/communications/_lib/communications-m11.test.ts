@@ -329,6 +329,9 @@ pass("preview and snapshot branding use the shared footer helper", () => {
   assert.match(snapshot, /buildCommunicationBrandingFooter/);
   assert.match(compose, /personalizeUsingParent/);
   assert.match(compose, /personalizationParentId/);
+  assert.match(compose, /clearStalePersonalizationParent/);
+  assert.match(compose, /invalid_personalization_parent/);
+  assert.match(compose, /personalizeParentCleared/);
   assert.match(migration, /PREPARED ONLY/);
   assert.match(migration, /confirm_communication_campaign_send_unrestricted/);
   assert.match(migration, /personalizationParentId/);

@@ -251,6 +251,16 @@ export function ComposeWorkspace({
     [templates, templateId]
   );
 
+  function clearStalePersonalizationParent() {
+    setSelection((current) =>
+      current.personalizationParentId == null
+        ? current
+        : { ...current, personalizationParentId: null }
+    );
+    setPersonalizationParents([]);
+    setNotice(copy.personalizeParentCleared);
+  }
+
   async function saveDraft(options?: { navigate?: boolean }) {
     setBusy(true);
     setErrorCode(null);
@@ -270,7 +280,11 @@ export function ComposeWorkspace({
         if ("draftId" in result && result.draftId) {
           setDraftId(result.draftId);
         }
-        setErrorCode(!result.ok && "code" in result ? result.code : "save_failed");
+        const code = !result.ok && "code" in result ? result.code : "save_failed";
+        setErrorCode(code);
+        if (code === "invalid_personalization_parent") {
+          clearStalePersonalizationParent();
+        }
         return null;
       }
       setDraftId(result.draftId);
@@ -311,7 +325,11 @@ export function ComposeWorkspace({
       if (!recipientPreviewInputsMatch(requested, latestInputs.current)) return;
       if (!result.ok || !("preview" in result)) {
         pendingRecipientScrollSeq.current = null;
-        setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+        const code = !result.ok && "code" in result ? result.code : "load_failed";
+        setErrorCode(code);
+        if (code === "invalid_personalization_parent") {
+          clearStalePersonalizationParent();
+        }
         return;
       }
       previewInputs.current = requested;
