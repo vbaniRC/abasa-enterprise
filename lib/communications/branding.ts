@@ -33,6 +33,13 @@ export function safeCommunicationLogoUrl(value: string | null | undefined) {
   }
 }
 
+function displayableOfficialEmail(value: string | null | undefined) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed.toLowerCase())) return "";
+  return trimmed;
+}
+
 export function buildCommunicationBrandingFooter(
   input: CommunicationBrandingFooterInput
 ): CommunicationBrandingFooter {
@@ -41,7 +48,7 @@ export function buildCommunicationBrandingFooter(
   }
 
   const displayName = String(input.displayName ?? "").trim() || "ABASA";
-  const officialEmail = String(input.officialEmail ?? "").trim();
+  const officialEmail = displayableOfficialEmail(input.officialEmail);
   const logoUrl = safeCommunicationLogoUrl(input.logoUrl);
   const logoHtml = logoUrl
     ? `<p><img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(displayName)}" width="64" style="display:block;width:64px;height:auto;max-width:64px;border:0;" /></p>`

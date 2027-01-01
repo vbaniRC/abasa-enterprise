@@ -6,7 +6,14 @@
 -- The optional personalization parent is stored in draft recipient_selection
 -- as personalizationParentId and is validated again at confirmation.
 -- Sent HTML branding now includes the club logo when the URL is a safe https URL.
--- Plain-text snapshots include the club display name and official email.
+-- Plain-text snapshots include the club display name and club.sluzbeni_email.
+-- personalizationParentId is accepted only as a positive bigint. Out-of-range
+-- values return invalid_personalization_parent.
+--
+-- E5 confirm calls public.confirm_communication_campaign_send as the signed-in
+-- manager. That SECURITY DEFINER wrapper calls the unrestricted function as the
+-- function owner. EXECUTE on the unrestricted function stays revoked from
+-- public, anon, authenticated, and service_role.
 --
 -- Rollback / mitigation:
 --   Reapply the previous confirm_communication_campaign_send_unrestricted body
@@ -67,7 +74,7 @@ begin
   end if;
   v_html := v_html || '<p>' || private.communication_escape_html(v_name) || '</p>';
   if private.is_valid_communication_email(p_official_email) then
-    v_html := v_html || '<p>' || private.communication_escape_html(p_official_email) || '</p>';
+    v_html := v_html || '<p>' || private.communication_escape_html(btrim(p_official_email)) || '</p>';
   end if;
   return v_html;
 end;
@@ -106,16 +113,20 @@ declare
   v_member_ids bigint[];
   v_member_id bigint;
   v_requested bigint;
+  v_raw text;
   v_linked_count integer := 0;
   v_parent_id bigint;
 begin
   v_member_ids := private.communication_selection_ids_bigint(p_selection, 'memberIds');
-  if p_selection ? 'personalizationParentId'
-     and nullif(p_selection->>'personalizationParentId', '') is not null then
-    if (p_selection->>'personalizationParentId') !~ '^[0-9]+$' then
+  if p_selection ? 'personalizationParentId' then
+    v_raw := btrim(coalesce(p_selection->>'personalizationParentId', ''));
+    if v_raw = ''
+       or v_raw !~ '^[1-9][0-9]*$'
+       or length(v_raw) > 19
+       or (length(v_raw) = 19 and v_raw > '9223372036854775807') then
       return jsonb_build_object('ok', false, 'code', 'invalid_personalization_parent');
     end if;
-    v_requested := (p_selection->>'personalizationParentId')::bigint;
+    v_requested := v_raw::bigint;
   end if;
 
   if coalesce(array_length(v_member_ids, 1), 0) <> 1 then
@@ -208,6 +219,7 @@ declare
   v_reply text;
   v_club_name text;
   v_logo_url text;
+  v_official_email text;
   v_personalization jsonb;
   v_personalization_parent_id bigint;
   v_personalization_member_id bigint;
@@ -280,7 +292,8 @@ begin
     v_reply := null;
   end if;
 
-  select c.name, c.logo_url into v_club_name, v_logo_url
+  select c.name, c.logo_url, c.sluzbeni_email
+    into v_club_name, v_logo_url, v_official_email
   from public.club as c
   where c.id = v_club;
 
@@ -386,12 +399,12 @@ begin
        and coalesce((v_settings->>'branding_enabled')::boolean, true) then
       v_html := v_html || private.communication_branding_html(
         coalesce(v_settings->>'display_name', v_club_name, 'ABASA'),
-        v_settings->>'reply_to_candidate',
+        v_official_email,
         v_logo_url
       );
       v_text := coalesce(v_text, '') || private.communication_branding_text(
         coalesce(v_settings->>'display_name', v_club_name, 'ABASA'),
-        v_settings->>'reply_to_candidate'
+        v_official_email
       );
     end if;
     v_key := 'e4:' || v_club::text || ':' || v_campaign_id::text || ':' || rec.id::text;
@@ -448,6 +461,8 @@ end;
 $$;
 
 
+-- Keep the unrestricted confirm callable only by its owner, which is the
+-- identity used inside the SECURITY DEFINER public wrapper.
 revoke all on function public.confirm_communication_campaign_send_unrestricted(uuid)
   from public, anon, authenticated, service_role;
 

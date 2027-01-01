@@ -304,6 +304,20 @@ pass("branding disabled omits the optional footer", () => {
   assert.equal(footer.text, "");
 });
 
+pass("missing or invalid official email is omitted from the footer", () => {
+  for (const officialEmail of [null, "", "not-an-email", "office-a@"]) {
+    const footer = buildCommunicationBrandingFooter({
+      displayName: "Club A",
+      officialEmail,
+      logoUrl: "https://cdn.example.test/logo.png",
+      brandingEnabled: true,
+    });
+    assert.match(footer.html, /Club A/);
+    assert.doesNotMatch(footer.html, /not-an-email|office-a@/);
+    assert.equal(footer.text, "Club A");
+  }
+});
+
 pass("missing or invalid logo URLs fail gracefully", () => {
   for (const logoUrl of [null, "", "http://cdn.example.test/logo.png", "javascript:alert(1)", "https://user:pass@cdn.example.test/logo.png"]) {
     const footer = buildCommunicationBrandingFooter({
@@ -336,5 +350,10 @@ pass("preview and snapshot branding use the shared footer helper", () => {
   assert.match(migration, /confirm_communication_campaign_send_unrestricted/);
   assert.match(migration, /personalizationParentId/);
   assert.match(migration, /communication_branding_html/);
+  assert.match(migration, /v_official_email/);
+  assert.match(migration, /c\.sluzbeni_email/);
+  assert.doesNotMatch(migration, /communication_branding_html\([\s\S]*reply_to_candidate/);
+  assert.match(migration, /9223372036854775807/);
+  assert.match(migration, /revoke all on function public\.confirm_communication_campaign_send_unrestricted/);
   assert.doesNotMatch(migration, /confirm_communication_campaign_send\(/);
 });

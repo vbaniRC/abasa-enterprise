@@ -87,6 +87,7 @@ psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_ac
 psql_exec -f supabase/migrations/20270101133000_communications_m11_parent_personalization_branding_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/09_m11_personalization_branding_tests.sql
+psql_exec -f supabase/ci/communications_e4/10_m11_migration_safety_tests.sql
 psql_exec -c "drop schema if exists public cascade; drop schema if exists private cascade; drop schema if exists auth cascade; create schema public; grant all on schema public to postgres; grant usage on schema public to public;"
 psql_exec -f supabase/ci/communications_e1/00_isolated_schema.sql
 psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.sql
