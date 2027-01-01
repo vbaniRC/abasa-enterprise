@@ -251,9 +251,12 @@ export function ComposeWorkspace({
     [templates, templateId]
   );
 
-  function clearStalePersonalizationParent() {
+  function clearStalePersonalizationParent(submittedParentId: number | null) {
+    if (latestInputs.current.selection.personalizationParentId !== submittedParentId) {
+      return;
+    }
     setSelection((current) =>
-      current.personalizationParentId == null
+      current.personalizationParentId !== submittedParentId
         ? current
         : { ...current, personalizationParentId: null }
     );
@@ -283,7 +286,7 @@ export function ComposeWorkspace({
         const code = !result.ok && "code" in result ? result.code : "save_failed";
         setErrorCode(code);
         if (code === "invalid_personalization_parent") {
-          clearStalePersonalizationParent();
+          clearStalePersonalizationParent(selection.personalizationParentId ?? null);
         }
         return null;
       }
@@ -328,7 +331,7 @@ export function ComposeWorkspace({
         const code = !result.ok && "code" in result ? result.code : "load_failed";
         setErrorCode(code);
         if (code === "invalid_personalization_parent") {
-          clearStalePersonalizationParent();
+          clearStalePersonalizationParent(requested.selection.personalizationParentId ?? null);
         }
         return;
       }
@@ -620,6 +623,7 @@ export function ComposeWorkspace({
               ) : (
                 <select
                   className={ui.input}
+                  disabled={busy}
                   value={selection.personalizationParentId ?? ""}
                   onChange={(event) => {
                     const value = event.target.value;

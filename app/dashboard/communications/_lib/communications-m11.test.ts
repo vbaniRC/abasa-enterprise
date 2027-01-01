@@ -343,7 +343,8 @@ pass("preview and snapshot branding use the shared footer helper", () => {
   assert.match(snapshot, /buildCommunicationBrandingFooter/);
   assert.match(compose, /personalizeUsingParent/);
   assert.match(compose, /personalizationParentId/);
-  assert.match(compose, /clearStalePersonalizationParent/);
+  assert.match(compose, /clearStalePersonalizationParent\(selection\.personalizationParentId/);
+  assert.match(compose, /personalizationParentId !== submittedParentId/);
   assert.match(compose, /invalid_personalization_parent/);
   assert.match(compose, /personalizeParentCleared/);
   assert.match(migration, /PREPARED ONLY/);
@@ -354,6 +355,7 @@ pass("preview and snapshot branding use the shared footer helper", () => {
   assert.match(migration, /c\.sluzbeni_email/);
   assert.doesNotMatch(migration, /communication_branding_html\([\s\S]*reply_to_candidate/);
   assert.match(migration, /9223372036854775807/);
+  assert.match(migration, /jsonb_typeof\(p_selection->'personalizationParentId'\) <> 'null'/);
   assert.match(migration, /revoke all on function public\.confirm_communication_campaign_send_unrestricted/);
   assert.doesNotMatch(migration, /confirm_communication_campaign_send\(/);
 });
