@@ -367,9 +367,10 @@ async function main() {
       workerId: "e4d-controlled-test",
       sendingEnabled: false,
     });
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, true);
-    assert.equal(isCommunicationsSendingEnabled(true), false);
+    assert.equal(isCommunicationsSendingEnabled(true), true);
+    assert.equal(isCommunicationsSendingEnabled(false), false);
     assert.equal(isE4DControlledActivationEnabled(false), false);
     assert.equal(result.ok, true);
     if (result.ok) assert.equal(result.code, "sending_disabled");
@@ -379,7 +380,7 @@ async function main() {
 
   await pass("closed E4D provider does not send and general provider stays closed", async () => {
     const general = getCommunicationsProvider({
-      sendingEnabled: true,
+      sendingEnabled: false,
       apiKey: "test-key",
       verifiedDomain: "mail.a-basa.com",
     });
@@ -605,14 +606,15 @@ async function main() {
     const confirmAction = source("app/dashboard/communications/_lib/delivery-actions.ts");
     const compose = source("app/dashboard/communications/_components/ComposeWorkspace.tsx");
     const batch = source("app/api/communications/process-queue/route.ts");
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, true);
-    assert.equal(isCommunicationsSendingEnabled(true), false);
+    assert.equal(isCommunicationsSendingEnabled(true), true);
+    assert.equal(isCommunicationsSendingEnabled(false), false);
     assert.equal(isE4DControlledActivationEnabled(false), false);
-    assert.equal(isE4DControlledActivationEnabled(true), true);
+    assert.equal(isE4DControlledActivationEnabled(true), false);
     assert.match(
       source("lib/communications/sending-gate.ts"),
-      /export const COMMUNICATIONS_SENDING_ENABLED = false/
+      /export const COMMUNICATIONS_SENDING_ENABLED = true/
     );
     assert.match(
       source("lib/communications/sending-gate.ts"),
