@@ -95,6 +95,7 @@ npx --yes tsx lib/communications/provider.test.ts
 npx --yes tsx lib/communications/e4-delivery.test.ts
 npx --yes tsx lib/communications/e4d-controlled-test.test.ts
 npx --yes tsx lib/communications/e4d-owner-send.test.ts
+npx --yes tsx lib/communications/e5-send.test.ts
 npx --yes tsx app/api/send-email/route.contract.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e2.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3.test.ts

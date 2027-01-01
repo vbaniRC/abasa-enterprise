@@ -49,6 +49,7 @@ export function EmailingWorkspace({
   sentCampaigns = [],
   sentError = null,
   showE4DOwnerSend = false,
+  sendingEnabled = false,
 }: {
   initialTab: EmailingTab;
   templates: CommunicationTemplateRecord[];
@@ -57,6 +58,7 @@ export function EmailingWorkspace({
   sentCampaigns?: SentCampaignSummary[];
   sentError?: string | null;
   showE4DOwnerSend?: boolean;
+  sendingEnabled?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -224,7 +226,10 @@ export function EmailingWorkspace({
       {showE4DOwnerSend ? <E4DOwnerSendButton copy={copy} /> : null}
 
       {tab === "compose" && !pickingTemplate ? (
-        <ModuleCard title={copy.composeTitle} description={copy.noSendPhase}>
+        <ModuleCard
+          title={copy.composeTitle}
+          description={sendingEnabled ? copy.sendReadyPhase : copy.noSendPhase}
+        >
           <p className="text-sm leading-6 text-content-muted">{copy.composeBody}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/dashboard/communications/emailing/compose" className={ui.btnPrimary}>

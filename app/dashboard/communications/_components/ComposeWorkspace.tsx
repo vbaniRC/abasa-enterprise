@@ -9,6 +9,7 @@ import {
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
+import { ConfirmDialog } from "@/app/dashboard/communications/_components/ConfirmDialog";
 import { EmailPreview } from "@/app/dashboard/communications/_components/EmailPreview";
 import { LocaleSwitch } from "@/app/dashboard/communications/_components/LocaleSwitch";
 import { RecipientPicker } from "@/app/dashboard/communications/_components/RecipientPicker";
@@ -23,8 +24,7 @@ import {
   type ComposeDraftRecord,
 } from "@/app/dashboard/communications/_lib/compose-actions";
 import { confirmCommunicationSendAction } from "@/app/dashboard/communications/_lib/delivery-actions";
-import { E4D_TEST_DRAFT_ID } from "@/lib/communications/e4d-controlled-test";
-import { E4D_CONTROLLED_ACTIVATION_ENABLED } from "@/lib/communications/sending-gate";
+import type { EverydaySendPhase } from "@/lib/communications/e5-send";
 import {
   communicationsErrorMessage,
   communicationsMessages,
@@ -71,6 +71,8 @@ export function ComposeWorkspace({
   initialTemplateId,
   startingTemplate: providedTemplate,
   templateError,
+  sendingEnabled = false,
+  fromAddress = null,
 }: {
   branding: CommunicationBranding;
   templates: CommunicationTemplateRecord[];
@@ -78,6 +80,8 @@ export function ComposeWorkspace({
   initialTemplateId?: string | null;
   startingTemplate?: CommunicationTemplateRecord | null;
   templateError?: string | null;
+  sendingEnabled?: boolean;
+  fromAddress?: string | null;
 }) {
   const router = useRouter();
   const startingTemplate =
@@ -132,6 +136,11 @@ export function ComposeWorkspace({
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sendLocked, setSendLocked] = useState(false);
+  const [sendPhase, setSendPhase] = useState<EverydaySendPhase | null>(null);
+  const [sentCampaignId, setSentCampaignId] = useState<string | null>(null);
+  const sendInFlight = useRef(false);
   const [previewAnnouncement, setPreviewAnnouncement] = useState({
     id: 0,
     text: "",
@@ -143,6 +152,45 @@ export function ComposeWorkspace({
     : templateError
       ? communicationsErrorMessage(templateError, locale)
       : null;
+  const senderLabel = fromAddress
+    ? `${branding.displayName} <${fromAddress}>`
+    : branding.displayName;
+
+  function phaseMessage(phase: EverydaySendPhase) {
+    if (phase === "processing") return copy.sendProcessing;
+    if (phase === "sent") return copy.sendAccepted;
+    if (phase === "delivered") return copy.sendDelivered;
+    if (phase === "failed") return copy.sendFailed;
+    return copy.sendQueued;
+  }
+
+  async function confirmSend() {
+    if (sendInFlight.current || sendLocked || !sendingEnabled) return;
+    sendInFlight.current = true;
+    setBusy(true);
+    setConfirmOpen(false);
+    setErrorCode(null);
+    setNotice(null);
+    try {
+      const savedId = await saveDraft({ navigate: false });
+      setBusy(true);
+      if (!savedId) return;
+      const result = await confirmCommunicationSendAction(savedId);
+      if (!result.ok) {
+        setErrorCode(result.code ?? "save_failed");
+        return;
+      }
+      setSendLocked(true);
+      setSentCampaignId(result.campaignId);
+      setSendPhase(result.phase);
+      setNotice(phaseMessage(result.phase));
+    } catch {
+      setErrorCode("save_failed");
+    } finally {
+      sendInFlight.current = false;
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     const stored = window.localStorage.getItem(LOCALE_KEY);
@@ -172,7 +220,7 @@ export function ComposeWorkspace({
     [templates, templateId]
   );
 
-  async function saveDraft() {
+  async function saveDraft(options?: { navigate?: boolean }) {
     setBusy(true);
     setErrorCode(null);
     setNotice(null);
@@ -196,7 +244,7 @@ export function ComposeWorkspace({
       }
       setDraftId(result.draftId);
       setNotice(copy.saved);
-      if (draft?.id !== result.draftId) {
+      if (options?.navigate !== false && draft?.id !== result.draftId) {
         router.replace(`/dashboard/communications/emailing/compose/${result.draftId}`);
       }
       return result.draftId;
@@ -383,7 +431,7 @@ export function ComposeWorkspace({
     <ModuleShell
       eyebrow={copy.eyebrow}
       title={copy.composeTitle}
-      description={copy.noSendPhase}
+      description={sendingEnabled ? copy.sendReadyPhase : copy.noSendPhase}
       backHref="/dashboard/communications/emailing?tab=compose"
       backLabel={copy.back}
       action={
@@ -404,7 +452,14 @@ export function ComposeWorkspace({
       </p>
       {error ? <ModuleAlert tone="danger">{error}</ModuleAlert> : null}
       {notice ? <ModuleAlert tone="success">{notice}</ModuleAlert> : null}
-      <ModuleAlert tone="warning">{copy.sendingDisabled}</ModuleAlert>
+      {sendPhase ? (
+        <ModuleAlert tone={sendPhase === "failed" ? "danger" : "success"}>
+          {phaseMessage(sendPhase)} {copy.leaveComposeSafe}
+        </ModuleAlert>
+      ) : null}
+      {sendingEnabled ? null : (
+        <ModuleAlert tone="warning">{copy.sendingDisabled}</ModuleAlert>
+      )}
 
       <ModuleCard title={copy.composeTitle}>
         <div className="grid gap-4">
@@ -526,7 +581,10 @@ export function ComposeWorkspace({
           id="compose-recipient-preview"
           className="scroll-mt-4"
         >
-          <ModuleCard title={copy.recipientPreview} description={copy.noSendPhase}>
+          <ModuleCard
+            title={copy.recipientPreview}
+            description={sendingEnabled ? copy.sendReadyPhase : copy.noSendPhase}
+          >
           <div className="grid gap-2 text-sm text-content">
             <p>
               {copy.totalSelected}: {preview.selectedEntityCount}
@@ -633,20 +691,14 @@ export function ComposeWorkspace({
         </button>
         <button
           type="button"
-          className={ui.btnSecondary}
-          disabled={
-            busy ||
-            !E4D_CONTROLLED_ACTIVATION_ENABLED ||
-            draftId !== E4D_TEST_DRAFT_ID
-          }
-          title={copy.sendingDisabled}
+          className={`${ui.btnSecondary} disabled:cursor-not-allowed disabled:opacity-40`}
+          disabled={busy || sendLocked || !sendingEnabled || !preview}
+          aria-disabled={busy || sendLocked || !sendingEnabled || !preview}
+          title={sendingEnabled ? copy.confirmSending : copy.sendingDisabled}
           onClick={() => {
-            if (
-              E4D_CONTROLLED_ACTIVATION_ENABLED &&
-              draftId === E4D_TEST_DRAFT_ID
-            ) {
-              void confirmCommunicationSendAction(draftId);
-            }
+            if (!sendingEnabled || !preview || sendLocked) return;
+            revealEmailPreview();
+            setConfirmOpen(true);
           }}
         >
           {copy.confirmSending}
@@ -666,7 +718,23 @@ export function ComposeWorkspace({
           id="compose-email-preview"
           className="scroll-mt-4"
         >
-        <ModuleCard title={copy.previewTitle}>
+        <ModuleCard title={copy.previewTitle} description={copy.sendReview}>
+          <div className="mb-3 grid gap-1 text-sm text-content">
+            <p>
+              {copy.subject}: {subject || "—"}
+            </p>
+            <p>
+              {copy.senderIdentity}: {senderLabel}
+            </p>
+            <p>
+              {copy.uniqueEligible}: {preview?.uniqueEligibleCount ?? 0}
+            </p>
+            {preview && preview.excludedCount > 0 ? (
+              <p>
+                {copy.excludedRecipients}: {preview.excludedCount}
+              </p>
+            ) : null}
+          </div>
           <EmailPreview
             subject={subject}
             htmlBody={htmlBody}
@@ -676,6 +744,37 @@ export function ComposeWorkspace({
           />
         </ModuleCard>
         </div>
+      ) : null}
+
+      {sentCampaignId ? (
+        <p className="text-sm">
+          <a
+            className={ui.link}
+            href={`/dashboard/communications/emailing/sent/${sentCampaignId}`}
+          >
+            {copy.inspectCampaign}
+          </a>
+          {" · "}
+          <a className={ui.link} href="/dashboard/communications/emailing?tab=sent">
+            {copy.viewSentHistory}
+          </a>
+        </p>
+      ) : null}
+
+      {confirmOpen ? (
+        <ConfirmDialog
+          title={copy.readyToSend}
+          body={`${copy.readyToSendBody} ${copy.subject}: ${subject || "—"}. ${copy.senderIdentity}: ${senderLabel}. ${copy.uniqueEligible}: ${preview?.uniqueEligibleCount ?? 0}.`}
+          confirmLabel={copy.confirmSend}
+          cancelLabel={copy.cancelSend}
+          busy={busy}
+          onCancel={() => {
+            if (!busy) setConfirmOpen(false);
+          }}
+          onConfirm={() => {
+            void confirmSend();
+          }}
+        />
       ) : null}
     </ModuleShell>
   );

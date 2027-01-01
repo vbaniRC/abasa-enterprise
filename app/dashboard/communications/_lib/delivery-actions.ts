@@ -4,12 +4,10 @@ import { revalidatePath } from "next/cache";
 
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { isCommunicationRecordId } from "@/app/dashboard/communications/_lib/emailing-navigation";
-import {
-  E4D_TEST_DRAFT_ID,
-} from "@/lib/communications/e4d-controlled-test";
+import { everydaySendPhase, isHistoricalE4DDraft } from "@/lib/communications/e5-send";
+import { runCommunicationsQueueWorker } from "@/lib/communications/queue-worker";
 import {
   COMMUNICATIONS_SENDING_ENABLED,
-  E4D_CONTROLLED_ACTIVATION_ENABLED,
 } from "@/lib/communications/sending-gate";
 import {
   getMembersAdminClient,
@@ -91,31 +89,112 @@ export async function loadDeliveryGate() {
       ok: false as const,
       code: schemaMissing(error.message) ? "schema_e4" : "load_failed",
       sendingEnabled: false,
+      fromAddress: null,
     };
   }
   const result = (data ?? {}) as Record<string, unknown>;
+  let fromAddress: string | null = null;
+  if (result.ok === true) {
+    const controls = await adminClient()
+      .from("communication_platform_controls")
+      .select("from_address")
+      .eq("id", "true")
+      .maybeSingle();
+    const row =
+      controls.data && !Array.isArray(controls.data) ? controls.data : null;
+    fromAddress = row?.from_address ? String(row.from_address) : null;
+  }
   return {
     ok: result.ok === true,
     sendingEnabled:
       COMMUNICATIONS_SENDING_ENABLED && result.sending_enabled === true,
+    fromAddress,
     code: result.ok === true ? null : String(result.code ?? "load_failed"),
   };
 }
 
+async function readCampaignProgress(campaignId: string, clubId: string) {
+  const client = authClient();
+  const campaign = await client
+    .from("communication_campaigns")
+    .select("id, status")
+    .eq("club_id", clubId)
+    .eq("id", campaignId)
+    .maybeSingle();
+  const messages = await client
+    .from("communication_messages")
+    .select("status")
+    .eq("club_id", clubId)
+    .eq("campaign_id", campaignId);
+  const rows = Array.isArray(messages.data) ? messages.data : [];
+  const campaignRow =
+    campaign.data && !Array.isArray(campaign.data) ? campaign.data : null;
+  const recipientCount = rows.length;
+  const sentCount = rows.filter((row) =>
+    ["sent", "delivered", "bounced", "complained"].includes(String(row.status))
+  ).length;
+  const deliveredCount = rows.filter((row) => row.status === "delivered").length;
+  const failedCount = rows.filter((row) => row.status === "failed").length;
+  const bouncedCount = rows.filter((row) => row.status === "bounced").length;
+  return {
+    status: String(campaignRow?.status ?? "queued"),
+    phase: everydaySendPhase({
+      campaignStatus: String(campaignRow?.status ?? "queued"),
+      recipientCount,
+      sentCount,
+      deliveredCount,
+      failedCount,
+      bouncedCount,
+    }),
+    recipientCount,
+    sentCount,
+    deliveredCount,
+    failedCount,
+    bouncedCount,
+  };
+}
+
+export async function recoverEverydayCommunicationsQueue() {
+  const access = await requireCommunicationsManager();
+  if (!access.clubId) {
+    return { ok: false as const, skipped: true as const, code: "no_club" };
+  }
+  if (!COMMUNICATIONS_SENDING_ENABLED) {
+    return { ok: true as const, skipped: true as const, code: "sending_disabled" };
+  }
+  try {
+    return await runCommunicationsQueueWorker({
+      workerId: "communications-recovery-worker",
+      maxRounds: 4,
+      budgetMs: 20_000,
+    });
+  } catch {
+    return { ok: false as const, code: "queue_failed" };
+  }
+}
+
 export async function confirmCommunicationSendAction(draftId: string) {
-  await requireCommunicationsManager();
-  if (!E4D_CONTROLLED_ACTIVATION_ENABLED || COMMUNICATIONS_SENDING_ENABLED) {
+  const access = await requireCommunicationsManager();
+  if (!access.clubId) {
+    return { ok: false as const, code: "no_club" };
+  }
+  if (!COMMUNICATIONS_SENDING_ENABLED) {
     return { ok: false as const, code: "sending_disabled" };
   }
   if (!isCommunicationRecordId(draftId)) {
     return { ok: false as const, code: "invalid" };
   }
-  if (draftId !== E4D_TEST_DRAFT_ID) {
-    return { ok: false as const, code: "not_authorised" };
+  if (isHistoricalE4DDraft(draftId)) {
+    return { ok: false as const, code: "already_submitted" };
+  }
+
+  const gate = await loadDeliveryGate();
+  if (!gate.sendingEnabled) {
+    return { ok: false as const, code: gate.code ?? "sending_disabled" };
   }
 
   const client = authClient();
-  const { data, error } = await client.rpc("confirm_communication_e4d_campaign_send", {
+  const { data, error } = await client.rpc("confirm_communication_campaign_send", {
     p_draft_id: draftId,
   });
   if (error) {
@@ -128,11 +207,33 @@ export async function confirmCommunicationSendAction(draftId: string) {
   if (result.ok !== true) {
     return { ok: false as const, code: String(result.code ?? "save_failed") };
   }
+
+  const campaignId = String(result.campaign_id ?? "");
+  // Confirm means the campaign is accepted for processing. Provider acceptance
+  // and delivery are separate later states. A worker failure must not undo the queue.
+  try {
+    await runCommunicationsQueueWorker({
+      workerId: "confirm-communications-worker",
+      maxRounds: 4,
+      budgetMs: 20_000,
+    });
+  } catch {
+    // Queued jobs stay durable for cron and later recovery.
+  }
+
+  const progress = campaignId
+    ? await readCampaignProgress(campaignId, access.clubId)
+    : null;
   revalidatePath(EMAILING_PATH);
   return {
     ok: true as const,
-    campaignId: String(result.campaign_id ?? ""),
+    campaignId,
     queued: Number(result.queued ?? 0),
+    phase: progress?.phase ?? "queued",
+    campaignStatus: progress?.status ?? "queued",
+    sentCount: progress?.sentCount ?? 0,
+    deliveredCount: progress?.deliveredCount ?? 0,
+    failedCount: progress?.failedCount ?? 0,
   };
 }
 

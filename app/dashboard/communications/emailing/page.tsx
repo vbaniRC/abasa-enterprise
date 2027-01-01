@@ -5,7 +5,11 @@ import {
   listCommunicationDrafts,
   listCommunicationTemplates,
 } from "@/app/dashboard/communications/_lib/actions";
-import { listSentCampaigns } from "@/app/dashboard/communications/_lib/delivery-actions";
+import {
+  listSentCampaigns,
+  loadDeliveryGate,
+  recoverEverydayCommunicationsQueue,
+} from "@/app/dashboard/communications/_lib/delivery-actions";
 import { closeFinishedE4DGates } from "@/app/dashboard/communications/_lib/e4d-owner-send-action";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { isClubOwnerProfile } from "@/app/dashboard/_lib/authz";
@@ -24,10 +28,12 @@ export default async function EmailingPage({ searchParams }: PageProps) {
   if (showE4DOwnerSend) {
     await closeFinishedE4DGates();
   }
-  const [templates, drafts, sent] = await Promise.all([
+  await recoverEverydayCommunicationsQueue();
+  const [templates, drafts, sent, gate] = await Promise.all([
     listCommunicationTemplates(),
     listCommunicationDrafts(),
     listSentCampaigns(),
+    loadDeliveryGate(),
   ]);
 
   return (
@@ -46,6 +52,7 @@ export default async function EmailingPage({ searchParams }: PageProps) {
         sentCampaigns={sent.campaigns}
         sentError={!sent.ok ? sent.code : null}
         showE4DOwnerSend={showE4DOwnerSend}
+        sendingEnabled={gate.sendingEnabled}
       />
     </Suspense>
   );

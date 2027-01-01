@@ -22,10 +22,10 @@ const EN = {
   tabTemplates: "Templates",
   composeTitle: "Compose",
   composeBody:
-    "Compose a club email, choose recipients, and save a draft. No emails will be sent in this phase.",
+    "Compose a club email, choose recipients, preview the message, and confirm send when delivery is available.",
   sentTitle: "Sent",
   sentBody:
-    "Campaigns appear here after a confirmed send. No production messages have been sent from Communications.",
+    "Campaigns appear here after a confirmed send. Queued is not the same as delivered.",
   templatesTitle: "Templates",
   draftsTitle: "Drafts",
   search: "Search",
@@ -157,9 +157,29 @@ const EN = {
   emailPreviewReady: "Email preview is ready.",
   recipientPreviewReady: "Recipient preview is ready.",
   noSendPhase: "Sending stays disabled until a separate activation approval.",
+  sendReadyPhase: "Preview the message, then confirm send. Queued is not the same as delivered.",
   confirmSending: "Confirm sending",
+  confirmSend: "Confirm Send",
+  cancelSend: "Cancel",
+  readyToSend: "Ready to send?",
+  readyToSendBody: "You are about to send this email to the selected recipients.",
   sendingDisabled:
     "Delivery is implemented but remains disabled. Confirming send will not queue or send email.",
+  sendReview: "Send review",
+  sendQueued:
+    "Queued: the campaign was accepted for processing. This does not mean every recipient has received it.",
+  sendProcessing: "Processing: the worker is sending queued messages.",
+  sendAccepted:
+    "Sent: the provider accepted the message. Delivery is not confirmed yet.",
+  sendDelivered: "Delivered: delivery was confirmed through provider events.",
+  sendFailed: "Failed: one or more messages need attention.",
+  viewSentHistory: "View Sent History",
+  leaveComposeSafe: "You can leave Compose. Queued messages continue processing.",
+  senderIdentity: "Sender",
+  errorAlreadySubmitted: "This campaign was already submitted.",
+  errorNoEligible: "There are no eligible recipients to send.",
+  errorSendLimit: "This send exceeds the club sending limit.",
+  errorSender: "The club sender is not ready for this message.",
   sentEmpty: "No sent campaigns yet.",
   sender: "Sender",
   sentCount: "Sent",
@@ -236,10 +256,10 @@ const HR: typeof EN = {
   tabTemplates: "Predlošci",
   composeTitle: "Sastavi",
   composeBody:
-    "Sastavite e-poštu kluba, odaberite primatelje i spremite skicu. U ovoj fazi e-poruke se ne šalju.",
+    "Sastavite e-poštu kluba, odaberite primatelje, pregledajte poruku i potvrdite slanje kada je isporuka dostupna.",
   sentTitle: "Poslano",
   sentBody:
-    "Kampanje se ovdje pojavljuju nakon potvrđenog slanja. Iz Komunikacija nije poslana nijedna produkcijska poruka.",
+    "Kampanje se ovdje pojavljuju nakon potvrđenog slanja. Status u redu nije isto što i isporučeno.",
   templatesTitle: "Predlošci",
   draftsTitle: "Skice",
   search: "Pretraži",
@@ -371,9 +391,29 @@ const HR: typeof EN = {
   emailPreviewReady: "Pregled e-pošte je spreman.",
   recipientPreviewReady: "Pregled primatelja je spreman.",
   noSendPhase: "Slanje ostaje isključeno do zasebnog odobrenja aktivacije.",
+  sendReadyPhase: "Pregledajte poruku, zatim potvrdite slanje. U redu nije isto što i isporučeno.",
   confirmSending: "Potvrdi slanje",
+  confirmSend: "Potvrdi slanje",
+  cancelSend: "Odustani",
+  readyToSend: "Spremno za slanje?",
+  readyToSendBody: "Ovu ćete e-poruku poslati odabranim primateljima.",
   sendingDisabled:
     "Isporuka je implementirana, ali ostaje isključena. Potvrda slanja neće staviti poruke u red niti ih poslati.",
+  sendReview: "Pregled slanja",
+  sendQueued:
+    "U redu: kampanja je prihvaćena za obradu. To ne znači da je svaki primatelj primio poruku.",
+  sendProcessing: "Obrada: radnik šalje poruke iz reda.",
+  sendAccepted:
+    "Poslano: pružatelj je prihvatio poruku. Isporuka još nije potvrđena.",
+  sendDelivered: "Isporučeno: isporuka je potvrđena događajima pružatelja.",
+  sendFailed: "Neuspjelo: jedna ili više poruka zahtijeva pažnju.",
+  viewSentHistory: "Pogledaj povijest poslanih",
+  leaveComposeSafe: "Možete napustiti sastavljanje. Poruke u redu nastavljaju obradu.",
+  senderIdentity: "Pošiljatelj",
+  errorAlreadySubmitted: "Ova je kampanja već poslana na obradu.",
+  errorNoEligible: "Nema podobnih primatelja za slanje.",
+  errorSendLimit: "Ovo slanje prelazi ograničenje slanja kluba.",
+  errorSender: "Pošiljatelj kluba nije spreman za ovu poruku.",
   sentEmpty: "Još nema poslanih kampanja.",
   sender: "Pošiljatelj",
   sentCount: "Poslano",
@@ -472,6 +512,21 @@ export function communicationsErrorMessage(
       return copy.errorSchemaE4;
     case "sending_disabled":
       return copy.errorSendingDisabled;
+    case "already_submitted":
+    case "recipients_locked":
+      return copy.errorAlreadySubmitted;
+    case "not_authorised":
+    case "e4d_confirm_required":
+      return copy.errorForbidden;
+    case "no_eligible_recipients":
+      return copy.errorNoEligible;
+    case "campaign_limit":
+    case "daily_limit":
+    case "queue_limit":
+      return copy.errorSendLimit;
+    case "invalid_sender":
+    case "missing_reply_to":
+      return copy.errorSender;
     case "load_failed":
       return copy.errorLoad;
     case "no_club":

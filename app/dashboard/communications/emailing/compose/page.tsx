@@ -6,6 +6,7 @@ import {
 } from "@/app/dashboard/communications/_lib/actions";
 import { isCommunicationRecordId } from "@/app/dashboard/communications/_lib/emailing-navigation";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
+import { loadDeliveryGate } from "@/app/dashboard/communications/_lib/delivery-actions";
 import { ModuleAlert, ModuleShell } from "@/app/dashboard/_components/ModuleShell";
 import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
 
@@ -17,9 +18,10 @@ export default async function ComposePage({
   searchParams?: Record<string, string | string[] | undefined>;
 }) {
   await requireCommunicationsManager();
-  const [branding, templates] = await Promise.all([
+  const [branding, templates, gate] = await Promise.all([
     loadCommunicationBranding(),
     listCommunicationTemplates(),
+    loadDeliveryGate(),
   ]);
   const copy = communicationsMessages("en");
   const templateId = Array.isArray(searchParams?.template)
@@ -56,6 +58,8 @@ export default async function ComposePage({
         loadedTemplate?.ok ? loadedTemplate.template.id : requestedTemplateId
       }
       startingTemplate={loadedTemplate?.ok ? loadedTemplate.template : null}
+      sendingEnabled={gate.sendingEnabled}
+      fromAddress={gate.fromAddress}
       templateError={
         requestedTemplateId && !loadedTemplate?.ok
           ? loadedTemplate?.code ?? "not_found"

@@ -7,6 +7,7 @@ import {
 } from "@/app/dashboard/communications/_lib/actions";
 import { requireCommunicationsManager } from "@/app/dashboard/communications/_lib/authz";
 import { getComposeDraft } from "@/app/dashboard/communications/_lib/compose-actions";
+import { loadDeliveryGate } from "@/app/dashboard/communications/_lib/delivery-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +17,11 @@ export default async function ComposeDraftPage({
   params: { id: string };
 }) {
   await requireCommunicationsManager();
-  const [draft, branding, templates] = await Promise.all([
+  const [draft, branding, templates, gate] = await Promise.all([
     getComposeDraft(params.id),
     loadCommunicationBranding(),
     listCommunicationTemplates(),
+    loadDeliveryGate(),
   ]);
 
   if (!draft.ok || !branding.ok) {
@@ -31,6 +33,8 @@ export default async function ComposeDraftPage({
       branding={branding.branding}
       templates={templates.templates}
       draft={draft.draft}
+      sendingEnabled={gate.sendingEnabled}
+      fromAddress={gate.fromAddress}
     />
   );
 }
