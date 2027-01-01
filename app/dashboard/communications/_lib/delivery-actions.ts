@@ -166,7 +166,7 @@ export async function recoverEverydayCommunicationsQueue() {
     return await runCommunicationsQueueWorker({
       workerId: "communications-recovery-worker",
       maxRounds: 4,
-      budgetMs: 20_000,
+      budgetMs: 30_000,
     });
   } catch {
     return { ok: false as const, code: "queue_failed" };
@@ -215,7 +215,7 @@ export async function confirmCommunicationSendAction(draftId: string) {
     await runCommunicationsQueueWorker({
       workerId: "confirm-communications-worker",
       maxRounds: 4,
-      budgetMs: 20_000,
+      budgetMs: 30_000,
     });
   } catch {
     // Queued jobs stay durable for cron and later recovery.

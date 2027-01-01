@@ -240,7 +240,7 @@ export async function runCommunicationsQueueWorker(input?: {
 
   const workerId = input?.workerId ?? "vercel-communications-worker";
   const maxRounds = Math.max(1, input?.maxRounds ?? 1);
-  const budgetMs = Math.max(1_000, input?.budgetMs ?? 20_000);
+  const budgetMs = Math.max(1_000, input?.budgetMs ?? 30_000);
   const started = Date.now();
   let processed = 0;
   let rounds = 0;

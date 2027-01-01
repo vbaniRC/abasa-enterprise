@@ -167,6 +167,10 @@ async function main() {
     assert.equal(communicationsClaimLimit(20_000, 10), 1);
     assert.equal(communicationsClaimLimit(19_999, 10), 0);
     assert.equal(communicationsClaimLimit(45_000, 1), 1);
+    assert.equal(communicationsClaimLimit(29_999, 10), 1);
+    const confirmBudget = source("app/dashboard/communications/_lib/delivery-actions.ts");
+    assert.match(confirmBudget, /workerId: "confirm-communications-worker",\n      maxRounds: 4,\n      budgetMs: 30_000,/);
+    assert.match(confirmBudget, /workerId: "communications-recovery-worker",\n      maxRounds: 4,\n      budgetMs: 30_000,/);
     assert.doesNotMatch(worker, /claim_communication_e4d_test_job/);
     assert.match(cron, /\/api\/communications\/process-queue/);
     assert.match(cron, /\* \* \* \* \*/);
