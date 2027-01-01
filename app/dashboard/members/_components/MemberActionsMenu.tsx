@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EllipsisVerticalIcon } from "@heroicons/react/24/outline";
 
+import { composeFromMemberHref } from "@/app/dashboard/communications/_lib/emailing-navigation";
 import { MemberAssignCoachAction } from "@/app/dashboard/members/_components/MemberAssignCoachAction";
 
 type MemberActionsMenuProps = {
@@ -66,7 +67,7 @@ export function MemberActionsMenu({
       }
 
       const rect = trigger.getBoundingClientRect();
-      const menuHeight = menu?.offsetHeight ?? 168;
+      const menuHeight = menu?.offsetHeight ?? 210;
       const menuWidth = menu?.offsetWidth ?? 176;
       const gap = 8;
       const below = rect.bottom + gap;
@@ -195,6 +196,14 @@ export function MemberActionsMenu({
               onClick={() => closeMenu(true)}
             >
               Edit member
+            </Link>
+            <Link
+              role="menuitem"
+              href={composeFromMemberHref(memberId)}
+              className="block rounded-xl px-3 py-2 text-sm text-content transition hover:bg-panel-inset hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              onClick={() => closeMenu(true)}
+            >
+              Send Email
             </Link>
             <Link
               role="menuitem"

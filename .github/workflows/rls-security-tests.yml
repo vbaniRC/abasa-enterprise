@@ -40,6 +40,7 @@ name: RLS security tests
       - "supabase/ci/coaches_staff_c7c/**"
       - "scripts/ci-coaches-c7c-isolated.sh"
       - "app/dashboard/members/_components/MemberActionsMenu.tsx"
+      - "app/dashboard/communications/_lib/members-email-shortcut-m1.test.ts"
       - "app/dashboard/members/_components/MemberAssignCoachAction.tsx"
       - "app/dashboard/_lib/authz.ts"
       - "app/dashboard/_lib/authz-shared.ts"
@@ -162,6 +163,7 @@ jobs:
           npx --yes tsx app/dashboard/coaches/_lib/coach-delete.test.ts
           npx --yes tsx app/dashboard/_lib/authz.test.ts
           npx --yes tsx app/dashboard/_lib/coach-identity-contract.test.ts
+          npx --yes tsx app/dashboard/communications/_lib/members-email-shortcut-m1.test.ts
 
       - name: Quarantine repo migrations for controlled baseline
         run: |

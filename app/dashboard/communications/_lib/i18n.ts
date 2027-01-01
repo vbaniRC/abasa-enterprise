@@ -224,6 +224,18 @@ const EN = {
   coaches: "Coaches",
   groups: "Groups",
   programs: "Programs",
+  memberShortcutBlocked:
+    "This member cannot be opened as an email recipient.",
+  memberShortcutMissingEmail:
+    "This member does not have a valid email address. No recipient was selected.",
+  memberShortcutInvalidEmail:
+    "This member does not have a valid email address. No recipient was selected.",
+  memberShortcutUnavailable:
+    "This member is not available in the current club.",
+  memberShortcutBackToMembers: "Back to Members",
+  memberShortcutEditMember: "Edit member contact details",
+  memberShortcutMember: "Member",
+  memberShortcutSelected: "Selected member",
   e4dSendTitle: "E4D controlled delivery",
   e4dSendHelp:
     "Send the existing authorised test email to vesna@gkaura.com once. General sending stays disabled.",
@@ -458,6 +470,18 @@ const HR: typeof EN = {
   coaches: "Treneri",
   groups: "Grupe",
   programs: "Programi",
+  memberShortcutBlocked:
+    "Ovaj član ne može se otvoriti kao primatelj e-pošte.",
+  memberShortcutMissingEmail:
+    "Ovaj član nema valjanu adresu e-pošte. Nijedan primatelj nije odabran.",
+  memberShortcutInvalidEmail:
+    "Ovaj član nema valjanu adresu e-pošte. Nijedan primatelj nije odabran.",
+  memberShortcutUnavailable:
+    "Ovaj član nije dostupan u trenutačnom klubu.",
+  memberShortcutBackToMembers: "Natrag na članove",
+  memberShortcutEditMember: "Uredi kontaktne podatke člana",
+  memberShortcutMember: "Član",
+  memberShortcutSelected: "Odabrani član",
   e4dSendTitle: "E4D kontrolirana isporuka",
   e4dSendHelp:
     "Pošaljite postojeću odobrenu testnu e-poruku na vesna@gkaura.com jednom. Opće slanje ostaje isključeno.",
