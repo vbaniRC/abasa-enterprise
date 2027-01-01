@@ -26,6 +26,13 @@ export type RecipientSelection = {
   groupIds: string[];
   programIds: string[];
   includeLinkedGuardians: boolean;
+  personalizationParentId?: number | null;
+};
+
+export type PersonalizationParentOption = {
+  id: number;
+  firstName: string;
+  lastName: string;
 };
 
 export type RecipientMemberRecord = {
@@ -133,6 +140,8 @@ export type RecipientPreview = {
   sharedAddressCount: number;
   relatedMemberCount: number;
   recipients: ResolvedRecipient[];
+  personalizationParents: PersonalizationParentOption[];
+  effectivePersonalizationParentId: number | null;
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -147,6 +156,7 @@ export function emptyRecipientSelection(): RecipientSelection {
     groupIds: [],
     programIds: [],
     includeLinkedGuardians: true,
+    personalizationParentId: null,
   };
 }
 
@@ -205,7 +215,17 @@ export function parseRecipientSelection(value: unknown): RecipientSelection {
       source.include_linked_guardians === false
         ? false
         : true,
+    personalizationParentId: parsePersonalizationParentId(
+      source.personalizationParentId ?? source.personalization_parent_id
+    ),
   };
+}
+
+function parsePersonalizationParentId(value: unknown) {
+  if (value == null || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) return null;
+  return parsed;
 }
 
 export function selectionEntityCount(selection: RecipientSelection) {
@@ -446,7 +466,7 @@ export function resolveCommunicationRecipients(input: {
   directory: RecipientDirectory;
 }):
   | { ok: true; preview: RecipientPreview }
-  | { ok: false; code: "cross_club" } {
+  | { ok: false; code: "cross_club" | "invalid_personalization_parent" } {
   if (input.directory.clubId !== input.clubId) {
     return { ok: false, code: "cross_club" };
   }
@@ -662,6 +682,12 @@ export function resolveCommunicationRecipients(input: {
     recipients.push(resolved);
   }
 
+  const personalization = resolvePersonalizationParent(input.selection, input.directory);
+  if (!personalization.ok) {
+    return { ok: false, code: "invalid_personalization_parent" };
+  }
+  applyPersonalizationParent(recipients, input.selection, personalization.parent);
+
   const uniqueEligibleCount = recipients.filter(
     (row) => row.classification === "eligible"
   ).length;
@@ -686,6 +712,84 @@ export function resolveCommunicationRecipients(input: {
       sharedAddressCount,
       relatedMemberCount,
       recipients,
+      personalizationParents: personalization.options,
+      effectivePersonalizationParentId: personalization.parent?.id ?? null,
     },
   };
+}
+
+export function linkedParentsForSelectedMember(
+  selection: RecipientSelection,
+  directory: RecipientDirectory
+): PersonalizationParentOption[] {
+  if (selection.memberIds.length !== 1) return [];
+  const memberId = selection.memberIds[0];
+  const member = directory.members.find(
+    (row) => row.id === memberId && row.clubId === directory.clubId
+  );
+  if (!member) return [];
+
+  const parentIds = new Set(
+    directory.guardians
+      .filter((link) => link.memberId === memberId)
+      .map((link) => link.parentId)
+  );
+  return directory.parents
+    .filter((parent) => parentIds.has(parent.id) && parent.clubId === directory.clubId)
+    .map((parent) => ({
+      id: parent.id,
+      firstName: parent.firstName,
+      lastName: parent.lastName,
+    }))
+    .sort((left, right) => left.id - right.id);
+}
+
+export function resolvePersonalizationParent(
+  selection: RecipientSelection,
+  directory: RecipientDirectory
+):
+  | {
+      ok: true;
+      parent: RecipientParentRecord | null;
+      options: PersonalizationParentOption[];
+    }
+  | { ok: false; code: "invalid_personalization_parent" } {
+  const options = linkedParentsForSelectedMember(selection, directory);
+  const requested = selection.personalizationParentId ?? null;
+
+  if (requested != null) {
+    if (selection.memberIds.length !== 1) {
+      return { ok: false, code: "invalid_personalization_parent" };
+    }
+    const parent = directory.parents.find(
+      (row) => row.id === requested && row.clubId === directory.clubId
+    );
+    if (!parent || !options.some((option) => option.id === requested)) {
+      return { ok: false, code: "invalid_personalization_parent" };
+    }
+    return { ok: true, parent, options };
+  }
+
+  if (options.length === 1) {
+    const parent = directory.parents.find((row) => row.id === options[0].id) ?? null;
+    return { ok: true, parent, options };
+  }
+
+  return { ok: true, parent: null, options };
+}
+
+function applyPersonalizationParent(
+  recipients: ResolvedRecipient[],
+  selection: RecipientSelection,
+  parent: RecipientParentRecord | null
+) {
+  if (!parent || selection.memberIds.length !== 1) return;
+  const memberId = selection.memberIds[0];
+  for (const recipient of recipients) {
+    if (recipient.parentId != null) continue;
+    if (recipient.memberId !== memberId) continue;
+    if (recipient.relatedMemberIds.length !== 1 || recipient.sharedAddress) continue;
+    recipient.parentFirstName = parent.firstName;
+    recipient.parentLastName = parent.lastName;
+  }
 }

@@ -26,7 +26,8 @@ export function recipientPreviewInputsMatch(
     sameIds(left.selection.parentIds, right.selection.parentIds) &&
     sameIds(left.selection.coachIds, right.selection.coachIds) &&
     sameIds(left.selection.groupIds, right.selection.groupIds) &&
-    sameIds(left.selection.programIds, right.selection.programIds)
+    sameIds(left.selection.programIds, right.selection.programIds) &&
+    left.selection.personalizationParentId === right.selection.personalizationParentId
   );
 }
 

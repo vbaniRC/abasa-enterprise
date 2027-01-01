@@ -7,6 +7,7 @@ import type { CommunicationBranding } from "@/app/dashboard/communications/_lib/
 import type { CommunicationsCopy } from "@/app/dashboard/communications/_lib/i18n";
 import { renderPreviewPlaceholders } from "@/app/dashboard/communications/_lib/placeholders";
 import { sanitizeCommunicationHtml } from "@/app/dashboard/communications/_lib/sanitize";
+import { buildCommunicationBrandingFooter } from "@/lib/communications/branding";
 
 export function EmailPreview({
   subject,
@@ -26,7 +27,12 @@ export function EmailPreview({
     renderPreviewPlaceholders(htmlBody, branding.clubName)
   );
   const safeSubject = renderPreviewPlaceholders(subject, branding.clubName);
-  const showBrand = brandingEnabled && branding.brandingEnabled;
+  const footer = buildCommunicationBrandingFooter({
+    displayName: branding.displayName,
+    officialEmail: branding.officialEmail,
+    logoUrl: branding.logoUrl,
+    brandingEnabled: brandingEnabled && branding.brandingEnabled,
+  });
 
   return (
     <div className="space-y-4">
@@ -57,26 +63,15 @@ export function EmailPreview({
           {copy.previewSubject}
         </p>
         <h2 className="mt-2 text-xl font-semibold">{safeSubject || "—"}</h2>
-        {showBrand && branding.logoUrl ? (
-          <img
-            src={branding.logoUrl}
-            alt=""
-            className="mt-6 h-16 w-16 rounded-2xl object-cover"
-          />
-        ) : null}
         <div
           className="prose mt-6 max-w-none text-sm leading-6"
           dangerouslySetInnerHTML={{ __html: safeHtml }}
         />
-        {showBrand ? (
-          <footer className="mt-8 border-t border-slate-200 pt-4 text-sm text-slate-600">
-            <p className="font-semibold text-slate-900">{branding.displayName}</p>
-            {branding.officialEmail ? (
-              <p>
-                {copy.footerSignature}: {branding.officialEmail}
-              </p>
-            ) : null}
-          </footer>
+        {footer.html ? (
+          <footer
+            className="mt-8 border-t border-slate-200 pt-4 text-sm text-slate-600"
+            dangerouslySetInnerHTML={{ __html: footer.html }}
+          />
         ) : null}
       </div>
     </div>

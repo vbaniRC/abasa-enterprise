@@ -35,6 +35,7 @@ import {
 import { memberComposeSelectionIsIsolated } from "@/app/dashboard/communications/_lib/member-compose-shortcut";
 import {
   emptyRecipientSelection,
+  type PersonalizationParentOption,
   type RecipientPreview,
   type RecipientSelection,
   type ResolvedRecipient,
@@ -119,6 +120,9 @@ export function ComposeWorkspace({
     draft?.recipientSelection ?? initialSelection ?? emptyRecipientSelection()
   );
   const [preview, setPreview] = useState<RecipientPreview | null>(null);
+  const [personalizationParents, setPersonalizationParents] = useState<
+    PersonalizationParentOption[]
+  >([]);
   const [inspected, setInspected] = useState<ResolvedRecipient | null>(null);
   const [personalization, setPersonalization] = useState<{
     subject: string;
@@ -232,10 +236,33 @@ export function ComposeWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [membersShortcut?.memberId, draft?.id]);
 
+  useEffect(() => {
+    if (selection.memberIds.length !== 1) return;
+    if (!/\{\{\s*parent_(?:first|last)_name\s*\}\}/.test(`${subject}\n${htmlBody}`)) {
+      return;
+    }
+    void reviewRecipients();
+    // Re-resolve parent placeholders after the personalization parent changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection.personalizationParentId]);
+
   const selectedTemplate = useMemo(
     () => templates.find((item) => item.id === templateId) ?? null,
     [templates, templateId]
   );
+
+  function clearStalePersonalizationParent(submittedParentId: number | null) {
+    if (latestInputs.current.selection.personalizationParentId !== submittedParentId) {
+      return;
+    }
+    setSelection((current) =>
+      current.personalizationParentId !== submittedParentId
+        ? current
+        : { ...current, personalizationParentId: null }
+    );
+    setPersonalizationParents([]);
+    setNotice(copy.personalizeParentCleared);
+  }
 
   async function saveDraft(options?: { navigate?: boolean }) {
     setBusy(true);
@@ -256,7 +283,11 @@ export function ComposeWorkspace({
         if ("draftId" in result && result.draftId) {
           setDraftId(result.draftId);
         }
-        setErrorCode(!result.ok && "code" in result ? result.code : "save_failed");
+        const code = !result.ok && "code" in result ? result.code : "save_failed";
+        setErrorCode(code);
+        if (code === "invalid_personalization_parent") {
+          clearStalePersonalizationParent(selection.personalizationParentId ?? null);
+        }
         return null;
       }
       setDraftId(result.draftId);
@@ -297,11 +328,16 @@ export function ComposeWorkspace({
       if (!recipientPreviewInputsMatch(requested, latestInputs.current)) return;
       if (!result.ok || !("preview" in result)) {
         pendingRecipientScrollSeq.current = null;
-        setErrorCode(!result.ok && "code" in result ? result.code : "load_failed");
+        const code = !result.ok && "code" in result ? result.code : "load_failed";
+        setErrorCode(code);
+        if (code === "invalid_personalization_parent") {
+          clearStalePersonalizationParent(requested.selection.personalizationParentId ?? null);
+        }
         return;
       }
       previewInputs.current = requested;
       setPreview(result.preview);
+      setPersonalizationParents(result.preview.personalizationParents);
       setInspected(null);
       setPersonalization(null);
       if (
@@ -358,6 +394,7 @@ export function ComposeWorkspace({
         category: snapshot.category,
         replyMode: snapshot.replyMode,
         selection: snapshot.selection,
+        brandingEnabled,
       });
       if (!shouldApplyInspectionResult(seq, inspectSeq.current)) return;
       if (
@@ -572,6 +609,40 @@ export function ComposeWorkspace({
           {replyMode === "reply_enabled" && !replyReady ? (
             <ModuleAlert tone="warning">{copy.replyNotReady}</ModuleAlert>
           ) : null}
+          {personalizationParents.length > 0 &&
+          /\{\{\s*parent_(?:first|last)_name\s*\}\}/.test(`${subject}\n${htmlBody}`) ? (
+            <label className="grid gap-2 text-sm text-content">
+              <span className="font-medium text-heading">{copy.personalizeUsingParent}</span>
+              <span className="text-content-muted">{copy.personalizeUsingParentHelp}</span>
+              {personalizationParents.length === 1 ? (
+                <span>
+                  {copy.personalizeSoleParent}{" "}
+                  {personalizationParents[0].firstName}{" "}
+                  {personalizationParents[0].lastName}
+                </span>
+              ) : (
+                <select
+                  className={ui.input}
+                  disabled={busy}
+                  value={selection.personalizationParentId ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSelection({
+                      ...selection,
+                      personalizationParentId: value ? Number(value) : null,
+                    });
+                  }}
+                >
+                  <option value="">{copy.personalizeNoParent}</option>
+                  {personalizationParents.map((parent) => (
+                    <option key={parent.id} value={parent.id}>
+                      {parent.firstName} {parent.lastName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+          ) : null}
           <label className="flex items-start gap-3 text-sm text-content">
             <input
               type="checkbox"
@@ -599,7 +670,21 @@ export function ComposeWorkspace({
       </ModuleCard>
 
       <ModuleCard title={copy.recipients}>
-        <RecipientPicker copy={copy} selection={selection} onChange={setSelection} />
+        <RecipientPicker
+          copy={copy}
+          selection={selection}
+          onChange={(next) => {
+            const sameMember =
+              next.memberIds.length === 1 &&
+              selection.memberIds.length === 1 &&
+              next.memberIds[0] === selection.memberIds[0];
+            setSelection({
+              ...next,
+              personalizationParentId: sameMember ? next.personalizationParentId : null,
+            });
+            if (!sameMember) setPersonalizationParents([]);
+          }}
+        />
         <div className="mt-4">
           <button
             type="button"

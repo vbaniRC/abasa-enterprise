@@ -7,11 +7,13 @@ import {
   communicationHtmlToText,
   sanitizeCommunicationHtml,
 } from "@/app/dashboard/communications/_lib/sanitize";
+import { buildCommunicationBrandingFooter } from "@/lib/communications/branding";
 
 export type SnapshotBranding = {
   clubName: string;
   displayName: string;
   officialEmail: string | null;
+  logoUrl?: string | null;
   brandingEnabled: boolean;
 };
 
@@ -46,19 +48,19 @@ export function buildPersonalizedSnapshot(input: {
   const personalizedHtml = sanitizeCommunicationHtml(
     renderRecipientPlaceholders(input.htmlBody, htmlValues)
   );
-  const showBrand = input.brandingEnabled && input.branding.brandingEnabled;
-  const footer = showBrand
-    ? `<p>${escapeHtml(input.branding.displayName)}</p>${
-        input.branding.officialEmail
-          ? `<p>${escapeHtml(input.branding.officialEmail)}</p>`
-          : ""
-      }`
-    : "";
-  const html = `${personalizedHtml}${footer}`;
+  const footer = buildCommunicationBrandingFooter({
+    displayName: input.branding.displayName,
+    officialEmail: input.branding.officialEmail,
+    logoUrl: input.branding.logoUrl ?? null,
+    brandingEnabled: input.brandingEnabled && input.branding.brandingEnabled,
+  });
+  const html = `${personalizedHtml}${footer.html}`;
+  const bodyText = communicationHtmlToText(personalizedHtml);
+  const text = footer.text ? `${bodyText}\n\n${footer.text}` : bodyText;
   return {
     subject,
     html,
-    text: communicationHtmlToText(html),
+    text,
     values,
   };
 }
