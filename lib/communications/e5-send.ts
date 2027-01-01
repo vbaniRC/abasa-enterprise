@@ -11,6 +11,20 @@ export function isHistoricalE4DDraft(draftId: string) {
   return draftId === E4D_TEST_DRAFT_ID;
 }
 
+/** One claimed job may spend the provider timeout plus eligibility checks. */
+export const COMMUNICATIONS_JOB_BUDGET_MS = 20_000;
+
+export function communicationsClaimLimit(
+  remainingMs: number,
+  maxBatchSize: number
+) {
+  if (!Number.isFinite(remainingMs) || remainingMs < COMMUNICATIONS_JOB_BUDGET_MS) {
+    return 0;
+  }
+  const batch = Math.max(1, Math.floor(maxBatchSize) || 1);
+  return Math.min(batch, Math.floor(remainingMs / COMMUNICATIONS_JOB_BUDGET_MS));
+}
+
 export function communicationsWorkerAuthorized(
   authorizationHeader: string,
   secrets: { workerSecret?: string | null; cronSecret?: string | null }

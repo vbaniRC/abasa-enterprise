@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
+import { communicationsClaimLimit } from "@/lib/communications/e5-send";
 import { processCommunicationQueue } from "@/lib/communications/queue";
 import { getCommunicationsProvider } from "@/lib/communications/resend-adapter";
 import {
@@ -73,7 +74,8 @@ async function completeJob(
 
 async function processOneBatch(
   client: AdminClient,
-  workerId: string
+  workerId: string,
+  remainingMs: number
 ): Promise<QueueWorkerResult> {
   const controls = await client
     .from("communication_platform_controls")
@@ -96,6 +98,15 @@ async function processOneBatch(
 
   const maxBatchSize =
     Number(controls.data?.max_batch_size) || COMMUNICATIONS_DEFAULT_LIMITS.maxBatchSize;
+  const claimLimit = communicationsClaimLimit(remainingMs, maxBatchSize);
+  if (claimLimit < 1) {
+    return {
+      ok: true,
+      code: "budget_exhausted",
+      processed: 0,
+      rounds: 0,
+    };
+  }
   const provider = getCommunicationsProvider({
     sendingEnabled,
     verifiedDomain: controls.data?.verified_sending_domain ?? null,
@@ -105,7 +116,7 @@ async function processOneBatch(
     provider,
     workerId,
     sendingEnabled,
-    maxBatchSize,
+    maxBatchSize: claimLimit,
     maxRetryAttempts:
       Number(controls.data?.max_retry_attempts) ||
       COMMUNICATIONS_DEFAULT_LIMITS.maxRetryAttempts,
@@ -236,8 +247,9 @@ export async function runCommunicationsQueueWorker(input?: {
 
   try {
     for (let round = 0; round < maxRounds; round += 1) {
-      if (Date.now() - started >= budgetMs) break;
-      const batch = await processOneBatch(client, workerId);
+      const remainingMs = budgetMs - (Date.now() - started);
+      if (communicationsClaimLimit(remainingMs, 1) < 1) break;
+      const batch = await processOneBatch(client, workerId, remainingMs);
       rounds += 1;
       if (!batch.ok) return { ...batch, processed, rounds };
       if (batch.skipped) {

@@ -697,7 +697,7 @@ export function ComposeWorkspace({
           title={sendingEnabled ? copy.confirmSending : copy.sendingDisabled}
           onClick={() => {
             if (!sendingEnabled || !preview || sendLocked) return;
-            revealEmailPreview();
+            if (!showEmailPreview) revealEmailPreview();
             setConfirmOpen(true);
           }}
         >

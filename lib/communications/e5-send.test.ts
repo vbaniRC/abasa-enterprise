@@ -9,6 +9,7 @@ import {
   isCommunicationsSendingEnabled,
 } from "./sending-gate";
 import {
+  communicationsClaimLimit,
   communicationsWorkerAuthorized,
   everydaySendPhase,
   isHistoricalE4DDraft,
@@ -161,6 +162,11 @@ async function main() {
     assert.match(worker, /isCommunicationsSendingEnabled/);
     assert.match(worker, /claim_communication_send_jobs/);
     assert.match(worker, /revalidate_communication_send_job/);
+    assert.match(worker, /communicationsClaimLimit/);
+    assert.equal(communicationsClaimLimit(45_000, 10), 2);
+    assert.equal(communicationsClaimLimit(20_000, 10), 1);
+    assert.equal(communicationsClaimLimit(19_999, 10), 0);
+    assert.equal(communicationsClaimLimit(45_000, 1), 1);
     assert.doesNotMatch(worker, /claim_communication_e4d_test_job/);
     assert.match(cron, /\/api\/communications\/process-queue/);
     assert.match(cron, /\* \* \* \* \*/);
@@ -455,6 +461,7 @@ async function main() {
   await pass("compose distinguishes queued from delivered and keeps history reachable", () => {
     const compose = source("app/dashboard/communications/_components/ComposeWorkspace.tsx");
     assert.match(compose, /ConfirmDialog/);
+    assert.match(compose, /if \(!showEmailPreview\) revealEmailPreview\(\);/);
     assert.match(compose, /readyToSend/);
     assert.match(compose, /confirmSend/);
     assert.match(compose, /cancelSend/);
