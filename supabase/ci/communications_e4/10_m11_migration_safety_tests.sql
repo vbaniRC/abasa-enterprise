@@ -366,5 +366,86 @@ begin
   if html like '%not-an-email%' or body_text like '%not-an-email%' or html not like '%Club C%' then
     raise exception 'invalid official email must be omitted: % / %', html, body_text;
   end if;
+
+  update public.club set sluzbeni_email = 'office-c@example.test' where id = club_a;
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled',
+    'Hello {{parent_first_name}}',
+    '<p>Tvoj tata {{parent_first_name}}</p>',
+    'Tvoj tata {{parent_first_name}}',
+    null
+  );
+  v_draft_id := (result->>'draft_id')::uuid;
+  result := public.update_communication_compose(
+    v_draft_id, 'operational', 'reply_enabled',
+    'Hello {{parent_first_name}}',
+    '<p>Tvoj tata {{parent_first_name}}</p>',
+    'Tvoj tata {{parent_first_name}}',
+    true,
+    jsonb_build_object(
+      'memberIds', jsonb_build_array(v_member_id),
+      'includeLinkedGuardians', false,
+      'personalizationParentId', null
+    )
+  );
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'compose must accept a JSON null personalization parent: %', result;
+  end if;
+  result := public.confirm_communication_campaign_send(v_draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'JSON null personalization parent must not block confirm: %', result;
+  end if;
+  v_campaign_id := (result->>'campaign_id')::uuid;
+  select snapshot_html into html
+  from public.communication_messages
+  where public.communication_messages.campaign_id = v_campaign_id;
+  if html not like '%Tvoj tata Robert%' then
+    raise exception 'JSON null with one linked parent must keep sole-parent personalization: %', html;
+  end if;
+
+  insert into public.parents (club_id, first_name, last_name, email)
+  values (club_a, 'Vesna', 'Parent', 'vesna-c@example.test')
+  returning id into v_unlinked_id;
+  insert into public.members_parents (member_id, parent_id, relation)
+  values (v_member_id, v_unlinked_id, 'mother');
+
+  result := public.create_communication_draft(
+    'operational', 'reply_enabled',
+    'Hello {{parent_first_name}}',
+    '<p>Tvoj tata {{parent_first_name}}</p>',
+    'Tvoj tata {{parent_first_name}}',
+    null
+  );
+  v_draft_id := (result->>'draft_id')::uuid;
+  result := public.update_communication_compose(
+    v_draft_id, 'operational', 'reply_enabled',
+    'Hello {{parent_first_name}}',
+    '<p>Tvoj tata {{parent_first_name}}</p>',
+    'Tvoj tata {{parent_first_name}}',
+    true,
+    jsonb_build_object(
+      'memberIds', jsonb_build_array(v_member_id),
+      'includeLinkedGuardians', false,
+      'personalizationParentId', null
+    )
+  );
+  result := public.confirm_communication_campaign_send(v_draft_id);
+  if coalesce((result->>'ok')::boolean, false) is not true then
+    raise exception 'JSON null with two linked parents must still confirm: %', result;
+  end if;
+  v_campaign_id := (result->>'campaign_id')::uuid;
+  select snapshot_html into html
+  from public.communication_messages
+  where public.communication_messages.campaign_id = v_campaign_id;
+  if html not like '%Tvoj tata Guardian%' then
+    raise exception 'JSON null with two linked parents must keep Guardian fallback: %', html;
+  end if;
+  if exists (
+    select 1 from public.communication_recipients
+    where public.communication_recipients.campaign_id = v_campaign_id
+      and parent_id is not null
+  ) then
+    raise exception 'JSON null personalization must not add a guardian recipient';
+  end if;
 end;
 $$;

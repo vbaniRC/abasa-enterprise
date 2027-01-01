@@ -19,8 +19,9 @@
 --   Reapply the previous confirm_communication_campaign_send_unrestricted body
 --   from 20261230160000_communications_e4_retry_suppression_v1.sql after the
 --   E4D rename, and drop the helper functions added here.
---   Old drafts remain compatible because a missing personalizationParentId
---   keeps the previous Guardian fallback unless exactly one linked parent exists.
+--   Old drafts remain compatible because a missing or JSON-null
+--   personalizationParentId keeps the previous Guardian fallback unless
+--   exactly one linked parent exists. Empty and malformed values are rejected.
 
 begin;
 
@@ -118,7 +119,8 @@ declare
   v_parent_id bigint;
 begin
   v_member_ids := private.communication_selection_ids_bigint(p_selection, 'memberIds');
-  if p_selection ? 'personalizationParentId' then
+  if jsonb_typeof(p_selection->'personalizationParentId') is not null
+     and jsonb_typeof(p_selection->'personalizationParentId') <> 'null' then
     v_raw := btrim(coalesce(p_selection->>'personalizationParentId', ''));
     if v_raw = ''
        or v_raw !~ '^[1-9][0-9]*$'
