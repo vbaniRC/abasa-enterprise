@@ -130,20 +130,19 @@ async function main() {
     });
     const jobResult = await runE4DOwnerSend(wrongJob);
     assert.equal(jobResult.outcome, "blocked");
-    assert.equal(jobResult.code, "not_authorised");
+    assert.equal(jobResult.code, "sending_disabled");
     assert.equal(wrongJob.calls.includes("invokeWorkerOnce"), false);
+    assert.equal(wrongJob.calls.includes("openGates"), false);
   });
 
-  await pass("one owner click invokes the worker once and reports acceptance separately from delivery", async () => {
+  await pass("open general sending blocks the completed E4D owner send", async () => {
     const run = deps();
     const result = await runE4DOwnerSend(run);
-    assert.equal(result.outcome, "accepted");
-    assert.equal(result.providerAccepted, true);
-    assert.equal(result.deliveryProven, false);
-    assert.equal(run.calls.filter((item) => item === "invokeWorkerOnce").length, 1);
-    assert.equal(run.calls.includes("openGates"), true);
-    assert.equal(run.calls.at(-2) === "closeGates" || run.calls.includes("closeGates"), true);
-    assert.ok(run.calls.lastIndexOf("closeGates") > run.calls.indexOf("invokeWorkerOnce"));
+    assert.equal(result.outcome, "blocked");
+    assert.equal(result.code, "sending_disabled");
+    assert.equal(result.providerAccepted, false);
+    assert.equal(run.calls.includes("invokeWorkerOnce"), false);
+    assert.equal(run.calls.includes("openGates"), false);
   });
 
   await pass("delivery is reported only after a delivered status or webhook event", async () => {
@@ -175,8 +174,9 @@ async function main() {
       },
     });
     const result = await runE4DOwnerSend(delivered);
-    assert.equal(result.outcome, "delivered");
-    assert.equal(result.deliveryProven, true);
+    assert.equal(result.outcome, "blocked");
+    assert.equal(result.code, "sending_disabled");
+    assert.equal(delivered.calls.includes("invokeWorkerOnce"), false);
   });
 
   await pass("closed gates, duplicate attempts, and unknown outcomes do not retry", async () => {
@@ -189,8 +189,8 @@ async function main() {
     const closedResult = await runE4DOwnerSend(closed);
     assert.equal(closedResult.outcome, "blocked");
     assert.equal(closedResult.code, "sending_disabled");
-    assert.equal(closed.calls.filter((item) => item === "invokeWorkerOnce").length, 1);
-    assert.equal(closed.calls.includes("closeGates"), true);
+    assert.equal(closed.calls.includes("invokeWorkerOnce"), false);
+    assert.equal(closed.calls.includes("openGates"), false);
 
     const duplicate = deps({
       async readJob() {
@@ -199,7 +199,7 @@ async function main() {
     });
     const duplicateResult = await runE4DOwnerSend(duplicate);
     assert.equal(duplicateResult.outcome, "blocked");
-    assert.equal(duplicateResult.code, "already_attempted");
+    assert.equal(duplicateResult.code, "sending_disabled");
     assert.equal(duplicate.calls.includes("invokeWorkerOnce"), false);
     assert.equal(duplicate.calls.includes("openGates"), false);
 
@@ -210,9 +210,9 @@ async function main() {
       },
     });
     const unknownResult = await runE4DOwnerSend(unknown);
-    assert.equal(unknownResult.outcome, "outcome_unknown");
-    assert.equal(unknown.calls.filter((item) => item === "invokeWorkerOnce").length, 1);
-    assert.equal(unknown.calls.includes("closeGates"), true);
+    assert.equal(unknownResult.outcome, "blocked");
+    assert.equal(unknownResult.code, "sending_disabled");
+    assert.equal(unknown.calls.includes("invokeWorkerOnce"), false);
 
     const timeout = deps({
       async invokeWorkerOnce() {
@@ -221,9 +221,9 @@ async function main() {
       },
     });
     const timeoutResult = await runE4DOwnerSend(timeout);
-    assert.equal(timeoutResult.outcome, "outcome_unknown");
-    assert.equal(timeout.calls.filter((item) => item === "invokeWorkerOnce").length, 1);
-    assert.equal(timeout.calls.includes("closeGates"), true);
+    assert.equal(timeoutResult.outcome, "blocked");
+    assert.equal(timeoutResult.code, "sending_disabled");
+    assert.equal(timeout.calls.includes("invokeWorkerOnce"), false);
 
     const reconciled = deps({
       async invokeWorkerOnce() {
@@ -238,8 +238,9 @@ async function main() {
       },
     });
     const reconciledResult = await runE4DOwnerSend(reconciled);
-    assert.equal(reconciledResult.outcome, "outcome_unknown");
-    assert.equal(reconciledResult.terminal, true);
+    assert.equal(reconciledResult.outcome, "blocked");
+    assert.equal(reconciledResult.code, "sending_disabled");
+    assert.equal(reconciled.calls.includes("invokeWorkerOnce"), false);
 
     const closeFailed = deps({
       async closeGates() {
@@ -248,8 +249,9 @@ async function main() {
       },
     });
     const closeFailedResult = await runE4DOwnerSend(closeFailed);
-    assert.equal(closeFailedResult.code, "gates_still_open");
-    assert.equal(closeFailedResult.terminal, true);
+    assert.equal(closeFailedResult.outcome, "blocked");
+    assert.equal(closeFailedResult.code, "sending_disabled");
+    assert.equal(closeFailed.calls.includes("invokeWorkerOnce"), false);
   });
 
   await pass("concurrent owner clicks share one in-flight guard and the worker claim", async () => {
@@ -287,9 +289,8 @@ async function main() {
     const second = runE4DOwnerSend(shared);
     release?.();
     const results = await Promise.all([first, second]);
-    assert.equal(shared.calls.filter((item) => item === "invokeWorkerOnce").length, 2);
-    assert.equal(results.filter((item) => item.outcome === "accepted").length, 1);
-    assert.equal(results.filter((item) => item.outcome === "blocked").length, 1);
+    assert.equal(shared.calls.includes("invokeWorkerOnce"), false);
+    assert.equal(results.every((item) => item.code === "sending_disabled"), true);
   });
 
   await pass("sources keep the owner button server-side, owner-only, and off the batch worker", () => {
@@ -301,9 +302,10 @@ async function main() {
     const worker = source("lib/communications/e4d-worker-run.ts");
     const batch = source("app/api/communications/process-queue/route.ts");
 
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     assert.equal(E4D_CONTROLLED_ACTIVATION_ENABLED, true);
-    assert.equal(isCommunicationsSendingEnabled(true), false);
+    assert.equal(isCommunicationsSendingEnabled(true), true);
+    assert.equal(isCommunicationsSendingEnabled(false), false);
     assert.match(action, /export async function sendE4DTestEmailAction\(\)/);
     assert.doesNotMatch(action, /sendE4DTestEmailAction\([^)]+/);
     assert.match(action, /isClubOwnerProfile/);

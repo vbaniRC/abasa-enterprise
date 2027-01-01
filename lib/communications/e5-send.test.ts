@@ -55,12 +55,13 @@ function job(overrides: Partial<QueueJob> = {}): QueueJob {
 }
 
 async function main() {
-  await pass("general gates stay closed in source", () => {
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
-    assert.equal(isCommunicationsSendingEnabled(true), false);
+  await pass("application gate is open and the database gate still blocks sending", () => {
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
+    assert.equal(isCommunicationsSendingEnabled(true), true);
+    assert.equal(isCommunicationsSendingEnabled(false), false);
     assert.match(
       source("lib/communications/sending-gate.ts"),
-      /export const COMMUNICATIONS_SENDING_ENABLED = false/
+      /export const COMMUNICATIONS_SENDING_ENABLED = true/
     );
     assert.doesNotMatch(
       source("supabase/migrations/20261230140000_communications_e4_delivery_v1.sql"),

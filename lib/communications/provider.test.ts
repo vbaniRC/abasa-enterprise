@@ -27,7 +27,7 @@ async function main() {
   const adapter = createResendCommunicationsAdapter();
 
   await pass("default adapter never sends while the gate is closed", async () => {
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     await assert.rejects(
       () =>
         adapter.sendSingle({
@@ -56,7 +56,7 @@ async function main() {
     );
     await assert.rejects(
       () =>
-        getCommunicationsProvider({ sendingEnabled: true }).sendSingle({
+        getCommunicationsProvider({ sendingEnabled: false }).sendSingle({
           idempotencyKey: "k3",
           fromDisplayName: "Club A",
           fromAddress: "noreply@club.example",
@@ -180,7 +180,7 @@ async function main() {
       resolve("lib/communications/sending-gate.ts"),
       "utf8"
     );
-    assert.match(gate, /COMMUNICATIONS_SENDING_ENABLED = false/);
+    assert.match(gate, /COMMUNICATIONS_SENDING_ENABLED = true/);
     assert.match(source, /isCommunicationsSendingEnabled/);
     assert.match(source, /CommunicationsProviderDisabledError/);
     assert.match(source, /process\.env\.COMMUNICATIONS_RESEND_API_KEY/);

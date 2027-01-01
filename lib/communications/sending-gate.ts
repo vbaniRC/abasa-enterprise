@@ -1,13 +1,13 @@
 /**
- * Production sending stays closed until a separate activation approval.
- * Deploying E4A code must not open this gate.
+ * Application sending gate. Everyday sending still requires
+ * communication_platform_controls.sending_enabled to be true.
  */
-export const COMMUNICATIONS_SENDING_ENABLED = false;
+export const COMMUNICATIONS_SENDING_ENABLED = true;
 
 /**
- * Controlled E4D activation is open for the authorised campaign only.
- * General sending stays closed. Database sending_enabled still has to be true
- * before Confirm or the E4D worker can proceed.
+ * Controlled E4D activation stays closed while general sending is open.
+ * Database sending_enabled still has to be true before Confirm or the worker
+ * can proceed.
  */
 export const E4D_CONTROLLED_ACTIVATION_ENABLED = true;
 

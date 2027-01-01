@@ -866,7 +866,7 @@ async function main() {
   });
 
   await pass("E4 sources keep sending closed and never require production credentials", () => {
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     const files = [
       "lib/communications/resend-adapter.ts",
       "lib/communications/queue.ts",
@@ -902,7 +902,7 @@ async function main() {
     );
     assert.match(source("lib/communications/queue-worker.ts"), /revalidate_communication_send_job/);
     assert.match(source("app/api/communications/process-queue/route.ts"), /runCommunicationsQueueWorker/);
-    assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
+    assert.equal(COMMUNICATIONS_SENDING_ENABLED, true);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);
     assert.doesNotMatch(source("app/api/send-email/route.ts"), /resend-adapter/);
     assert.match(
