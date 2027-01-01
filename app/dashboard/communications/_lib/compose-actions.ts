@@ -15,12 +15,14 @@ import {
   parseRecipientSelection,
   RECIPIENT_SEARCH_LIMIT,
   resolveCommunicationRecipients,
+  resolvePersonalizationParent,
   selectionContainsClientEmails,
   type RecipientDirectory,
   type RecipientPreview,
   type RecipientSelection,
 } from "@/app/dashboard/communications/_lib/recipients";
 import { sanitizeCommunicationHtml } from "@/app/dashboard/communications/_lib/sanitize";
+import { buildCommunicationBrandingFooter } from "@/lib/communications/branding";
 import {
   isCommunicationCategory,
   validateCommunicationContent,
@@ -482,9 +484,21 @@ async function loadDirectory(
     }
   }
 
+  const parentsToLoad = new Set(parentIds);
+  if (selection.memberIds.length === 1) {
+    for (const row of memberGuardianLinks) {
+      if (selection.memberIds.includes(Number(row.member_id))) {
+        parentsToLoad.add(Number(row.parent_id));
+      }
+    }
+  }
+  if (selection.personalizationParentId) {
+    parentsToLoad.add(selection.personalizationParentId);
+  }
+
   const parents =
-    parentIds.size > 0
-      ? await loadByIds(Array.from(parentIds), (chunk, from, to) =>
+    parentsToLoad.size > 0
+      ? await loadByIds(Array.from(parentsToLoad), (chunk, from, to) =>
           supabase
             .from("parents")
             .select("id, club_id, first_name, last_name, email")
@@ -710,6 +724,22 @@ export async function previewCommunicationRecipients(input: {
   return { ok: true as const, preview: resolved.preview };
 }
 
+async function validatePersonalizationParent(
+  clubId: string,
+  selection: RecipientSelection
+) {
+  if (selection.personalizationParentId == null) {
+    return { ok: true as const };
+  }
+  const directory = await loadDirectory(clubId, selection);
+  if (!directory) {
+    return { ok: false as const, code: "load_failed" };
+  }
+  const resolved = resolvePersonalizationParent(selection, directory);
+  if (!resolved.ok) return resolved;
+  return { ok: true as const };
+}
+
 export async function previewCommunicationPersonalization(input: {
   subject: string;
   htmlBody: string;
@@ -717,6 +747,7 @@ export async function previewCommunicationPersonalization(input: {
   category: string;
   replyMode: string;
   selection: unknown;
+  brandingEnabled?: boolean;
 }) {
   const preview = await previewCommunicationRecipients(input);
   if (!preview.ok) return preview;
@@ -734,13 +765,21 @@ export async function previewCommunicationPersonalization(input: {
     recipient,
     branding.branding.clubName
   );
+  const footer = buildCommunicationBrandingFooter({
+    displayName: branding.branding.displayName,
+    officialEmail: branding.branding.officialEmail,
+    logoUrl: branding.branding.logoUrl,
+    brandingEnabled:
+      input.brandingEnabled !== false && branding.branding.brandingEnabled,
+  });
   return {
     ok: true as const,
     preview: {
       subject: renderRecipientPlaceholders(input.subject, values),
-      htmlBody: sanitizeCommunicationHtml(
+      htmlBody: `${sanitizeCommunicationHtml(
         renderRecipientPlaceholders(input.htmlBody, values)
-      ),
+      )}${footer.html}`,
+      textBody: footer.text,
       values,
       recipient,
     },
@@ -774,6 +813,12 @@ export async function saveCommunicationComposeAction(input: {
 
   const selection = parseRecipientSelection(input.selection);
   const replyMode = asReplyMode(input.replyMode);
+  const access = await requireCommunicationsManager();
+  if (!access.clubId) {
+    return { ok: false as const, code: "no_club" };
+  }
+  const personalization = await validatePersonalizationParent(access.clubId, selection);
+  if (!personalization.ok) return personalization;
 
   if (input.templateId) {
     const template = await getCommunicationTemplate(input.templateId);

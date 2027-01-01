@@ -68,6 +68,7 @@ psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_
 psql_exec -f supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
 psql_exec -f supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
 psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql
+psql_exec -f supabase/migrations/20270101133000_communications_m11_parent_personalization_branding_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/01_delivery_tests.sql
 psql_exec -f supabase/ci/communications_e4/02_retry_suppression_tests.sql
@@ -83,6 +84,22 @@ psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_
 psql_exec -f supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
 psql_exec -f supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
 psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql
+psql_exec -f supabase/migrations/20270101133000_communications_m11_parent_personalization_branding_v1.sql
+psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
+psql_exec -f supabase/ci/communications_e4/09_m11_personalization_branding_tests.sql
+psql_exec -c "drop schema if exists public cascade; drop schema if exists private cascade; drop schema if exists auth cascade; create schema public; grant all on schema public to postgres; grant usage on schema public to public;"
+psql_exec -f supabase/ci/communications_e1/00_isolated_schema.sql
+psql_exec -f supabase/migrations/20261229235900_communications_e1_foundation_v1.sql
+psql_exec -f supabase/migrations/20261230100000_communications_e2_templates_drafts_v1.sql
+psql_exec -f supabase/migrations/20261230120000_communications_e3_compose_recipients_v1.sql
+psql_exec -f supabase/migrations/20261230140000_communications_e4_delivery_v1.sql
+psql_exec -f supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql
+psql_exec -f supabase/migrations/20261230180000_communications_e4d_controlled_test_v1.sql
+psql_exec -f supabase/migrations/20261230190000_communications_prepare_campaign_privilege_v1.sql
+psql_exec -f supabase/migrations/20261230200000_communications_prepare_exception_diagnostic_v1.sql
+psql_exec -f supabase/migrations/20261230210000_communications_prepare_without_temp_table_v1.sql
+psql_exec -f supabase/migrations/20261230220000_communications_e4d_controlled_activation_v1.sql
+psql_exec -f supabase/migrations/20270101133000_communications_m11_parent_personalization_branding_v1.sql
 psql_exec -c "grant authenticated to postgres; grant anon to postgres; grant service_role to postgres;"
 psql_exec -f supabase/ci/communications_e4/03_e4d_controlled_test.sql
 psql_exec -f supabase/ci/communications_e4/04_prepare_campaign_privilege_tests.sql
@@ -103,6 +120,7 @@ npx --yes tsx app/dashboard/communications/_lib/communications-e3-template-tab.t
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-recipient-ux.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-preview-scroll.test.ts
 npx --yes tsx app/dashboard/communications/_lib/members-email-shortcut-m1.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-m11.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-prepare-privilege.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-prepare-diagnostic.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-prepare-without-temp-table.test.ts

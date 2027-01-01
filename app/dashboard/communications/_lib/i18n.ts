@@ -41,7 +41,15 @@ const EN = {
   body: "Email body",
   branding: "Organization branding",
   brandingHelp:
-    "Show this club’s logo, name, and official email in the preview.",
+    "Show this club’s logo, name, and official email in the preview and the sent email.",
+  personalizeUsingParent: "Personalize using parent",
+  personalizeUsingParentHelp:
+    "The selected parent is used only to fill parent name placeholders. The parent is not added as a recipient.",
+  personalizeNoParent: "No parent selected",
+  personalizeSoleParent:
+    "This member has one linked parent, so parent placeholders use that parent’s name.",
+  errorInvalidPersonalizationParent:
+    "The selected parent is not linked to this member in the current club.",
   updated: "Last updated",
   actions: "Actions",
   createTemplate: "Create template",
@@ -287,7 +295,15 @@ const HR: typeof EN = {
   body: "Sadržaj e-pošte",
   branding: "Brendiranje organizacije",
   brandingHelp:
-    "Prikaži logotip, naziv i službenu e-poštu ovog kluba u pregledu.",
+    "Prikaži logotip, naziv i službenu e-poštu ovog kluba u pregledu i poslanoj poruci.",
+  personalizeUsingParent: "Personaliziraj pomoću roditelja",
+  personalizeUsingParentHelp:
+    "Odabrani roditelj koristi se samo za popunjavanje rezerviranih mjesta imena roditelja. Roditelj se ne dodaje kao primatelj.",
+  personalizeNoParent: "Nije odabran roditelj",
+  personalizeSoleParent:
+    "Ovaj član ima jednog povezanog roditelja, pa rezervirana mjesta koriste ime tog roditelja.",
+  errorInvalidPersonalizationParent:
+    "Odabrani roditelj nije povezan s ovim članom u trenutačnom klubu.",
   updated: "Zadnje ažuriranje",
   actions: "Radnje",
   createTemplate: "Novi predložak",
@@ -559,6 +575,8 @@ export function communicationsErrorMessage(
       return copy.errorInvalidSelection;
     case "cross_club":
       return copy.errorCrossClub;
+    case "invalid_personalization_parent":
+      return copy.errorInvalidPersonalizationParent;
     case "branding_kept":
       return copy.warningBrandingKept;
     default:

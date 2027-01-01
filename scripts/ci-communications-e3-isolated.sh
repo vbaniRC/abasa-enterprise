@@ -57,6 +57,7 @@ npx --yes tsx app/dashboard/communications/_lib/communications-e3-template-tab.t
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-recipient-ux.test.ts
 npx --yes tsx app/dashboard/communications/_lib/communications-e3-preview-scroll.test.ts
 npx --yes tsx app/dashboard/communications/_lib/members-email-shortcut-m1.test.ts
+npx --yes tsx app/dashboard/communications/_lib/communications-m11.test.ts
 npx --yes tsx app/dashboard/_lib/authz.test.ts
 
 echo "E3 isolated communications checks passed."

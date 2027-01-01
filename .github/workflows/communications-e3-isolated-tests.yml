@@ -15,6 +15,7 @@ name: Communications E3 isolated tests
       - "scripts/ci-communications-e2-isolated.sh"
       - "scripts/ci-communications-e3-isolated.sh"
       - "lib/communications/**"
+      - "supabase/migrations/20270101133000_communications_m11_parent_personalization_branding_v1.sql"
       - "app/api/send-email/**"
       - "app/dashboard/communications/**"
       - "app/dashboard/members/_components/MemberActionsMenu.tsx"
