@@ -17,6 +17,7 @@ import {
   type E4DOwnerMessageState,
   type E4DOwnerSendView,
 } from "@/lib/communications/e4d-owner-send";
+import { shouldCloseFinishedE4DGates } from "@/lib/communications/e5-send";
 import { runE4DControlledTestWorker } from "@/lib/communications/e4d-worker-run";
 
 const EMAILING_PATH = "/dashboard/communications/emailing";
@@ -198,15 +199,19 @@ export async function closeFinishedE4DGates() {
     .eq("id", true)
     .maybeSingle();
   const row = controls.data && !Array.isArray(controls.data) ? controls.data : null;
-  const gatesOpen = row?.sending_enabled === true || row?.e4d_only_confirm === true;
-  if (!gatesOpen) return;
-
   const openedAt = row?.updated_at ? Date.parse(String(row.updated_at)) : Number.NaN;
-  const sendWindowFresh =
-    job?.status === "queued" &&
-    Number.isFinite(openedAt) &&
-    Date.now() - openedAt < 90_000;
-  if (sendWindowFresh) return;
+  if (
+    !shouldCloseFinishedE4DGates({
+      e4dOnlyConfirm: row?.e4d_only_confirm === true,
+      jobStatus: job?.status ?? null,
+      leaseActive,
+      ownerSendInFlight,
+      openedAtMs: openedAt,
+      nowMs: Date.now(),
+    })
+  ) {
+    return;
+  }
 
   await closeGates();
 }

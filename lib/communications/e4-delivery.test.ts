@@ -900,7 +900,8 @@ async function main() {
       source("supabase/migrations/20261230160000_communications_e4_retry_suppression_v1.sql"),
       /provider_outcome_unknown/
     );
-    assert.match(source("app/api/communications/process-queue/route.ts"), /revalidate_communication_send_job/);
+    assert.match(source("lib/communications/queue-worker.ts"), /revalidate_communication_send_job/);
+    assert.match(source("app/api/communications/process-queue/route.ts"), /runCommunicationsQueueWorker/);
     assert.equal(COMMUNICATIONS_SENDING_ENABLED, false);
     assert.doesNotMatch(source("app/auth/register/page.tsx"), /process-queue/);
     assert.doesNotMatch(source("app/api/send-email/route.ts"), /resend-adapter/);

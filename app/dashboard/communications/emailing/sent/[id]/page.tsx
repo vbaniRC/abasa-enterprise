@@ -5,6 +5,7 @@ import { requireCommunicationsManager } from "@/app/dashboard/communications/_li
 import {
   getSentCampaign,
   getSentMessageEvents,
+  recoverEverydayCommunicationsQueue,
 } from "@/app/dashboard/communications/_lib/delivery-actions";
 import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
 import { sanitizeCommunicationHtml } from "@/app/dashboard/communications/_lib/sanitize";
@@ -17,6 +18,7 @@ export default async function SentCampaignPage({
   params: { id: string };
 }) {
   await requireCommunicationsManager();
+  await recoverEverydayCommunicationsQueue();
   const copy = communicationsMessages("en");
   const campaign = await getSentCampaign(params.id);
 

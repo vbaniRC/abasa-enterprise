@@ -311,7 +311,7 @@ async function main() {
     assert.match(action, /ownerSendInFlight/);
     assert.match(action, /closeGates/);
     assert.match(action, /isNextRedirect/);
-    assert.match(action, /sendWindowFresh/);
+    assert.match(action, /shouldCloseFinishedE4DGates/);
     assert.match(action, /gates_still_open/);
     assert.match(action, /sendingEnabled \? \{ updated_at/);
     assert.match(action, /code: "send_not_started"/);
@@ -334,7 +334,8 @@ async function main() {
     assert.match(route, /COMMUNICATIONS_WORKER_SECRET/);
     assert.match(worker, /claim_communication_e4d_test_job/);
     assert.doesNotMatch(worker, /claim_communication_send_jobs/);
-    assert.match(batch, /isCommunicationsSendingEnabled/);
+    assert.match(batch, /runCommunicationsQueueWorker/);
+    assert.match(source("lib/communications/queue-worker.ts"), /isCommunicationsSendingEnabled/);
     assert.doesNotMatch(batch, /runE4DControlledTestWorker/);
     assert.doesNotMatch(action, /vesna@/);
   });
