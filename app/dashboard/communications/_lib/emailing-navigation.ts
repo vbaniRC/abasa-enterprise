@@ -41,6 +41,10 @@ export function composeFromTemplateHref(templateId: string) {
   return `${EMAILING_PATH}/compose?template=${encodeURIComponent(templateId)}`;
 }
 
+export function composeFromMemberHref(memberId: number) {
+  return `${EMAILING_PATH}/compose?member=${encodeURIComponent(String(memberId))}`;
+}
+
 export function isCommunicationRecordId(value: string | null | undefined) {
   return Boolean(value && TEMPLATE_ID_RE.test(value));
 }

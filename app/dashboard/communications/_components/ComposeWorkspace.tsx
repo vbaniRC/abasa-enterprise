@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -71,6 +72,8 @@ export function ComposeWorkspace({
   initialTemplateId,
   startingTemplate: providedTemplate,
   templateError,
+  initialSelection = null,
+  membersShortcut = null,
   sendingEnabled = false,
   fromAddress = null,
 }: {
@@ -80,6 +83,12 @@ export function ComposeWorkspace({
   initialTemplateId?: string | null;
   startingTemplate?: CommunicationTemplateRecord | null;
   templateError?: string | null;
+  initialSelection?: RecipientSelection | null;
+  membersShortcut?: {
+    memberId: number;
+    displayName: string;
+    email: string;
+  } | null;
   sendingEnabled?: boolean;
   fromAddress?: string | null;
 }) {
@@ -106,7 +115,7 @@ export function ComposeWorkspace({
     draft?.brandingEnabled ?? startingTemplate?.brandingEnabled ?? true
   );
   const [selection, setSelection] = useState<RecipientSelection>(
-    draft?.recipientSelection ?? emptyRecipientSelection()
+    draft?.recipientSelection ?? initialSelection ?? emptyRecipientSelection()
   );
   const [preview, setPreview] = useState<RecipientPreview | null>(null);
   const [inspected, setInspected] = useState<ResolvedRecipient | null>(null);
@@ -214,6 +223,13 @@ export function ComposeWorkspace({
       if (!prepareOwner.current) setBusy(false);
     }
   }, [category, replyMode, selection]);
+
+  useEffect(() => {
+    if (!membersShortcut || draft) return;
+    void reviewRecipients();
+    // Shortcut compose starts with one server-resolved member and should show that recipient.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [membersShortcut?.memberId, draft?.id]);
 
   const selectedTemplate = useMemo(
     () => templates.find((item) => item.id === templateId) ?? null,
@@ -460,6 +476,22 @@ export function ComposeWorkspace({
       {sendingEnabled ? null : (
         <ModuleAlert tone="warning">{copy.sendingDisabled}</ModuleAlert>
       )}
+      {membersShortcut ? (
+        <ModuleAlert tone="success">
+          {copy.memberShortcutSelected}: {membersShortcut.displayName} · {membersShortcut.email}
+          {" · "}
+          <Link className={ui.link} href="/dashboard/members">
+            {copy.memberShortcutBackToMembers}
+          </Link>
+          {" · "}
+          <Link
+            className={ui.link}
+            href={`/dashboard/members/${membersShortcut.memberId}/edit`}
+          >
+            {copy.memberShortcutEditMember}
+          </Link>
+        </ModuleAlert>
+      ) : null}
 
       <ModuleCard title={copy.composeTitle}>
         <div className="grid gap-4">

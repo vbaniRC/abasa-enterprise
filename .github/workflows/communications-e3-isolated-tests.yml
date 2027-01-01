@@ -17,6 +17,7 @@ name: Communications E3 isolated tests
       - "lib/communications/**"
       - "app/api/send-email/**"
       - "app/dashboard/communications/**"
+      - "app/dashboard/members/_components/MemberActionsMenu.tsx"
       - "app/dashboard/_lib/authz-shared.ts"
       - "app/dashboard/_lib/authz.test.ts"
       - "components/Sidebar.tsx"

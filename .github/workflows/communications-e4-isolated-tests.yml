@@ -27,6 +27,7 @@ name: Communications E4 isolated tests
       - "app/api/send-email/**"
       - "app/api/communications/**"
       - "app/dashboard/communications/**"
+      - "app/dashboard/members/_components/MemberActionsMenu.tsx"
       - "vercel.json"
       - "app/dashboard/_lib/authz-shared.ts"
       - "app/dashboard/_lib/authz.test.ts"
