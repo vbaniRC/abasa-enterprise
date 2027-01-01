@@ -196,14 +196,19 @@ pass("Members Send Email reuses Compose and does not send", () => {
   assert.match(compose, /draft\?\.recipientSelection \?\? initialSelection \?\? emptyRecipientSelection\(\)/);
   assert.match(compose, /membersShortcut\.displayName/);
   assert.match(compose, /membersShortcut\.email/);
+  assert.match(compose, /memberComposeSelectionIsIsolated\(selection, membersShortcut\.memberId\)/);
   assert.match(compose, /confirmSending/);
   assert.match(compose, /ConfirmDialog/);
   assert.doesNotMatch(compose, /Send email/);
 
   assert.match(notice, /memberShortcutMissingEmail/);
+  assert.match(notice, /abasa-communications-locale/);
+  assert.match(notice, /resolveCommunicationsLocale/);
+  assert.match(notice, /useSyncExternalStore/);
   assert.match(notice, /\/dashboard\/members/);
   assert.match(notice, /\/edit/);
   assert.doesNotMatch(notice, /confirmCommunicationSendAction/);
+  assert.doesNotMatch(notice, /communicationsMessages\("en"\)/);
 });
 
 pass("normal Compose entry stays blank unless a draft or template is opened", () => {

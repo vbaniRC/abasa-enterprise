@@ -32,6 +32,7 @@ import {
   resolveCommunicationsLocale,
   type CommunicationsLocale,
 } from "@/app/dashboard/communications/_lib/i18n";
+import { memberComposeSelectionIsIsolated } from "@/app/dashboard/communications/_lib/member-compose-shortcut";
 import {
   emptyRecipientSelection,
   type RecipientPreview,
@@ -478,8 +479,12 @@ export function ComposeWorkspace({
       )}
       {membersShortcut ? (
         <ModuleAlert tone="success">
-          {copy.memberShortcutSelected}: {membersShortcut.displayName} · {membersShortcut.email}
-          {" · "}
+          {memberComposeSelectionIsIsolated(selection, membersShortcut.memberId) ? (
+            <>
+              {copy.memberShortcutSelected}: {membersShortcut.displayName} · {membersShortcut.email}
+              {" · "}
+            </>
+          ) : null}
           <Link className={ui.link} href="/dashboard/members">
             {copy.memberShortcutBackToMembers}
           </Link>

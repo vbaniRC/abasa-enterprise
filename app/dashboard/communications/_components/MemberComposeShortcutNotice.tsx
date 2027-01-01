@@ -1,11 +1,33 @@
+"use client";
+
 import Link from "next/link";
+import { useSyncExternalStore } from "react";
 
 import {
   ModuleAlert,
   ModuleShell,
   ui,
 } from "@/app/dashboard/_components/ModuleShell";
-import { communicationsMessages } from "@/app/dashboard/communications/_lib/i18n";
+import {
+  communicationsMessages,
+  resolveCommunicationsLocale,
+  type CommunicationsLocale,
+} from "@/app/dashboard/communications/_lib/i18n";
+
+const LOCALE_KEY = "abasa-communications-locale";
+
+function subscribeLocale(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  return () => window.removeEventListener("storage", onStoreChange);
+}
+
+function readLocale(): CommunicationsLocale {
+  return resolveCommunicationsLocale(window.localStorage.getItem(LOCALE_KEY));
+}
+
+function serverLocale(): CommunicationsLocale {
+  return "en";
+}
 
 export function MemberComposeShortcutNotice({
   code,
@@ -16,7 +38,8 @@ export function MemberComposeShortcutNotice({
   memberId: number | null;
   displayName: string | null;
 }) {
-  const copy = communicationsMessages("en");
+  const locale = useSyncExternalStore(subscribeLocale, readLocale, serverLocale);
+  const copy = communicationsMessages(locale);
   const message =
     code === "missing_email"
       ? copy.memberShortcutMissingEmail
